@@ -4,7 +4,7 @@
     "mirakl": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "mirakl-bridge@0.0.0"]
+      "args": ["-y", "mirakl-bridge@0.1.0"]
     }
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "mirakl-bridge",
   "displayName": "Mirakl Bridge",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Look up Mirakl marketplace orders, shipments, offers, catalog rules and import errors from Claude Code through the mirakl-bridge MCP server (unofficial, read-only).",
   "author": {
     "name": "Matias Hidalgo",

@@ -3,7 +3,7 @@
   "name": "io.github.mhidalgo-lab/mirakl-bridge",
   "title": "mirakl-bridge",
   "description": "Unofficial, read-only MCP server for Mirakl marketplaces: orders, shipments, offers, catalog and imports.",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "websiteUrl": "https://github.com/mhidalgo-lab/mirakl-bridge#readme",
   "repository": {
     "url": "https://github.com/mhidalgo-lab/mirakl-bridge",
@@ -15,7 +15,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "mirakl-bridge",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

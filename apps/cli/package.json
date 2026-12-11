@@ -1,6 +1,6 @@
 {
   "name": "mirakl-bridge",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "mcpName": "io.github.mhidalgo-lab/mirakl-bridge",
   "description": "Unofficial, read-only MCP server for Mirakl marketplaces: let AI agents look up orders, shipments, offers, catalog rules and import errors",
   "license": "Apache-2.0",
