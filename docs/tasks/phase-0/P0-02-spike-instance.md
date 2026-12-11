@@ -1,7 +1,7 @@
 ---
 id: P0-02
 title: Spike: API behaviour on a test instance
-status: todo
+status: done
 depends: [P0-01]
 adr: [0006, 0007]
 ---
@@ -41,3 +41,7 @@ OAuth (2026-12-11): the client was refused as `invalid_client` on `auth`, `auth-
 accepted on `auth-dev`: the host follows the instance's environment. The spike tests the token exchange first,
 reports the token server's status, the standard OAuth error code and the token response's shape, and lists the
 other hosts to try.
+
+Closed (2026-12-11) for the first release. The unchecked items need access the instance tried does not give (a
+seller key, a disabled API, synchronisation imports) or would load it (429); they stay open in RESEARCH.md and the
+tools already handle those answers defensively.
