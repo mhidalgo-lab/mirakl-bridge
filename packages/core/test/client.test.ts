@@ -6,10 +6,12 @@ import {
   buildUrl,
   callMirakl,
   connectionProblems,
+  DEFAULT_TOKEN_URL,
   definedOperations,
   defineOperation,
   isMbError,
   MbError,
+  makeConnection,
   normaliseApiBase,
   operations,
   Secret,
@@ -202,5 +204,23 @@ describe('configuration rules', () => {
       }),
     ).not.toEqual([]);
     expect(connectionProblems({ ...base, role: 'operator', shopId: 1 })).not.toEqual([]);
+  });
+});
+
+describe('OAuth client id validation', () => {
+  const build = (clientId: string) => () =>
+    makeConnection({
+      name: 't',
+      apiBase: 'https://harbor-lane.mirakl.net',
+      role: 'operator',
+      auth: { kind: 'oauth2', clientId, clientSecret: new Secret('s'), tokenUrl: DEFAULT_TOKEN_URL },
+    });
+
+  it('names the kind of character that is wrong without repeating the id', () => {
+    expect(build('abc def')).toThrow(/contains spaces/);
+    expect(build('\u001b[200~abc')).toThrow(/control characters/);
+    expect(build('"abc"')).toThrow(/quotes/);
+    expect(build('abc+def')).toThrow(/contains "\+"/);
+    expect(build('abc def')).not.toThrow(/abc/);
   });
 });

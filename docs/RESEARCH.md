@@ -22,18 +22,26 @@ for the operator and seller APIs and the authentication guides, <https://develop
 |---|---|---|---|
 | Shop API key | `Authorization: <key>` (raw) | seller | verified |
 | Operator API key | `Authorization: <key>` (raw) | operator | to-verify per instance (some setups only allow tokens) |
-| API token / operator token | `Authorization: Bearer <token>` | operator | verified |
+| API token / operator token | `Authorization: Bearer <token>` | operator | verified; **observed** (an operator token and a front-office token both read every API the spike calls) |
 | OAuth 2.0 client credentials | `POST` form `grant_type=client_credentials&client_id&client_secret` to `https://auth.mirakl.net/oauth/token`; then `Authorization: Bearer <access_token>` | operator | verified |
 
 - The token response carries `access_token`, `token_type` and `expires_in` (about one hour). **Verified.**
+- A client the token server does not accept gets 401 with the standard OAuth error `invalid_client`, whether the
+  credentials are sent in the form body or in a Basic header, on both the production and the test authentication
+  hosts. **Observed.** The error does not say whether the client is unknown, disabled or registered elsewhere.
 - Test environments use a separate authentication host (`auth-test.mirakl.net`). **Verified.** Other hosts
   (`auth-preprod`, `auth-dev`) are **to-verify**.
 - A seller user with access to several shops passes `shop_id` on calls. **Verified.**
+- A rejected credential gets 401 on every API, the version API (V01) included: V01 is not an unauthenticated health
+  check. **Observed.**
 
 ## Rate limits and errors
 
 - Mirakl documents call-frequency limits per API and answers 429 when they are exceeded; `Retry-After` may be sent.
   **Verified** (limits differ per API; exact values **to-verify** per instance).
+- Successful responses carry no rate-limit headers (no remaining or reset counts), so a client cannot pace itself
+  ahead of a 429; it can only honour `Retry-After` when refused. **Observed.** Every JSON API answered
+  `application/json`. **Observed.**
 - Errors come back as JSON with `message` and sometimes `errors[]` (`code`, `field`, `message`). **Verified**, exact
   shape varies per API.
 - 401 is a missing or invalid credential; 403 a credential that may not call this API (often the wrong role). 404
@@ -53,20 +61,28 @@ for the operator and seller APIs and the authentication guides, <https://develop
   `created_date`, `last_updated_date`, `customer_debited_date`, `shipping_deadline`, `total_price`,
   `currency_iso_code`, `has_incident`, `order_lines[]` (`order_line_id`, `order_line_state`, `product_sku`,
   `offer_sku`, `offer_id`, `product_title`, `quantity`, `price`, `shipped_date`, `received_date`, `refunds[]`,
-  `cancelations[]`). **Verified**; `shipping_deadline` and `has_incident` presence **to-verify** per version.
+  `cancelations[]`). **Verified.** **Observed:** `shipping_deadline` and `has_incident` on every order;
+  `customer_debited_date` only once the customer is debited; `order_state_reason_code` and
+  `order_line_state_reason_code` on most orders and lines; `shipped_date` and `received_date` only on lines that
+  reached those states.
 - `GET /shipments`: seek paging (`limit`, `page_token`, `next_page_token`, response `data[]`), filters `order_id`
   (repeated), `shipment_state_code` (repeated), `last_updated_from`/`to`. Shipment states `SHIPPING`,
   `READY_FOR_PICK_UP`, `SHIPMENT_PREPARED`, `SHIPPED`, `TO_COLLECT`, `RECEIVED`, `CANCELED`, `CLOSED`; customer debit
-  status per shipment. **Verified.** Tracking field names inside `tracking` **to-verify**.
+  status per shipment. **Verified.** **Observed:** `tracking` carries `carrier_code`, `carrier_name`,
+  `tracking_number` and `tracking_url`; `next_page_token` is returned while more shipments exist.
 - Customer data on orders (shown only when a connection opts in, ADR-0013): `customer` (`customer_id`, `firstname`,
   `lastname`, `shipping_address` and `billing_address` with `street_1`, `street_2`, `zip_code`, `city`,
-  `country_iso_code` or `country`, `phone`) and `customer_notification_email`. **Verified** as documented fields;
-  presence per instance and API version **to-verify**.
+  `country_iso_code` or `country`, `phone`) and `customer_notification_email`. **Verified** as documented fields.
+  **Observed:** `customer_id`, names and the shipping and billing addresses on every order; addresses carry both
+  `country_iso_code` and `country`; `phone` is optional; `customer_notification_email` can be absent from every
+  order, so the customer block must not depend on it.
 
 ## Shops (S20), offers (P11, OF22)
 
 - `GET /shops` (operator): `shop_ids`, `updated_since`, `paginate`, `max`, `offset`; shop state, grade, approval rate,
-  offers count, premium, channels. **Verified**; field names **to-verify**.
+  offers count, premium, channels. **Verified.** **Observed:** `shop_state`, `date_created`, `last_updated_date`,
+  `offers_count`, `premium` and `channels` on every shop; `approval_rate` only on some; `grade` can be absent from
+  every shop.
 - `GET /products/offers` (P11): `product_ids` (≤ 100), `offer_state_codes`, `all_offers`, `channel_codes`,
   `pricing_channel_code`, operator `shop_ids`; returns products with their offers (`offer_id`, `active`, `quantity`,
   `price`, `applicable_pricing`, shop fields, `inactivity_reasons`, `channels`). **Verified.**
@@ -76,24 +92,29 @@ for the operator and seller APIs and the authentication guides, <https://develop
 
 - `GET /hierarchies` (H11: `hierarchy`, `max_level`), `GET /products/attributes` (PM11: `hierarchy`, `max_level`),
   `GET /values_lists` (VL11: `code`). **Verified**; attribute fields (`required`, `requirement_level`,
-  `values_list`, `type_parameters`) **to-verify** per version.
+  `values_list`, `type_parameters`) **observed:** `required`, `requirement_level`, `hierarchy_code`, `variant` and
+  `label_translations` on every attribute; `type_parameters` on about half; `values_list` only on list attributes.
 - Reference data: `/locales` (L01), `/shipping/types` (SH12), `/shipping/carriers` (SH21), `/reasons` (RE01),
   `/offers/states` (OF61), `/channels` (CH11), `/additional_fields` (AF01). **Verified** as endpoints; response keys
-  **to-verify** for CH11 and AF01.
+  **observed** as `channels` (CH11) and `additional_fields` (AF01). Carriers may lack `standard_code`, reasons may
+  lack `shop_right`, channels may lack `description`. **Observed.**
 
 ## Imports
 
 - Product imports: `GET /products/imports` (P51: `last_request_date`, `status`, `shop_id`; returns
   `product_import_trackings[]`), `GET /products/imports/{import}` (P42), error report P44. Statuses include
-  `TRANSFORMATION_*`, `WAITING`, `RUNNING`, `SENT`, `COMPLETE`, `CANCELLED`, `FAILED`. **Verified**; the P44 path
-  (`/error_report`) **to-verify**.
+  `TRANSFORMATION_*`, `WAITING`, `RUNNING`, `SENT`, `COMPLETE`, `CANCELLED`, `FAILED`. **Verified.** **Observed:**
+  the `product_import_trackings` key, and `has_error_report`, `has_transformation_error_report`,
+  `transform_lines_read` and `transform_lines_in_error` on every import; `reason_status` absent on imports that did
+  not fail. The P44 path (`/error_report`) **to-verify** (needs an import that has a report).
 - Offer imports: `GET /offers/imports/{import}` (OF02), error report OF03 (CSV or XLSX). **Verified.**
 - Operator synchronisation imports for hierarchies (H02/H03), attributes (PM02/PM03) and value lists (VL02/VL03):
   paths `…/imports/{import}` and `…/imports/{import}/error_report`. **To-verify.**
 
 ## Open questions for the spike
 
-1. Which credential kinds each instance accepts for operator calls (raw API key vs token only).
-2. The exact 403 vs 404 behaviour for disabled APIs (shipments, channels, additional fields).
-3. Rate-limit headers, if any, besides `Retry-After`.
-4. Field presence across platform versions for the fields marked to-verify above.
+1. Which credential kinds each instance accepts for operator calls. Bearer tokens: observed. Raw operator API key
+   and a successful OAuth exchange: still open (the first OAuth client tried was refused as `invalid_client`).
+2. The exact 403 vs 404 behaviour for disabled APIs. Open: every API the spike calls was enabled.
+3. Rate-limit headers: none on successful responses (observed); the shape of a 429 is still open.
+4. The P44 and operator synchronisation import paths (H02/H03, PM02/PM03, VL02/VL03).

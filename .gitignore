@@ -10,6 +10,14 @@ mirakl-bridge.yaml
 .DS_Store
 # Local denylist of private terms that must never be committed (scripts/check-denylist.ts).
 .denylist.local
+.denylist.local*
+
+# Editor swap, lock and backup files (vim, nano, emacs).
+*.swp
+*.swo
+*~
+.#*
+\#*#
 spikes/**/results/
 spikes/**/pnpm-lock.yaml
 live/results/

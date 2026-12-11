@@ -16,7 +16,9 @@ export interface FakeShop {
   readonly shop_state: string;
   readonly offers_count: number;
   readonly approval_rate: number;
-  readonly grade: number;
+  /** Often absent on real instances (spike): kept on some shops only. */
+  readonly grade?: number;
+  readonly date_created: string;
   readonly premium: boolean;
   readonly channels: readonly string[];
   readonly last_updated_date: string;
@@ -25,6 +27,7 @@ export interface FakeShop {
 export const SHOPS: readonly FakeShop[] = [
   {
     shop_id: 2001,
+    date_created: '2025-03-14T09:00:00Z',
     shop_name: 'Pine & Pebble Outfitters',
     shop_state: 'OPEN',
     offers_count: 3,
@@ -36,6 +39,7 @@ export const SHOPS: readonly FakeShop[] = [
   },
   {
     shop_id: 2002,
+    date_created: '2025-06-02T09:00:00Z',
     shop_name: 'Lumen Home Goods',
     shop_state: 'OPEN',
     offers_count: 2,
@@ -47,11 +51,11 @@ export const SHOPS: readonly FakeShop[] = [
   },
   {
     shop_id: 2003,
+    date_created: '2026-01-20T09:00:00Z',
     shop_name: 'Quiet Fern Studio',
     shop_state: 'SUSPENDED',
     offers_count: 0,
     approval_rate: 62,
-    grade: 2.9,
     premium: false,
     channels: ['WEB'],
     last_updated_date: '2026-09-01T08:00:00Z',
@@ -98,6 +102,7 @@ export const ORDERS: readonly Record<string, unknown>[] = [
         zip_code: '90210',
         city: 'Brookhaven',
         country_iso_code: 'USA',
+        country: 'United States',
         phone: '+1 555 0101',
       },
       billing_address: { firstname: 'Robin', lastname: 'Quill', city: 'Brookhaven', country_iso_code: 'USA' },
@@ -135,6 +140,7 @@ export const ORDERS: readonly Record<string, unknown>[] = [
         zip_code: '90210',
         city: 'Brookhaven',
         country_iso_code: 'USA',
+        country: 'United States',
         phone: '+1 555 0101',
       },
       billing_address: { firstname: 'Robin', lastname: 'Quill', city: 'Brookhaven', country_iso_code: 'USA' },
@@ -166,6 +172,7 @@ export const ORDERS: readonly Record<string, unknown>[] = [
         zip_code: '10001',
         city: 'Millbrook',
         country_iso_code: 'USA',
+        country: 'United States',
         phone: '+1 555 0102',
       },
       billing_address: {
@@ -202,6 +209,7 @@ export const ORDERS: readonly Record<string, unknown>[] = [
         zip_code: '30301',
         city: 'Seaview',
         country_iso_code: 'USA',
+        country: 'United States',
         phone: '+1 555 0103',
       },
       billing_address: {
@@ -238,6 +246,7 @@ export const ORDERS: readonly Record<string, unknown>[] = [
         zip_code: '90210',
         city: 'Brookhaven',
         country_iso_code: 'USA',
+        country: 'United States',
         phone: '+1 555 0101',
       },
       billing_address: { firstname: 'Robin', lastname: 'Quill', city: 'Brookhaven', country_iso_code: 'USA' },
@@ -273,7 +282,7 @@ export const ORDERS: readonly Record<string, unknown>[] = [
         zip_code: '60601',
         city: 'Elmsford',
         country_iso_code: 'USA',
-        phone: '+1 555 0104',
+        country: 'United States',
       },
       billing_address: { firstname: 'Jules', lastname: 'Marrow', city: 'Elmsford', country_iso_code: 'USA' },
     },
@@ -298,7 +307,12 @@ export const SHIPMENTS: readonly Record<string, unknown>[] = [
     status_customer_debit: 'DEBITED',
     created_date: '2026-11-22T11:00:00Z',
     shipped_date: '2026-11-22T12:00:00Z',
-    tracking: { carrier_code: 'NORTHWIND', tracking_number: 'NW123456789' },
+    tracking: {
+      carrier_code: 'NORTHWIND',
+      carrier_name: 'Northwind Parcel',
+      tracking_number: 'NW123456789',
+      tracking_url: 'https://track.example.com/NW123456789',
+    },
     shipment_lines: [
       { order_line_id: 'ORD-1001-A-1', quantity: 1 },
       { order_line_id: 'ORD-1001-A-2', quantity: 1 },

@@ -57,6 +57,26 @@ export function isConnectionName(name: string): boolean {
   return NAME_RE.test(name);
 }
 
+/**
+ * Says what is wrong with an OAuth client id without repeating it: control characters (often left by a terminal's
+ * paste), spaces, other characters by class, or the length.
+ */
+function clientIdProblem(id: string): string {
+  const found = new Set<string>();
+  for (const ch of id) {
+    if (/[A-Za-z0-9._:-]/.test(ch)) continue;
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: detecting control characters is the point
+    if (/[\u0000-\u001f\u007f]/.test(ch))
+      found.add('control characters (a terminal paste can add them; type or paste again)');
+    else if (/\s/.test(ch)) found.add('spaces');
+    else if (/["'`]/.test(ch)) found.add('quotes (remove them)');
+    else if (/[\x21-\x7e]/.test(ch)) found.add(`"${ch}"`);
+    else found.add('non-ASCII characters');
+  }
+  if (found.size === 0) return `OAuth client id must be 1 to 200 characters (it has ${id.length})`;
+  return `OAuth client id may only contain letters, digits, ".", "_", ":" and "-"; it contains ${[...found].join(', ')}`;
+}
+
 /** Problems with a connection's fields, in our words (configuration validation and `doctor`). */
 export function connectionProblems(c: Omit<Connection, 'credentialId'>): string[] {
   const problems: string[] = [];
@@ -65,7 +85,7 @@ export function connectionProblems(c: Omit<Connection, 'credentialId'>): string[
   problems.push(...apiBaseProblems(c.apiBase));
   if (!(ROLES as readonly string[]).includes(c.role)) problems.push('role must be operator or seller');
   if (c.auth.kind === 'oauth2') {
-    if (!CLIENT_ID_RE.test(c.auth.clientId)) problems.push('OAuth client id has unexpected characters');
+    if (!CLIENT_ID_RE.test(c.auth.clientId)) problems.push(clientIdProblem(c.auth.clientId));
     problems.push(...tokenUrlProblems(c.auth.tokenUrl));
     if (c.role === 'seller')
       problems.push('OAuth client credentials are for the operator API; sellers use a shop API key');

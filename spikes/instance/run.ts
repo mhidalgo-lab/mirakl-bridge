@@ -18,6 +18,7 @@ import {
   authorization,
   buildUrl,
   type Connection,
+  isMbError,
   type Operation,
   operations as ops,
   type QueryValue,
@@ -100,7 +101,12 @@ async function probe(
     });
   } catch (error) {
     const refused = error instanceof Error && error.message.startsWith('live:');
-    results.push({ check, op: op.code, status: refused ? 'refused' : 'network-error' });
+    results.push({
+      check,
+      op: op.code,
+      status: refused ? 'refused' : 'network-error',
+      ...(isMbError(error) ? { note: error.code } : {}),
+    });
     return undefined;
   }
   const rateHeaders = [...res.headers.keys()].filter((h) => /rate|retry|limit|quota/i.test(h));
@@ -118,6 +124,87 @@ async function probe(
     ...extra,
   });
   return res.ok ? body : undefined;
+}
+
+// 0. OAuth: the token exchange on its own, so a refused client is not mistaken for a network problem. Reports the
+// token server's HTTP status, our error code, the standard OAuth error code (RFC 6749 values only, never free text)
+// and the token host (Mirakl's, never the instance's).
+const OAUTH_ERRORS = [
+  'invalid_request',
+  'invalid_client',
+  'invalid_grant',
+  'unauthorized_client',
+  'unsupported_grant_type',
+  'invalid_scope',
+  'access_denied',
+];
+
+/**
+ * Asks again, only to read the standard `error` code the token server gives. `basic` sends the client id and
+ * secret in an HTTP Basic header (RFC 6749 client_secret_basic) instead of the form body, to tell a wrong credential
+ * from a server that only accepts the other method. Returns 'ok' when that request is accepted.
+ */
+async function oauthErrorCode(basic = false): Promise<string | undefined> {
+  if (conn.auth.kind !== 'oauth2') return undefined;
+  const { clientId, clientSecret } = conn.auth;
+  const form: Record<string, string> = basic
+    ? { grant_type: 'client_credentials' }
+    : { grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret.reveal() };
+  const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, '+');
+  try {
+    const res = await fetchFn(conn.auth.tokenUrl, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+        ...(basic
+          ? { Authorization: `Basic ${btoa(`${enc(clientId)}:${enc(clientSecret.reveal())}`)}` }
+          : {}),
+      },
+      body: new URLSearchParams(form).toString(),
+    });
+    if (res.ok) {
+      await res.body?.cancel();
+      return 'ok';
+    }
+    const code = obj(await res.json().catch(() => undefined))['error'];
+    return typeof code === 'string' && OAUTH_ERRORS.includes(code) ? code : `HTTP ${res.status}`;
+  } catch {
+    return undefined;
+  }
+}
+
+if (conn.auth.kind === 'oauth2') {
+  const tokenHost = new URL(conn.auth.tokenUrl).host;
+  try {
+    await authorization(ctx, conn);
+    results.push({ check: `oauth token exchange (${tokenHost})`, op: 'auth', status: 200 });
+  } catch (error) {
+    const status = isMbError(error) ? error.details?.['status'] : undefined;
+    const oauthError = typeof status === 'number' ? await oauthErrorCode() : undefined;
+    const basic = oauthError === 'invalid_client' ? await oauthErrorCode(true) : undefined;
+    const otherHost = tokenHost === 'auth-test.mirakl.net' ? 'auth.mirakl.net' : 'auth-test.mirakl.net';
+    results.push({
+      check: `oauth token exchange (${tokenHost})`,
+      op: 'auth',
+      status: typeof status === 'number' ? status : 'network-error',
+      note: [
+        isMbError(error) ? error.code : 'error',
+        ...(oauthError === undefined ? [] : [`oauth error: ${oauthError}`]),
+        ...(basic === undefined
+          ? []
+          : [
+              basic === 'ok'
+                ? 'ACCEPTED with the credentials in a Basic header: the server wants client_secret_basic'
+                : `with a Basic header: ${basic}`,
+            ]),
+        `if the credentials are right, try MB_LIVE_OAUTH_TOKEN_URL=https://${otherHost}/oauth/token`,
+      ].join('; '),
+    });
+    report();
+    process.exit(1);
+  }
 }
 
 // 1. Health and authentication.
@@ -249,9 +336,17 @@ if (anyImport !== undefined && typeof anyImport['import_id'] === 'number') {
   await probe('product import status', ops.PRODUCT_IMPORT, { path: { import: id } }, (b) => ({
     fields: presence([b], ['import_status', 'has_error_report', 'integration_details', 'reason_status']),
   }));
+  // P51 lists recent imports only; only an import that has a report proves the P44 path.
   if (withReport !== undefined)
     await probe('product import error report (P44 path)', ops.PRODUCT_IMPORT_ERRORS, {
       path: { import: id },
+    });
+  else
+    results.push({
+      check: 'product import error report (P44 path)',
+      op: ops.PRODUCT_IMPORT_ERRORS.code,
+      status: 'skipped',
+      note: `none of the ${imports.length} recent imports has an error report`,
     });
 } else {
   results.push({
@@ -283,22 +378,26 @@ for (const [what, env, status, errors] of syncImports) {
   await probe(`${what} import error report`, errors, { path: { import: id } });
 }
 
+report();
+
 // Report: statuses, content types, header names and presence counts only.
-const report = {
-  ranAt: new Date().toISOString(),
-  role: conn.role,
-  auth: conn.auth.kind,
-  results,
-};
-const dir = new URL('./results/', import.meta.url);
-mkdirSync(dir, { recursive: true });
-const file = new URL(`spike-${report.ranAt.replace(/[:.]/g, '-')}.json`, dir);
-writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
-for (const r of results) {
-  console.log(`${String(r.status).padEnd(13)} ${r.op.padEnd(5)} ${r.check}${r.note ? ` (${r.note})` : ''}`);
-  for (const [f, v] of Object.entries(r.fields ?? {})) console.log(`${''.padEnd(20)}${f}: ${v}`);
-  if (r.rateHeaders) console.log(`${''.padEnd(20)}rate headers: ${r.rateHeaders.join(', ')}`);
+function report(): void {
+  const summary = {
+    ranAt: new Date().toISOString(),
+    role: conn.role,
+    auth: conn.auth.kind,
+    results,
+  };
+  const dir = new URL('./results/', import.meta.url);
+  mkdirSync(dir, { recursive: true });
+  const file = new URL(`spike-${summary.ranAt.replace(/[:.]/g, '-')}.json`, dir);
+  writeFileSync(file, `${JSON.stringify(summary, null, 2)}\n`);
+  for (const r of results) {
+    console.log(`${String(r.status).padEnd(13)} ${r.op.padEnd(5)} ${r.check}${r.note ? ` (${r.note})` : ''}`);
+    for (const [f, v] of Object.entries(r.fields ?? {})) console.log(`${''.padEnd(20)}${f}: ${v}`);
+    if (r.rateHeaders) console.log(`${''.padEnd(20)}rate headers: ${r.rateHeaders.join(', ')}`);
+  }
+  console.log(
+    `\nSaved to spikes/instance/results/ (gitignored). Record conclusions in docs/RESEARCH.md in your own words.`,
+  );
 }
-console.log(
-  `\nSaved to spikes/instance/results/ (gitignored). Record conclusions in docs/RESEARCH.md in your own words.`,
-);
