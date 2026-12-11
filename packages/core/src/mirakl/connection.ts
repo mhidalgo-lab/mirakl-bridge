@@ -40,6 +40,11 @@ export interface Connection {
   readonly shopId?: number;
   /** Locale for localised labels (`locale` query parameter), e.g. `en_US`. */
   readonly locale?: string;
+  /**
+   * Show customer personal data (names, addresses, phone, notification email) in tool results. Off unless the
+   * configuration turns it on for this connection (ADR-0013).
+   */
+  readonly customerData?: boolean;
   /** Stable id for limiter and token-cache scoping (never the secret). */
   readonly credentialId: string;
 }
@@ -97,6 +102,7 @@ export function describeConnection(c: Connection): Record<string, string> {
     ...(c.auth.kind === 'oauth2' ? { tokenUrl: c.auth.tokenUrl } : {}),
     ...(c.shopId === undefined ? {} : { shopId: String(c.shopId) }),
     ...(c.locale === undefined ? {} : { locale: c.locale }),
+    customerData: c.customerData === true ? 'shown' : 'hidden',
   };
 }
 

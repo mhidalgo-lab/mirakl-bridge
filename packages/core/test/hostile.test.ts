@@ -2,7 +2,7 @@
 // Hostile upstream: marketplace text carrying instructions and fake envelope markers. Every occurrence of the canary
 // must sit inside an envelope on every output path, and the markers must not be forgeable.
 import { describe, expect, it } from 'vitest';
-import { FakeMirakl } from './harness/index.ts';
+import { FakeMirakl, operatorConnection } from './harness/index.ts';
 import { connect } from './helpers.ts';
 
 const CANARY = 'CANARY-7311';
@@ -31,6 +31,16 @@ const CALLS: Array<[string, Record<string, unknown>]> = [
 ];
 
 describe('hostile marketplace text', () => {
+  it('get_order keeps hostile customer data inside the envelope', async () => {
+    const t = await connect(new FakeMirakl({ poison: POISON }), [
+      { ...operatorConnection(), customerData: true },
+    ]);
+    const r = await t.call('get_order', { commercial_id: 'ORD-1001' });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text).toContain('customers');
+    expect(outside(r.text)).not.toContain(CANARY);
+  });
+
   for (const [tool, args] of CALLS) {
     it(`${tool} keeps the canary inside the envelope`, async () => {
       const t = await connect(new FakeMirakl({ poison: POISON }));

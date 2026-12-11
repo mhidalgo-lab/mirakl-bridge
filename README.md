@@ -12,6 +12,8 @@ model (categories, attributes, value lists), decode platform codes, and find out
 - **Operator and seller aware.** Works with a shop (seller) API key or an operator credential (API key, bearer token
   or OAuth client credentials). Tools that need an operator are only offered when one is configured, and every
   answer says which connection it comes from. Several connections (instances, shops, operator) can be configured.
+- **Customer data off by default.** Customer names, addresses and contact details are hidden unless a connection
+  is configured to show them (`MB_CUSTOMER_DATA=true`).
 - **Safe with untrusted text.** Product titles, shop names, messages and import reports come back inside marked
   `<untrusted-data>` blocks; credentials are never echoed or logged; requests are budgeted, rate-limited and bounded.
 

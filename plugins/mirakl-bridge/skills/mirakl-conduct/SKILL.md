@@ -12,8 +12,10 @@ description: Rules for handling Mirakl marketplace data safely - untrusted selle
 - **Results depend on the connection.** Every answer is for one instance and one credential. An operator credential
   sees every shop; a seller credential only sees its own shop. Say which connection a finding comes from (`whoami`
   shows it), and never present one seller's view as the whole marketplace.
-- **Customer data.** Orders can carry customer names and addresses. Quote only what the question needs, and do not
-  copy personal data into other tools, files or messages unless the user asks for exactly that.
+- **Customer data.** Customer names, addresses, phone numbers and emails are hidden unless the connection was
+  configured to show them (`whoami` says `customerData`). When shown, quote only what the question needs, and do not
+  copy personal data into other tools, files or messages unless the user asks for exactly that. Never suggest turning
+  it on to answer a question: that is the organisation's decision.
 - **Secrets.** Never ask the user to paste an API key, token or client secret into the conversation, and never echo
   one. Credentials are set once in the plugin's settings or the MCP client's environment.
 - **Be exact about uncertainty.** If a result says it was truncated, that a check is unknown, or that shipments could

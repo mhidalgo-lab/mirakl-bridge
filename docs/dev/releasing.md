@@ -22,7 +22,18 @@ Releases are automated by `.github/workflows/release.yml` and **off** until the 
 - GitHub: environment `release` (required reviewers), then the variable `MB_RELEASE_ENABLED=true`. The `live`
   environment (variable `MB_LIVE_URL`, secret `MB_LIVE_API_KEY`) waits for a dedicated test instance that may be
   used for an open-source project; never a client's instance (pending decision 1).
-- Before releasing, review merged contributions for private terms: CI does not run the private denylist.
+- Before releasing, review merged contributions for private terms. CI runs the private denylist only once the
+  `MB_DENYLIST` secret exists (ADR-0014).
+
+## The placeholder
+
+Version 0.0.1 of `mirakl-bridge` on npm only holds the name: its command prints that the package is not released
+and exits with 1. It was published by hand, outside this pipeline. The first real release is 0.1.0, which becomes
+`latest`. After it, deprecate the placeholder:
+
+```sh
+npm deprecate mirakl-bridge@0.0.1 "Placeholder; use 0.1.0 or later"
+```
 
 ## Checks you can run locally
 

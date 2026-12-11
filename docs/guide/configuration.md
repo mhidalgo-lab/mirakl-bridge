@@ -15,6 +15,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_ROLE` | `seller` for an API key, `operator` otherwise | `operator` or `seller`. Decides which tools and filters are offered. |
 | `MB_SHOP_ID` | | Seller users with several shops: the shop every call acts for. |
 | `MB_LOCALE` | | Locale for labels, e.g. `en_US`, on APIs that accept one. |
+| `MB_CUSTOMER_DATA` | `false` | `true` shows customer personal data (name, notification email, shipping address and phone) in `get_order` and `search_orders`. See below. |
 | `MB_TOOLS` | all | Comma-separated tool names to offer. |
 | `MB_GROUPS` | `core,orders,offers,shops,catalog,imports,diagnostics` | Comma-separated tool groups to offer. |
 | `MB_CALL_BUDGET` | `20` | Most Mirakl requests one tool call may make (max 100). Tools that need more are hidden. |
@@ -47,6 +48,7 @@ connections:
     role: seller
     apiKey: ${LUMEN_SHOP_KEY}
     locale: en_US
+    customerData: true   # this connection shows customer personal data
 defaultConnection: operator
 # optional
 tools: [whoami, search_orders, get_order, diagnose_order]
@@ -57,6 +59,16 @@ callBudget: 20
 Start with `MB_CONFIG=/path/mirakl-bridge.yaml` and the referenced variables set. Tools take `connection` to pick
 one; `whoami` lists them. A literal secret in the file is refused, and `MB_URL`/credential variables cannot be mixed
 with `MB_CONFIG`.
+
+## Customer personal data
+
+Orders carry customer names, addresses, phone numbers and a notification email. mirakl-bridge hides them unless
+the connection turns them on (ADR-0013): `MB_CUSTOMER_DATA=true` in environment mode, `customerData: true` on a
+connection in the YAML file (the environment variable is refused with `MB_CONFIG`). When on, `get_order` adds a
+`customers` block and `search_orders` adds the customer id and name. `whoami` shows `customerData: shown` or
+`hidden`.
+
+Turn it on only where your organisation allows customer data to be sent to the AI assistant you use.
 
 ## Roles
 

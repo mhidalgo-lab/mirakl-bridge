@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Read-only checks against a real Mirakl test instance. Assertions are about shape, never about a marketplace's data,
-// and nothing the instance returns is printed. Skipped without MB_LIVE_URL and MB_LIVE_API_KEY.
+// and nothing the instance returns is printed. Skipped without MB_LIVE_URL and a MB_LIVE_* credential.
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -28,7 +28,11 @@ describe.skipIf(settings === undefined)('live marketplace', () => {
 
   beforeAll(async () => {
     if (!settings) return;
-    const fetch = readonlyFetch(settings.connection.apiBase);
+    const auth = settings.connection.auth;
+    const fetch = readonlyFetch(
+      settings.connection.apiBase,
+      auth.kind === 'oauth2' ? auth.tokenUrl : undefined,
+    );
     const server = buildMcpServer({
       tools: CORE_TOOLS.filter((t) => t.roles.includes(settings.connection.role)),
       contextFor: () => testContext({ fetch, connections: [settings.connection] }),

@@ -43,3 +43,7 @@ Named here so the core is designed for them; not created until their phase: `pac
 | 2026-12-11 | Read-only v1; writes as an opt-in later phase | ADR-0010 |
 | 2026-12-11 | Named connections; secrets only as environment references | ADR-0011 |
 | 2026-12-11 | Team hosting: self-hosted Node/Docker first, Cloudflare Worker second | ADR-0012 |
+| 2026-12-11 | Customer personal data opt-in per connection, off by default | ADR-0013 |
+| 2026-12-11 | Private-terms check in CI through the `MB_DENYLIST` secret | ADR-0014 |
+| 2026-12-11 | API facts verified locally on a client staging instance, no data published | ADR-0015 |
+| 2026-12-11 | First release after the spike; npm name held by a placeholder | pending-decisions/phase-0.md |

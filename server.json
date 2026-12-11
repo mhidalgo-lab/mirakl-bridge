@@ -65,6 +65,12 @@
           "description": "Seller users with several shops: the shop to act for.",
           "isRequired": false,
           "format": "string"
+        },
+        {
+          "name": "MB_CUSTOMER_DATA",
+          "description": "true shows customer personal data (names, addresses, contact details) in order tools. Default false.",
+          "isRequired": false,
+          "format": "boolean"
         }
       ]
     }

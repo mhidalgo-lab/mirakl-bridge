@@ -35,8 +35,11 @@ jobs:
           node-version: ${{ matrix.node }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
-      # The private denylist is checked by the local pre-commit hook only (docs/pending-decisions/phase-0.md #6).
+      # The private denylist runs here once the MB_DENYLIST secret exists (ADR-0014). Until then, and on pull
+      # requests from forks (no secrets), the check passes and the local pre-commit hook covers maintainers.
       - run: pnpm lint
+        env:
+          MB_DENYLIST: ${{ secrets.MB_DENYLIST }}
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build

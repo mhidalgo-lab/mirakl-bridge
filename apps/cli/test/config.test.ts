@@ -42,6 +42,17 @@ describe('loadConfig (env)', () => {
     expect(ready(loadConfig({ ...SELLER, MB_ROLE: 'operator' })).connections[0]?.role).toBe('operator');
   });
 
+  it('keeps customer data off unless MB_CUSTOMER_DATA turns it on', () => {
+    expect(ready(loadConfig(SELLER)).connections[0]?.customerData).toBeUndefined();
+    expect(ready(loadConfig({ ...SELLER, MB_CUSTOMER_DATA: 'true' })).connections[0]?.customerData).toBe(
+      true,
+    );
+    expect(
+      ready(loadConfig({ ...SELLER, MB_CUSTOMER_DATA: 'false' })).connections[0]?.customerData,
+    ).toBeUndefined();
+    expect(() => loadConfig({ ...SELLER, MB_CUSTOMER_DATA: 'maybe' })).toThrow(/true or false/);
+  });
+
   it('starts in setup mode without an instance', () => {
     expect(loadConfig({}).kind).toBe('setup');
   });
@@ -138,6 +149,20 @@ defaultConnection: ops
     expect(() => parseConfigFile(yaml, {})).toThrow(/not set/);
     const twoCredentials = yaml.replace('    shopId: 2001', `    token: $\{MB_OPS_SECRET}`);
     expect(() => parseConfigFile(twoCredentials, env)).toThrow(/exactly one/);
+  });
+
+  it('turns customer data on per connection only', () => {
+    const f = parseConfigFile(
+      yaml.replace('    locale: en_US', '    locale: en_US\n    customerData: true'),
+      env,
+    );
+    expect(f.connections.map((c) => [c.name, c.customerData === true])).toEqual([
+      ['ops', false],
+      ['shop-a', true],
+    ]);
+    expect(() => loadConfig({ ...env, MB_CONFIG: '/x.yaml', MB_CUSTOMER_DATA: 'true' }, () => yaml)).toThrow(
+      /would be ignored/,
+    );
   });
 
   it('loads through MB_CONFIG and lets MB_CONNECTION pick the default', () => {
