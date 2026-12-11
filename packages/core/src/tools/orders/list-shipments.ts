@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+import { z } from 'zod';
+import { callMirakl } from '../../mirakl/client.ts';
+import { arr, obj, SHIPMENT_COLUMNS, SHIPMENT_STATES, shipmentRow, str } from '../../mirakl/normalize.ts';
+import { SHIPMENTS } from '../../mirakl/operations.ts';
+import { shapeResult } from '../../output/result.ts';
+import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
+import { defineTool, type ToolDefinition } from '../../tool.ts';
+import {
+  connectionArg,
+  cursorArg,
+  dateTimeArg,
+  formatArg,
+  limitArg,
+  orderIdsArg,
+  resolveConnection,
+  where,
+} from '../common.ts';
+
+const input = z.object({
+  connection: connectionArg,
+  order_ids: orderIdsArg,
+  states: z
+    .array(z.enum(SHIPMENT_STATES))
+    .min(1)
+    .max(8)
+    .optional()
+    .describe('Shipment states, e.g. ["SHIPPING", "SHIPPED"].'),
+  updated_from: dateTimeArg('Last updated on or after'),
+  updated_to: dateTimeArg('Last updated before'),
+  limit: limitArg(100, 20),
+  cursor: cursorArg,
+  format: formatArg,
+});
+
+export const listShipments: ToolDefinition = defineTool({
+  name: 'list_shipments',
+  title: 'List shipments',
+  description:
+    'List shipments by order ids, shipment state or update date: carrier, tracking number, shipped date, shipped quantity and customer debit state per shipment. Needs the multi-shipment API on the instance. Use get_order for one order with its lines and shipments together. Paged: pass nextCursor back as cursor.',
+  kind: 'read',
+  group: 'orders',
+  roles: ['operator', 'seller'],
+  cost: 1,
+  inputSchema: input,
+  async handler(args, ctx) {
+    const conn = resolveConnection(ctx, args, ['operator', 'seller']);
+    const { cursor, format, limit, ...question } = args;
+    const binding = bindingHash({ tool: 'list_shipments', connection: conn.name, ...question });
+    const page = cursor === undefined ? { page: undefined, size: limit } : decodeCursor(cursor, binding);
+    const { data } = await callMirakl(ctx, conn, SHIPMENTS, {
+      query: {
+        order_id: args.order_ids,
+        shipment_state_code: args.states,
+        last_updated_from: args.updated_from,
+        last_updated_to: args.updated_to,
+        limit: page.size,
+        page_token: typeof page.page === 'string' ? page.page : undefined,
+      },
+    });
+    const body = obj(data);
+    const rows = arr(body['data']).map(shipmentRow);
+    const token = str(body['next_page_token']);
+    const nextCursor =
+      token !== undefined && token.length <= 512 && /^[\x21-\x7e]+$/.test(token)
+        ? encodeCursor(token, page.size, binding)
+        : undefined;
+    return shapeResult(ctx, {
+      summary: `${rows.length} shipment(s) on ${where(conn)}${nextCursor === undefined ? '' : '; more pages exist'}.`,
+      notes:
+        rows.length === 0 && cursor === undefined
+          ? ['No shipments match. Widen the dates or remove a state filter.']
+          : [],
+      format,
+      blocks: [{ source: 'shipments', rows, columns: SHIPMENT_COLUMNS }],
+      structured: { connection: conn.name, items: rows, ...(nextCursor === undefined ? {} : { nextCursor }) },
+      meta: { rows: rows.length },
+    });
+  },
+});

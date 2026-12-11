@@ -1,0 +1,13 @@
+{
+  "name": "mirakl-bridge",
+  "owner": { "name": "Matias Hidalgo", "url": "https://github.com/mhidalgo-lab" },
+  "description": "mirakl-bridge, an unofficial MCP server for Mirakl marketplaces, as a Claude Code plugin.",
+  "plugins": [
+    {
+      "name": "mirakl-bridge",
+      "source": "./plugins/mirakl-bridge",
+      "description": "Look up Mirakl orders, shipments, offers, catalog rules and import errors, read-only.",
+      "category": "development"
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+# mirakl-bridge
+
+An MCP server that lets AI assistants read a **Mirakl marketplace**: find orders and explain **why an order is
+stuck**, follow shipments, compare seller offers and see **why an offer is not buyable**, read the operator's catalog
+model (categories, attributes, value lists), decode platform codes, and find out **why a product import failed**.
+
+> **Unofficial.** mirakl-bridge is an independent open-source project. It is not affiliated with, endorsed by or
+> supported by Mirakl. See [NOTICE](NOTICE).
+
+- **Read-only.** v1 only reads (GET requests through a typed operation catalogue). It cannot accept, ship, refund,
+  cancel, import or change anything.
+- **Operator and seller aware.** Works with a shop (seller) API key or an operator credential (API key, bearer token
+  or OAuth client credentials). Tools that need an operator are only offered when one is configured, and every
+  answer says which connection it comes from. Several connections (instances, shops, operator) can be configured.
+- **Safe with untrusted text.** Product titles, shop names, messages and import reports come back inside marked
+  `<untrusted-data>` blocks; credentials are never echoed or logged; requests are budgeted, rate-limited and bounded.
+
+## Quick start (Claude Code, Cursor, VS Code, Claude Desktop)
+
+You need your instance address (for example `https://your-marketplace.mirakl.net`) and a credential:
+
+| You are | Credential | Settings |
+|---|---|---|
+| A seller (shop) | Shop API key | `MB_URL`, `MB_API_KEY` |
+| The operator | Operator API key | `MB_URL`, `MB_API_KEY`, `MB_ROLE=operator` |
+| The operator | API token | `MB_URL`, `MB_TOKEN` |
+| The operator | OAuth client (client credentials) | `MB_URL`, `MB_OAUTH_CLIENT_ID`, `MB_OAUTH_CLIENT_SECRET` |
+
+```sh
+npx -y mirakl-bridge config snippet claude-code   # or: claude-desktop, cursor, vscode
+```
+
+prints a configuration block with placeholders. For Claude Code with a shop key:
+
+```sh
+claude mcp add mirakl \
+  -e MB_URL=https://<your-marketplace>.mirakl.net \
+  -e MB_API_KEY=<your-shop-api-key> \
+  -- npx -y mirakl-bridge
+```
+
+Then ask: *"Am I connected as operator or seller?"*, *"Which orders are waiting for acceptance?"*, *"Why is order
+ORD-1001-B stuck?"*, *"Why was product import 5002 rejected?"*
+
+Check a configuration without an MCP client: `MB_URL=… MB_API_KEY=… npx -y mirakl-bridge doctor`.
+
+The Claude Code plugin in [`plugins/mirakl-bridge`](plugins/mirakl-bridge) adds the server, two commands
+(`/mirakl-order`, `/mirakl-import`) and skills; it asks for the settings once and keeps the key in the system keychain.
+
+More: [local quick start](docs/guide/quickstart-local.md), [configuration](docs/guide/configuration.md) (several
+connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshooting.md).
+
+## Tools
+
+| Tool | What it answers |
+|---|---|
+| `whoami` | Which instance and credential am I using, operator or seller? Does it work? |
+| `search_orders` | Which orders match these states, shops, SKUs, dates or incidents? |
+| `get_order` | What is in this order (or every seller order of a purchase): lines, refunds, shipments? |
+| `list_shipments` | Which shipments exist, in which state, with which carrier and tracking? |
+| `diagnose_order` | What is this order waiting for, and what is wrong with it? Check by check. |
+| `list_shops` | Which sellers exist, in which state, with what grade and approval rate? (operator) |
+| `get_product_offers` | Who sells these products, at what price and stock; why is an offer inactive? |
+| `get_offer` | Everything about one offer. |
+| `list_hierarchies` | Which category codes exist? |
+| `list_product_attributes` | Which attributes are required in a category; which value list does one use? |
+| `list_value_lists` | Which values does a list allow? |
+| `list_reference_data` | What do reason, shipping type, carrier, offer state, channel and custom field codes mean? |
+| `list_product_imports` | Which product imports failed recently? |
+| `get_import_status` | Why did this product, offer, hierarchy, attribute or value-list import fail? |
+
+Full arguments: [docs/reference/tools.md](docs/reference/tools.md). Prompts: `investigate-order`,
+`investigate-import`, `orders-needing-attention`. Resource: `mirakl-bridge://reference/orders`.
+
+## Status and roadmap
+
+Phase 1: the local stdio server on npm. Next, for teams: a self-hosted server (`mirakl-bridge serve`, Node/Docker)
+and a Cloudflare Worker, both with per-person sign-in and centrally stored credentials. Later: opt-in,
+human-approved writes. See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Contributing and security
+
+[CONTRIBUTING.md](CONTRIBUTING.md) (DCO sign-off), [AGENTS.md](AGENTS.md) (rules for humans and coding agents),
+[SECURITY.md](SECURITY.md) (private vulnerability reporting), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+
+## License
+
+[Apache-2.0](LICENSE).

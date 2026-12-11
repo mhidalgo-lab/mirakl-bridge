@@ -1,0 +1,14 @@
+# gitleaks configuration: the default rules plus the credential shapes this project handles.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "pem-private-key"
+description = "PEM private key"
+regex = '''-----BEGIN (?:RSA |EC |ENCRYPTED )?PRIVATE KEY-----'''
+keywords = ["PRIVATE KEY"]
+
+[allowlist]
+description = "Invented test fixtures and documentation placeholders"
+paths = ['''packages/core/test/harness/''', '''packages/core/test/fixtures/''']
+regexes = ['''mb-test-[a-z0-9-]+''', '''<your-shop-api-key>''', '''<your-api-key>''']

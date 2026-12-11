@@ -1,0 +1,72 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mhidalgo-lab/mirakl-bridge",
+  "title": "mirakl-bridge",
+  "description": "Unofficial, read-only MCP server for Mirakl marketplaces: orders, shipments, offers, catalog and imports.",
+  "version": "0.0.0",
+  "websiteUrl": "https://github.com/mhidalgo-lab/mirakl-bridge#readme",
+  "repository": {
+    "url": "https://github.com/mhidalgo-lab/mirakl-bridge",
+    "source": "github",
+    "subfolder": "apps/cli"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "mirakl-bridge",
+      "version": "0.0.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "MB_URL",
+          "description": "The Mirakl instance address, e.g. https://your-marketplace.mirakl.net. Without it the server only offers its setup tool.",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "MB_API_KEY",
+          "description": "A shop (seller) or operator API key. Use MB_TOKEN or MB_OAUTH_CLIENT_ID/MB_OAUTH_CLIENT_SECRET instead for operator tokens and OAuth clients.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "MB_ROLE",
+          "description": "operator or seller. Default: seller for an API key, operator for a token or OAuth client.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "MB_TOKEN",
+          "description": "An operator bearer token.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "MB_OAUTH_CLIENT_ID",
+          "description": "Operator OAuth client id (client credentials).",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "MB_OAUTH_CLIENT_SECRET",
+          "description": "Operator OAuth client secret.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "MB_SHOP_ID",
+          "description": "Seller users with several shops: the shop to act for.",
+          "isRequired": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

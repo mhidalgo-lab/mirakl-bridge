@@ -1,0 +1,49 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mirakl-bridge",
+  "version": "0.0.0",
+  "description": "Look up Mirakl marketplace orders, shipments, offers, catalog rules and import errors through the mirakl-bridge MCP server (unofficial, read-only).",
+  "author": {
+    "name": "Matias Hidalgo",
+    "url": "https://github.com/mhidalgo-lab"
+  },
+  "homepage": "https://github.com/mhidalgo-lab/mirakl-bridge#readme",
+  "repository": "https://github.com/mhidalgo-lab/mirakl-bridge",
+  "license": "Apache-2.0",
+  "keywords": [
+    "mirakl",
+    "marketplace",
+    "orders",
+    "offers",
+    "mcp",
+    "ecommerce"
+  ],
+  "extensions": {
+    "io.github.mhidalgo-lab.mirakl-bridge": {
+      "userConfig": {
+        "url": {
+          "type": "string",
+          "title": "Mirakl instance URL",
+          "description": "The address of your marketplace instance, e.g. https://your-marketplace.mirakl.net",
+          "required": true,
+          "env": "MB_URL"
+        },
+        "role": {
+          "type": "string",
+          "title": "Credential role",
+          "description": "seller for a shop API key, operator for an operator API key. Default: seller",
+          "required": false,
+          "env": "MB_ROLE"
+        },
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "description": "The shop or operator API key",
+          "required": true,
+          "sensitive": true,
+          "env": "MB_API_KEY"
+        }
+      }
+    }
+  }
+}

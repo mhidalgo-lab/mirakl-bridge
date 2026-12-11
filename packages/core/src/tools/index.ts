@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+import type { ToolDefinition } from '../tool.ts';
+import { listHierarchies, listProductAttributes, listValueLists } from './catalog/catalog-model.ts';
+import { listReferenceData } from './catalog/list-reference-data.ts';
+import { whoami } from './core/whoami.ts';
+import { diagnoseOrder } from './diagnostics/diagnose-order.ts';
+import { getImportStatus, listProductImports } from './imports/imports.ts';
+import { getOffer } from './offers/get-offer.ts';
+import { getProductOffers } from './offers/get-product-offers.ts';
+import { getOrder } from './orders/get-order.ts';
+import { listShipments } from './orders/list-shipments.ts';
+import { searchOrders } from './orders/search-orders.ts';
+import { listShops } from './shops/list-shops.ts';
+
+/** Every tool this release ships, in catalogue order. */
+export const CORE_TOOLS: readonly ToolDefinition[] = Object.freeze([
+  whoami,
+  searchOrders,
+  getOrder,
+  listShipments,
+  diagnoseOrder,
+  listShops,
+  getProductOffers,
+  getOffer,
+  listHierarchies,
+  listProductAttributes,
+  listValueLists,
+  listReferenceData,
+  listProductImports,
+  getImportStatus,
+] as unknown as ToolDefinition[]);

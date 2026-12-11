@@ -1,0 +1,59 @@
+{
+  "name": "mirakl-bridge",
+  "version": "0.0.0",
+  "mcpName": "io.github.mhidalgo-lab/mirakl-bridge",
+  "description": "Unofficial, read-only MCP server for Mirakl marketplaces: let AI agents look up orders, shipments, offers, catalog rules and import errors",
+  "license": "Apache-2.0",
+  "author": "Matias Hidalgo",
+  "homepage": "https://github.com/mhidalgo-lab/mirakl-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/mhidalgo-lab/mirakl-bridge/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mhidalgo-lab/mirakl-bridge.git",
+    "directory": "apps/cli"
+  },
+  "type": "module",
+  "bin": {
+    "mirakl-bridge": "dist/index.mjs"
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mirakl",
+    "marketplace",
+    "orders",
+    "ecommerce",
+    "ai-agents"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "miraklBridge": {
+    "runtime": "node"
+  },
+  "devDependencies": {
+    "@mirakl-bridge/core": "workspace:*",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/node": "24.19.4",
+    "tsdown": "0.23.8"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  }
+}

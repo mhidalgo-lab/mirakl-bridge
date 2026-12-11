@@ -1,0 +1,470 @@
+// SPDX-License-Identifier: Apache-2.0
+// Configuration for stdio mode (docs/guide/configuration.md). Two sources:
+//   A. MB_* environment variables: one connection, named "default";
+//   B. MB_CONFIG: a YAML file with named connections; secrets only as ${ENV} references, never inline.
+// Every MB_* name is known: an unknown one fails startup with the list of valid names, so a typo never silently
+// changes which marketplace or credential the server uses. Secrets never come from command-line flags.
+import { readFileSync } from 'node:fs';
+import {
+  type Connection,
+  type ConnectionAuth,
+  connectionProblems,
+  DEFAULT_CONCURRENCY,
+  DEFAULT_GROUPS,
+  DEFAULT_LIMITS,
+  DEFAULT_TOKEN_URL,
+  HARD_LIMITS,
+  isLoopbackEndpoint,
+  type Limits,
+  MAX_CONCURRENCY,
+  makeConnection,
+  normaliseApiBase,
+  ROLES,
+  type Role,
+  Secret,
+  TOOL_GROUPS,
+  type ToolGroup,
+} from '@mirakl-bridge/core';
+import { parse as parseYaml } from 'yaml';
+
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigError';
+  }
+}
+
+export const ENV_KEYS = [
+  'MB_CONFIG',
+  'MB_CONNECTION',
+  'MB_URL',
+  'MB_ROLE',
+  'MB_API_KEY',
+  'MB_TOKEN',
+  'MB_OAUTH_CLIENT_ID',
+  'MB_OAUTH_CLIENT_SECRET',
+  'MB_OAUTH_TOKEN_URL',
+  'MB_SHOP_ID',
+  'MB_LOCALE',
+  'MB_TOOLS',
+  'MB_GROUPS',
+  'MB_CALL_BUDGET',
+  'MB_CONCURRENCY',
+  'MB_LIMITS_DEFAULT_ROWS',
+  'MB_LIMITS_MAX_ROWS',
+  'MB_LIMITS_RESPONSE_BYTES',
+  'MB_LIMITS_TIMEOUT_MS',
+  'MB_LOG_LEVEL',
+  'MB_TEST_ENDPOINT',
+] as const;
+
+/** Names used by the live suite and the repository scripts, never by the server. */
+const IGNORED_PREFIXES = ['MB_LIVE_', 'MB_DENYLIST'];
+
+export interface ServerConfig {
+  readonly kind: 'ready';
+  readonly source: 'env' | 'file';
+  readonly connections: readonly Connection[];
+  readonly defaultConnection: string;
+  readonly tools: readonly string[] | undefined;
+  readonly groups: readonly ToolGroup[];
+  readonly limits: Limits;
+  readonly concurrency: number;
+  readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
+  readonly endpointOverride: string | undefined;
+}
+
+/** No instance configured: the server starts and its only tool explains what to set. */
+export interface SetupConfig {
+  readonly kind: 'setup';
+  readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
+}
+
+export type LoadedConfig = ServerConfig | SetupConfig;
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+const present = (v: string | undefined): v is string => v !== undefined && v.trim() !== '';
+
+function list(value: string | undefined): string[] | undefined {
+  if (!present(value)) return undefined;
+  return value
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function int(name: string, value: string | undefined, def: number, max: number, min = 1): number {
+  if (!present(value)) return def;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max)
+    throw new ConfigError(`${name} must be an integer from ${min} to ${max}.`);
+  return n;
+}
+
+function oneOf<T extends string>(name: string, value: string | undefined, allowed: readonly T[], def: T): T {
+  if (!present(value)) return def;
+  if (!(allowed as readonly string[]).includes(value))
+    throw new ConfigError(`${name} must be one of ${allowed.join(', ')}.`);
+  return value as T;
+}
+
+function checkUnknownEnv(env: Env, referenced: ReadonlySet<string> = new Set()): void {
+  const unknown = Object.keys(env).filter(
+    (k) =>
+      k.startsWith('MB_') &&
+      !(ENV_KEYS as readonly string[]).includes(k) &&
+      !referenced.has(k) &&
+      !IGNORED_PREFIXES.some((p) => k.startsWith(p)),
+  );
+  if (unknown.length > 0) {
+    throw new ConfigError(
+      `Unknown setting${unknown.length === 1 ? '' : 's'} ${unknown.join(', ')}. Valid: ${ENV_KEYS.join(', ')}.`,
+    );
+  }
+}
+
+function limitsFrom(env: Env, fileBudget?: number): Limits {
+  return {
+    ...DEFAULT_LIMITS,
+    defaultRows: int(
+      'MB_LIMITS_DEFAULT_ROWS',
+      env['MB_LIMITS_DEFAULT_ROWS'],
+      DEFAULT_LIMITS.defaultRows,
+      HARD_LIMITS.defaultRows,
+    ),
+    maxRows: int(
+      'MB_LIMITS_MAX_ROWS',
+      env['MB_LIMITS_MAX_ROWS'],
+      DEFAULT_LIMITS.maxRows,
+      HARD_LIMITS.maxRows,
+    ),
+    maxResponseBytes: int(
+      'MB_LIMITS_RESPONSE_BYTES',
+      env['MB_LIMITS_RESPONSE_BYTES'],
+      DEFAULT_LIMITS.maxResponseBytes,
+      HARD_LIMITS.maxResponseBytes,
+      65_536,
+    ),
+    requestTimeoutMs: int(
+      'MB_LIMITS_TIMEOUT_MS',
+      env['MB_LIMITS_TIMEOUT_MS'],
+      DEFAULT_LIMITS.requestTimeoutMs,
+      HARD_LIMITS.requestTimeoutMs,
+      1_000,
+    ),
+    callBudget: int(
+      'MB_CALL_BUDGET',
+      env['MB_CALL_BUDGET'],
+      fileBudget ?? DEFAULT_LIMITS.callBudget,
+      HARD_LIMITS.callBudget,
+    ),
+  };
+}
+
+function groupsFrom(env: Env): ToolGroup[] {
+  const names = list(env['MB_GROUPS']);
+  if (names === undefined) return [...DEFAULT_GROUPS];
+  const unknown = names.filter((g) => !(TOOL_GROUPS as readonly string[]).includes(g) || g === 'writes');
+  if (unknown.length > 0)
+    throw new ConfigError(
+      `Unknown group(s) in MB_GROUPS: ${unknown.join(', ')}. Valid: ${DEFAULT_GROUPS.join(', ')}.`,
+    );
+  return names as ToolGroup[];
+}
+
+function endpointOverrideFrom(env: Env): string | undefined {
+  const v = env['MB_TEST_ENDPOINT'];
+  if (!present(v)) return undefined;
+  if (!isLoopbackEndpoint(v)) {
+    throw new ConfigError(
+      'MB_TEST_ENDPOINT is for local testing only and must point at a loopback address (127.0.0.1, localhost or [::1]).',
+    );
+  }
+  return v;
+}
+
+function shopIdFrom(name: string, value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isInteger(n) || n < 1) throw new ConfigError(`${name} must be a positive integer (a shop id).`);
+  return n;
+}
+
+function finishConnection(
+  raw: Omit<Connection, 'credentialId' | 'apiBase'> & { apiBase: string },
+  where: string,
+): Connection {
+  let apiBase: string;
+  try {
+    apiBase = normaliseApiBase(raw.apiBase);
+  } catch {
+    throw new ConfigError(`${where}: the instance URL is not a valid URL.`);
+  }
+  const problems = connectionProblems({ ...raw, apiBase });
+  if (problems.length > 0) throw new ConfigError(`${where}: ${problems.join('; ')}.`);
+  return makeConnection({ ...raw, apiBase });
+}
+
+// ---- Environment variables -----------------------------------------------------------------------------------------
+
+/** One connection from MB_* variables: exactly one credential (API key, token, or OAuth client). */
+function connectionFromEnv(env: Env): Connection {
+  const apiKey = env['MB_API_KEY'];
+  const token = env['MB_TOKEN'];
+  const clientId = env['MB_OAUTH_CLIENT_ID'];
+  const clientSecret = env['MB_OAUTH_CLIENT_SECRET'];
+  const given = [present(apiKey), present(token), present(clientId) || present(clientSecret)].filter(
+    Boolean,
+  ).length;
+  if (given === 0)
+    throw new ConfigError(
+      'MB_URL is set but no credential is: set MB_API_KEY (a shop or operator API key), MB_TOKEN (an operator bearer token) or MB_OAUTH_CLIENT_ID and MB_OAUTH_CLIENT_SECRET.',
+    );
+  if (given > 1)
+    throw new ConfigError('Set only one credential: MB_API_KEY, MB_TOKEN, or the MB_OAUTH_CLIENT_* pair.');
+  let auth: ConnectionAuth;
+  let defaultRole: Role;
+  if (present(apiKey)) {
+    auth = { kind: 'api-key', secret: new Secret(apiKey.trim()) };
+    defaultRole = 'seller';
+  } else if (present(token)) {
+    auth = { kind: 'bearer', secret: new Secret(token.trim()) };
+    defaultRole = 'operator';
+  } else {
+    if (!present(clientId) || !present(clientSecret))
+      throw new ConfigError('OAuth needs both MB_OAUTH_CLIENT_ID and MB_OAUTH_CLIENT_SECRET.');
+    auth = {
+      kind: 'oauth2',
+      clientId: clientId.trim(),
+      clientSecret: new Secret(clientSecret.trim()),
+      tokenUrl: present(env['MB_OAUTH_TOKEN_URL']) ? env['MB_OAUTH_TOKEN_URL'].trim() : DEFAULT_TOKEN_URL,
+    };
+    defaultRole = 'operator';
+  }
+  const shopId = shopIdFrom('MB_SHOP_ID', env['MB_SHOP_ID']);
+  return finishConnection(
+    {
+      name: 'default',
+      apiBase: (env['MB_URL'] as string).trim(),
+      role: oneOf('MB_ROLE', env['MB_ROLE'], ROLES, defaultRole),
+      auth,
+      ...(shopId === undefined ? {} : { shopId }),
+      ...(present(env['MB_LOCALE']) ? { locale: env['MB_LOCALE'].trim() } : {}),
+    },
+    'Configuration',
+  );
+}
+
+// ---- YAML file -----------------------------------------------------------------------------------------------------
+
+const FILE_KEYS = ['connections', 'defaultConnection', 'tools', 'groups', 'callBudget'];
+const CONNECTION_KEYS = ['url', 'role', 'apiKey', 'token', 'oauth', 'shopId', 'locale'];
+const OAUTH_KEYS = ['clientId', 'clientSecret', 'tokenUrl'];
+const ENV_REF_RE = /^\$\{([A-Z][A-Z0-9_]{0,63})\}$/;
+
+const isMap = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function checkKeys(obj: Record<string, unknown>, allowed: readonly string[], where: string): void {
+  const unknown = Object.keys(obj).filter((k) => !allowed.includes(k));
+  if (unknown.length > 0)
+    throw new ConfigError(`${where}: unknown key(s) ${unknown.join(', ')}. Valid: ${allowed.join(', ')}.`);
+}
+
+function str(obj: Record<string, unknown>, key: string, where: string): string | undefined {
+  const v = obj[key];
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'string') throw new ConfigError(`${where}.${key} must be a string.`);
+  return v;
+}
+
+/** `${NAME}` resolved from the environment. A literal secret in the file is refused: files get copied and committed. */
+function secretRef(value: string, env: Env, where: string): Secret {
+  const m = ENV_REF_RE.exec(value);
+  if (!m?.[1]) {
+    throw new ConfigError(
+      `${where} must be an environment reference such as \${MB_SHOP_KEY}, never the secret itself.`,
+    );
+  }
+  const resolved = env[m[1]];
+  if (!present(resolved)) throw new ConfigError(`${where} refers to ${m[1]}, which is not set.`);
+  return new Secret(resolved.trim());
+}
+
+function fileConnection(name: string, value: unknown, env: Env): Connection {
+  const where = `connections.${name}`;
+  if (!isMap(value)) throw new ConfigError(`${where} must be a mapping.`);
+  checkKeys(value, CONNECTION_KEYS, where);
+  const url = str(value, 'url', where);
+  if (url === undefined) throw new ConfigError(`${where}: url is required (the instance address).`);
+  const apiKey = str(value, 'apiKey', where);
+  const token = str(value, 'token', where);
+  const oauth = value['oauth'];
+  const given = [apiKey !== undefined, token !== undefined, oauth !== undefined].filter(Boolean).length;
+  if (given !== 1) throw new ConfigError(`${where}: set exactly one of apiKey, token or oauth.`);
+  let auth: ConnectionAuth;
+  let defaultRole: Role;
+  if (apiKey !== undefined) {
+    auth = { kind: 'api-key', secret: secretRef(apiKey, env, `${where}.apiKey`) };
+    defaultRole = 'seller';
+  } else if (token !== undefined) {
+    auth = { kind: 'bearer', secret: secretRef(token, env, `${where}.token`) };
+    defaultRole = 'operator';
+  } else {
+    if (!isMap(oauth)) throw new ConfigError(`${where}.oauth must be a mapping.`);
+    checkKeys(oauth, OAUTH_KEYS, `${where}.oauth`);
+    const clientId = str(oauth, 'clientId', `${where}.oauth`);
+    const secret = str(oauth, 'clientSecret', `${where}.oauth`);
+    if (clientId === undefined || secret === undefined)
+      throw new ConfigError(`${where}.oauth needs clientId and clientSecret.`);
+    auth = {
+      kind: 'oauth2',
+      clientId,
+      clientSecret: secretRef(secret, env, `${where}.oauth.clientSecret`),
+      tokenUrl: str(oauth, 'tokenUrl', `${where}.oauth`) ?? DEFAULT_TOKEN_URL,
+    };
+    defaultRole = 'operator';
+  }
+  const shopId = shopIdFrom(`${where}.shopId`, value['shopId']);
+  const locale = str(value, 'locale', where);
+  return finishConnection(
+    {
+      name,
+      apiBase: url,
+      role: oneOf(`${where}.role`, str(value, 'role', where), ROLES, defaultRole),
+      auth,
+      ...(shopId === undefined ? {} : { shopId }),
+      ...(locale === undefined ? {} : { locale }),
+    },
+    where,
+  );
+}
+
+export function parseConfigFile(
+  text: string,
+  env: Env,
+): {
+  connections: Connection[];
+  defaultConnection: string;
+  tools?: string[];
+  groups?: string[];
+  callBudget?: number;
+} {
+  let doc: unknown;
+  try {
+    doc = parseYaml(text, { maxAliasCount: 0 });
+  } catch (e) {
+    throw new ConfigError(
+      `MB_CONFIG is not valid YAML: ${e instanceof Error ? e.message.split('\n')[0] : 'parse error'}.`,
+    );
+  }
+  if (!isMap(doc)) throw new ConfigError('MB_CONFIG must be a YAML mapping.');
+  checkKeys(doc, FILE_KEYS, 'MB_CONFIG');
+  const raw = doc['connections'];
+  if (!isMap(raw) || Object.keys(raw).length === 0)
+    throw new ConfigError('connections must be a mapping with at least one named connection.');
+  const connections = Object.entries(raw).map(([name, value]) => fileConnection(name, value, env));
+  const defaultConnection =
+    typeof doc['defaultConnection'] === 'string'
+      ? doc['defaultConnection']
+      : (connections[0] as Connection).name;
+  if (!connections.some((c) => c.name === defaultConnection))
+    throw new ConfigError(`defaultConnection "${defaultConnection}" is not one of the connections.`);
+  const names = (k: string): string[] | undefined => {
+    const v = doc[k];
+    if (v === undefined) return undefined;
+    if (!Array.isArray(v) || v.some((x) => typeof x !== 'string'))
+      throw new ConfigError(`${k} must be a list of names.`);
+    return v as string[];
+  };
+  const tools = names('tools');
+  const groups = names('groups');
+  const budget = doc['callBudget'];
+  if (budget !== undefined && (typeof budget !== 'number' || !Number.isInteger(budget)))
+    throw new ConfigError('callBudget must be an integer.');
+  return {
+    connections,
+    defaultConnection,
+    ...(tools ? { tools } : {}),
+    ...(groups ? { groups } : {}),
+    ...(typeof budget === 'number' ? { callBudget: budget } : {}),
+  };
+}
+
+// ---- Entry point ---------------------------------------------------------------------------------------------------
+
+export function loadConfig(
+  env: Env,
+  readFile: (path: string) => string = (p) => readFileSync(p, 'utf8'),
+): LoadedConfig {
+  const path = env['MB_CONFIG'];
+  let text: string | undefined;
+  if (present(path)) {
+    try {
+      text = readFile(path);
+    } catch {
+      throw new ConfigError('MB_CONFIG points at a file that cannot be read.');
+    }
+  }
+  // Secret references in the file may use MB_-prefixed names: those are known names too.
+  checkUnknownEnv(
+    env,
+    new Set([...(text ?? '').matchAll(/\$\{([A-Z][A-Z0-9_]{0,63})\}/g)].map((m) => m[1] as string)),
+  );
+  const logLevel = oneOf(
+    'MB_LOG_LEVEL',
+    env['MB_LOG_LEVEL'],
+    ['debug', 'info', 'warn', 'error'] as const,
+    'info',
+  );
+  const endpointOverride = endpointOverrideFrom(env);
+  const concurrency = int('MB_CONCURRENCY', env['MB_CONCURRENCY'], DEFAULT_CONCURRENCY, MAX_CONCURRENCY);
+  if (text !== undefined) {
+    const single = [
+      'MB_URL',
+      'MB_API_KEY',
+      'MB_TOKEN',
+      'MB_OAUTH_CLIENT_ID',
+      'MB_OAUTH_CLIENT_SECRET',
+    ].filter((k) => present(env[k]));
+    if (single.length > 0)
+      throw new ConfigError(
+        `MB_CONFIG is set, so ${single.join(', ')} would be ignored. Reference secrets from the file as \${NAME} under other names, and remove these.`,
+      );
+    const file = parseConfigFile(text, env);
+    const defaultConnection = present(env['MB_CONNECTION']) ? env['MB_CONNECTION'] : file.defaultConnection;
+    if (!file.connections.some((c) => c.name === defaultConnection))
+      throw new ConfigError(
+        `MB_CONNECTION "${defaultConnection}" is not one of the connections in MB_CONFIG.`,
+      );
+    let groups = groupsFrom(env);
+    if (file.groups && env['MB_GROUPS'] === undefined)
+      groups = groupsFrom({ MB_GROUPS: file.groups.join(',') });
+    return {
+      kind: 'ready',
+      source: 'file',
+      connections: file.connections,
+      defaultConnection,
+      tools: list(env['MB_TOOLS']) ?? file.tools,
+      groups,
+      limits: limitsFrom(env, file.callBudget),
+      concurrency,
+      logLevel,
+      endpointOverride,
+    };
+  }
+  if (!present(env['MB_URL'])) return { kind: 'setup', logLevel };
+  return {
+    kind: 'ready',
+    source: 'env',
+    connections: [connectionFromEnv(env)],
+    defaultConnection: 'default',
+    tools: list(env['MB_TOOLS']),
+    groups: groupsFrom(env),
+    limits: limitsFrom(env),
+    concurrency,
+    logLevel,
+    endpointOverride,
+  };
+}

@@ -1,0 +1,43 @@
+{
+  "name": "mirakl-bridge",
+  "displayName": "Mirakl Bridge",
+  "version": "0.0.0",
+  "description": "Look up Mirakl marketplace orders, shipments, offers, catalog rules and import errors from Claude Code through the mirakl-bridge MCP server (unofficial, read-only).",
+  "author": {
+    "name": "Matias Hidalgo",
+    "url": "https://github.com/mhidalgo-lab"
+  },
+  "homepage": "https://github.com/mhidalgo-lab/mirakl-bridge#readme",
+  "repository": "https://github.com/mhidalgo-lab/mirakl-bridge",
+  "license": "Apache-2.0",
+  "keywords": [
+    "mirakl",
+    "marketplace",
+    "orders",
+    "offers",
+    "mcp",
+    "ecommerce"
+  ],
+  "userConfig": {
+    "url": {
+      "type": "string",
+      "title": "Mirakl instance URL",
+      "description": "The address of your marketplace instance, e.g. https://your-marketplace.mirakl.net",
+      "required": true
+    },
+    "role": {
+      "type": "string",
+      "title": "Credential role",
+      "description": "seller for a shop API key, operator for an operator API key",
+      "required": false,
+      "default": "seller"
+    },
+    "api_key": {
+      "type": "string",
+      "title": "API key",
+      "description": "The shop or operator API key. It is only used to read",
+      "required": true,
+      "sensitive": true
+    }
+  }
+}

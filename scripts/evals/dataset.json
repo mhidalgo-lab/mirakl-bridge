@@ -1,0 +1,146 @@
+{
+  "cases": [
+    {
+      "q": "Is the Mirakl connection working?",
+      "tool": "whoami"
+    },
+    {
+      "q": "Am I using an operator or a seller credential?",
+      "tool": "whoami"
+    },
+    {
+      "q": "Which connections are configured?",
+      "tool": "whoami"
+    },
+    {
+      "q": "List orders waiting for seller acceptance",
+      "tool": "search_orders"
+    },
+    {
+      "q": "Find orders with an open incident created this week",
+      "tool": "search_orders"
+    },
+    {
+      "q": "Orders in SHIPPING state for shop 2001",
+      "tool": "search_orders"
+    },
+    {
+      "q": "Which orders contain product SKU PRD-TENT-2P?",
+      "tool": "search_orders"
+    },
+    {
+      "q": "Show the lines and refunds of order ORD-1001-A",
+      "tool": "get_order"
+    },
+    {
+      "q": "Get every seller order of commercial id ORD-1001",
+      "tool": "get_order"
+    },
+    {
+      "q": "What tracking number does order ORD-1001-A have?",
+      "tool": "get_order",
+      "also": ["list_shipments"]
+    },
+    {
+      "q": "Why is order ORD-1001-B stuck?",
+      "tool": "diagnose_order"
+    },
+    {
+      "q": "Explain what order ORD-1002-A is waiting for",
+      "tool": "diagnose_order"
+    },
+    {
+      "q": "Is the shipping deadline of this order missed?",
+      "tool": "diagnose_order"
+    },
+    {
+      "q": "Which shipments have no tracking number?",
+      "tool": "list_shipments"
+    },
+    {
+      "q": "List shipments updated since yesterday by shipment state",
+      "tool": "list_shipments"
+    },
+    {
+      "q": "Which sellers are suspended?",
+      "tool": "list_shops"
+    },
+    {
+      "q": "Show the shops with their approval rate and grade",
+      "tool": "list_shops"
+    },
+    {
+      "q": "Which sellers sell product PRD-TENT-2P and at what price?",
+      "tool": "get_product_offers"
+    },
+    {
+      "q": "Why is the offer for this product inactive? show inactivity reasons",
+      "tool": "get_product_offers",
+      "also": ["get_offer"]
+    },
+    {
+      "q": "Stock and price per seller for these SKUs",
+      "tool": "get_product_offers"
+    },
+    {
+      "q": "Show offer 3001 with its discount and quantity limits",
+      "tool": "get_offer"
+    },
+    {
+      "q": "Which category codes exist in the catalog tree?",
+      "tool": "list_hierarchies"
+    },
+    {
+      "q": "What is the parent category of OUTDOOR_TENTS?",
+      "tool": "list_hierarchies"
+    },
+    {
+      "q": "Which attributes are required in category OUTDOOR_TENTS?",
+      "tool": "list_product_attributes"
+    },
+    {
+      "q": "Which value list does the color attribute use?",
+      "tool": "list_product_attributes"
+    },
+    {
+      "q": "Which values are allowed in the colors list?",
+      "tool": "list_value_lists"
+    },
+    {
+      "q": "The value violet is not accepted, which codes are allowed?",
+      "tool": "list_value_lists"
+    },
+    {
+      "q": "What does refusal reason code OUT_OF_STOCK mean?",
+      "tool": "list_reference_data"
+    },
+    {
+      "q": "List the carriers and their tracking URLs",
+      "tool": "list_reference_data"
+    },
+    {
+      "q": "Which shipping types and channels exist?",
+      "tool": "list_reference_data"
+    },
+    {
+      "q": "Which product imports failed recently?",
+      "tool": "list_product_imports"
+    },
+    {
+      "q": "Show seller catalog uploads with rows rejected this week",
+      "tool": "list_product_imports"
+    },
+    {
+      "q": "Why did product import 5002 fail? show the error report",
+      "tool": "get_import_status"
+    },
+    {
+      "q": "Status of offer import 7001",
+      "tool": "get_import_status"
+    },
+    {
+      "q": "Errors of the hierarchy import 12",
+      "tool": "get_import_status"
+    }
+  ]
+}

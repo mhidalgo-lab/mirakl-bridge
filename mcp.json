@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "mirakl": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "mirakl-bridge@0.0.0"]
+    }
+  }
+}

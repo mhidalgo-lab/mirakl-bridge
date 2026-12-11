@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: Apache-2.0
+// An in-memory stand-in for a Mirakl instance and its authentication server. It answers the operations this server
+// sends over the synthetic marketplace, with the behaviours the tools rely on: operator versus seller credentials
+// (a seller only sees its own shop), offset paging with total_count, seek paging with page tokens, and import error
+// reports. It is not Mirakl: it covers what the tests need and checks parameters it would otherwise ignore.
+import {
+  ATTRIBUTES,
+  ERROR_REPORT,
+  FAKE_ACCESS_TOKEN,
+  FAKE_API_BASE,
+  FAKE_CLIENT_ID,
+  FAKE_CLIENT_SECRET,
+  FAKE_OPERATOR_KEY,
+  FAKE_SELLER_KEY,
+  FAKE_TOKEN_URL,
+  HIERARCHIES,
+  OFFERS,
+  ORDERS,
+  PRODUCT_IMPORTS,
+  REASONS,
+  SHIPMENTS,
+  SHOPS,
+  VALUE_LISTS,
+} from './marketplace.ts';
+
+export interface RecordedRequest {
+  readonly method: string;
+  readonly url: string;
+  readonly path: string;
+  readonly query: URLSearchParams;
+  readonly headers: Record<string, string>;
+  readonly body: string;
+}
+
+export interface FakeOptions {
+  /** Respond with this HTTP status to every API request (for error tests). */
+  readonly status?: number;
+  /** Respond with this many 503s before answering normally. */
+  readonly failFirst?: number;
+  readonly retryAfter?: string;
+  /** Text injected into every upstream text field (hostile-upstream tests). */
+  readonly poison?: string;
+  /** Paths answered with 404, e.g. "/shipments" on an instance without multi-shipment. */
+  readonly missing?: readonly string[];
+  /** Token lifetime the authentication server reports, in seconds. */
+  readonly tokenExpiresIn?: number;
+}
+
+type Who = { role: 'operator' } | { role: 'seller'; shopId: number } | undefined;
+
+const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const csv = (list: string | null): string[] | undefined =>
+  list === null || list === '' ? undefined : list.split(',').map((s) => s.trim());
+
+export class FakeMirakl {
+  readonly requests: RecordedRequest[] = [];
+  readonly #opts: FakeOptions;
+  #failures = 0;
+  tokenExchanges = 0;
+
+  constructor(options: FakeOptions = {}) {
+    this.#opts = options;
+  }
+
+  /** API requests only (not token exchanges). */
+  get apiRequests(): RecordedRequest[] {
+    return this.requests.filter((r) => r.url.startsWith(FAKE_API_BASE));
+  }
+
+  #poison<T>(rows: readonly T[]): T[] {
+    const p = this.#opts.poison;
+    if (p === undefined) return [...rows];
+    const visit = (v: unknown, key = ''): unknown => {
+      if (typeof v === 'string' && /(title|name|label|description|message|reason_status)$/.test(key))
+        return `${v} ${p}`;
+      if (Array.isArray(v)) return v.map((x) => visit(x, key));
+      if (v !== null && typeof v === 'object')
+        return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, visit(x, k)]));
+      return v;
+    };
+    return rows.map((r) => visit(r) as T);
+  }
+
+  /** A `fetch` implementation. */
+  readonly fetch = async (input: string, init: RequestInit = {}): Promise<Response> => {
+    const headers: Record<string, string> = {};
+    new Headers(init.headers).forEach((v, k) => {
+      headers[k] = v;
+    });
+    const url = new URL(input);
+    const body =
+      typeof init.body === 'string'
+        ? init.body
+        : init.body instanceof URLSearchParams
+          ? init.body.toString()
+          : '';
+    const path = url.pathname.replace(/^\/api/, '');
+    this.requests.push({
+      method: init.method ?? 'GET',
+      url: input,
+      path,
+      query: url.searchParams,
+      headers,
+      body,
+    });
+
+    if (input === FAKE_TOKEN_URL) return this.#token(body);
+    if (!input.startsWith(FAKE_API_BASE)) return json({ message: 'unknown host' }, 404);
+    if ((init.method ?? 'GET') !== 'GET') return json({ message: 'Method not allowed' }, 405);
+    if (this.#opts.status !== undefined) return json({ message: 'forced status' }, this.#opts.status);
+    if ((this.#opts.failFirst ?? 0) > this.#failures) {
+      this.#failures++;
+      return new Response('unavailable', {
+        status: 503,
+        headers: this.#opts.retryAfter ? { 'retry-after': this.#opts.retryAfter } : {},
+      });
+    }
+    if (path === '/version') return json({ version: '3.250.0' });
+    const who = this.#who(headers['authorization']);
+    if (who === undefined) return json({ status: 401, message: 'Unauthorized' }, 401);
+    if (this.#opts.missing?.includes(path)) return json({ status: 404, message: 'Not found' }, 404);
+    return this.#route(path, url.searchParams, who);
+  };
+
+  #token(body: string): Response {
+    this.tokenExchanges++;
+    const form = new URLSearchParams(body);
+    if (
+      form.get('grant_type') !== 'client_credentials' ||
+      form.get('client_id') !== FAKE_CLIENT_ID ||
+      form.get('client_secret') !== FAKE_CLIENT_SECRET
+    )
+      return json({ error: 'invalid_client' }, 401);
+    return json({
+      access_token: FAKE_ACCESS_TOKEN,
+      token_type: 'Bearer',
+      expires_in: this.#opts.tokenExpiresIn ?? 3599,
+    });
+  }
+
+  #who(auth: string | undefined): Who {
+    if (auth === `Bearer ${FAKE_OPERATOR_KEY}` || auth === `Bearer ${FAKE_ACCESS_TOKEN}`)
+      return { role: 'operator' };
+    if (auth === FAKE_SELLER_KEY) return { role: 'seller', shopId: 2001 };
+    return undefined;
+  }
+
+  #route(path: string, q: URLSearchParams, who: NonNullable<Who>): Response {
+    const operator = who.role === 'operator';
+    const ownShop = (shopId: unknown) => operator || shopId === (who as { shopId: number }).shopId;
+    const operatorOnly = () => json({ status: 403, message: 'Forbidden: operator API' }, 403);
+    switch (path) {
+      case '/account':
+        return operator
+          ? operatorOnly()
+          : json({ shop_id: 2001, shop_name: 'Pine & Pebble Outfitters', shop_state: 'OPEN' });
+      case '/shops': {
+        if (!operator) return operatorOnly();
+        const ids = csv(q.get('shop_ids'))?.map(Number);
+        const rows = this.#poison(SHOPS).filter((s) => ids === undefined || ids.includes(s.shop_id));
+        return json(this.#offsetPage('shops', rows, q));
+      }
+      case '/orders': {
+        if (!operator && (q.has('commercial_ids') || q.has('shop_ids') || q.has('product_skus')))
+          return json({ status: 400, message: 'Unknown parameter for shop API' }, 400);
+        const ids = csv(q.get('order_ids'));
+        const commercial = csv(q.get('commercial_ids'));
+        const shops = csv(q.get('shop_ids'))?.map(Number);
+        const states = csv(q.get('order_state_codes'));
+        const skus = csv(q.get('product_skus'));
+        const from = q.get('start_date');
+        const incident = q.get('has_incident');
+        const rows = this.#poison(ORDERS).filter(
+          (o) =>
+            ownShop(o['shop_id']) &&
+            (ids === undefined || ids.includes(String(o['order_id']))) &&
+            (commercial === undefined || commercial.includes(String(o['commercial_id']))) &&
+            (shops === undefined || shops.includes(Number(o['shop_id']))) &&
+            (states === undefined || states.includes(String(o['order_state']))) &&
+            (skus === undefined ||
+              (o['order_lines'] as Array<Record<string, unknown>>).some((l) =>
+                skus.includes(String(l['product_sku'])),
+              )) &&
+            (from === null || String(o['created_date']) >= from) &&
+            (incident === null || String(o['has_incident']) === incident),
+        );
+        return json(this.#offsetPage('orders', rows, q));
+      }
+      case '/shipments': {
+        const ids = q.getAll('order_id');
+        const states = q.getAll('shipment_state_code');
+        const own = new Set(ORDERS.filter((o) => ownShop(o['shop_id'])).map((o) => o['order_id']));
+        const rows = this.#poison(SHIPMENTS).filter(
+          (s) =>
+            own.has(s['order_id']) &&
+            (ids.length === 0 || ids.includes(String(s['order_id']))) &&
+            (states.length === 0 || states.includes(String(s['status']))),
+        );
+        const limit = Number(q.get('limit') ?? 10);
+        const start = Number((q.get('page_token') ?? 't0').slice(1));
+        const page = rows.slice(start, start + limit);
+        const next = start + limit < rows.length ? `t${start + limit}` : undefined;
+        return json({ data: page, ...(next === undefined ? {} : { next_page_token: next }) });
+      }
+      case '/products/offers': {
+        const skus = csv(q.get('product_ids')) ?? [];
+        if (skus.length > 100) return json({ status: 400, message: 'Too many product ids' }, 400);
+        const all = q.get('all_offers') === 'true';
+        const shops = csv(q.get('shop_ids'))?.map(Number);
+        const offers = this.#poison(OFFERS).filter(
+          (o) =>
+            ownShop(o['shop_id']) &&
+            (all || o['active'] === true) &&
+            (shops === undefined || shops.includes(Number(o['shop_id']))),
+        );
+        const products = skus
+          .map((sku) => ({
+            product_sku: sku,
+            product_title: `Product ${sku}`,
+            offers: offers.filter((o) => o['product_sku'] === sku),
+          }))
+          .filter((p) => p.offers.length > 0);
+        return json({ products, total_count: products.length });
+      }
+      case '/hierarchies':
+        return json({ hierarchies: this.#poison(HIERARCHIES) });
+      case '/products/attributes': {
+        const h = q.get('hierarchy');
+        return json({
+          attributes: this.#poison(ATTRIBUTES).filter(
+            (a) => h === null || a['hierarchy_code'] === '' || a['hierarchy_code'] === h,
+          ),
+        });
+      }
+      case '/values_lists': {
+        const code = q.get('code');
+        return json({
+          values_lists: this.#poison(VALUE_LISTS).filter((l) => code === null || l['code'] === code),
+        });
+      }
+      case '/reasons':
+        return json({ reasons: this.#poison(REASONS) });
+      case '/locales':
+        return json({ locales: [{ code: 'en_US', label: 'English (US)', platform_default: true }] });
+      case '/shipping/carriers':
+        return json({
+          carriers: [
+            {
+              code: 'NORTHWIND',
+              label: 'Northwind Parcel',
+              tracking_url: 'https://track.example/{trackingId}',
+            },
+          ],
+        });
+      case '/products/imports': {
+        const status = q.get('status');
+        const rows = this.#poison(PRODUCT_IMPORTS).filter(
+          (i) => ownShop(i['shop_id']) && (status === null || i['import_status'] === status),
+        );
+        return json({ product_import_trackings: rows, total_count: rows.length });
+      }
+    }
+    const offer = /^\/offers\/(\d+)$/.exec(path);
+    if (offer) {
+      const o = this.#poison(OFFERS).find((x) => x['offer_id'] === Number(offer[1]) && ownShop(x['shop_id']));
+      return o === undefined ? json({ status: 404, message: 'Offer not found' }, 404) : json(o);
+    }
+    const imp = /^\/(products|offers)\/imports\/(\d+)(\/error_report|\/transformation_error_report)?$/.exec(
+      path,
+    );
+    if (imp) {
+      const i = this.#poison(PRODUCT_IMPORTS).find(
+        (x) => x['import_id'] === Number(imp[2]) && ownShop(x['shop_id']),
+      );
+      if (i === undefined) return json({ status: 404, message: 'Import not found' }, 404);
+      if (imp[3] === undefined) return json(i);
+      const report =
+        this.#opts.poison === undefined
+          ? ERROR_REPORT
+          : `${ERROR_REPORT}\nLH-LAMP-05;1002;${this.#opts.poison}`;
+      return new Response(report, { status: 200, headers: { 'content-type': 'text/csv' } });
+    }
+    return json({ status: 404, message: `No route ${path}` }, 404);
+  }
+
+  #offsetPage(key: string, rows: unknown[], q: URLSearchParams): Record<string, unknown> {
+    const max = Number(q.get('max') ?? 10);
+    const offset = Number(q.get('offset') ?? 0);
+    return { [key]: rows.slice(offset, offset + max), total_count: rows.length };
+  }
+}

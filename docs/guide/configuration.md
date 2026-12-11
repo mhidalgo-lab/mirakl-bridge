@@ -1,0 +1,74 @@
+# Configuration
+
+Settings come from environment variables (one connection) or a YAML file (several named connections). Unknown `MB_*`
+variables are rejected, so a typo fails loudly instead of being ignored.
+
+## Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MB_URL` | (required) | Instance address, e.g. `https://your-marketplace.mirakl.net` (`/api` is added). Without it the server starts in setup mode with only `whoami`. |
+| `MB_API_KEY` | | A shop (seller) API key, or an operator API key with `MB_ROLE=operator`. Sent as the `Authorization` header. |
+| `MB_TOKEN` | | An operator API token, sent as `Authorization: Bearer …`. |
+| `MB_OAUTH_CLIENT_ID` / `MB_OAUTH_CLIENT_SECRET` | | An operator OAuth client (client credentials). The token is fetched and cached for you. |
+| `MB_OAUTH_TOKEN_URL` | `https://auth.mirakl.net/oauth/token` | Token endpoint; test clients use `https://auth-test.mirakl.net/oauth/token`. Must be a `*.mirakl.net` https URL. |
+| `MB_ROLE` | `seller` for an API key, `operator` otherwise | `operator` or `seller`. Decides which tools and filters are offered. |
+| `MB_SHOP_ID` | | Seller users with several shops: the shop every call acts for. |
+| `MB_LOCALE` | | Locale for labels, e.g. `en_US`, on APIs that accept one. |
+| `MB_TOOLS` | all | Comma-separated tool names to offer. |
+| `MB_GROUPS` | `core,orders,offers,shops,catalog,imports,diagnostics` | Comma-separated tool groups to offer. |
+| `MB_CALL_BUDGET` | `20` | Most Mirakl requests one tool call may make (max 100). Tools that need more are hidden. |
+| `MB_CONCURRENCY` | `3` | Parallel requests per credential (max 25). Keep it low: Mirakl limits call frequency per API. |
+| `MB_LIMITS_DEFAULT_ROWS` / `MB_LIMITS_MAX_ROWS` | `20` / `100` | Rows per call when `limit` is not given / at most. |
+| `MB_LIMITS_RESPONSE_BYTES` | 4 MiB | Largest upstream response read. |
+| `MB_LIMITS_TIMEOUT_MS` | `20000` | Per-request timeout. |
+| `MB_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` (stderr). |
+| `MB_CONFIG` | | Path to a YAML file (below). |
+| `MB_CONNECTION` | | With `MB_CONFIG`: which connection is the default. |
+
+Set exactly one credential: `MB_API_KEY`, `MB_TOKEN`, or the OAuth pair. `MB_TEST_ENDPOINT` exists for this project's
+tests and only accepts a loopback URL.
+
+## Several connections (YAML)
+
+```yaml
+# mirakl-bridge.yaml — no secrets in this file, only ${ENV} references
+connections:
+  operator:
+    url: https://harbor-lane.mirakl.net
+    oauth:
+      clientId: harbor-lane-support
+      clientSecret: ${HARBOR_OAUTH_SECRET}
+  pine-and-pebble:
+    url: https://harbor-lane.mirakl.net
+    apiKey: ${PINE_PEBBLE_SHOP_KEY}
+  lumen:
+    url: https://harbor-lane.mirakl.net
+    role: seller
+    apiKey: ${LUMEN_SHOP_KEY}
+    locale: en_US
+defaultConnection: operator
+# optional
+tools: [whoami, search_orders, get_order, diagnose_order]
+groups: [core, orders, diagnostics]
+callBudget: 20
+```
+
+Start with `MB_CONFIG=/path/mirakl-bridge.yaml` and the referenced variables set. Tools take `connection` to pick
+one; `whoami` lists them. A literal secret in the file is refused, and `MB_URL`/credential variables cannot be mixed
+with `MB_CONFIG`.
+
+## Roles
+
+| | operator | seller |
+|---|---|---|
+| Orders | all shops; filter by commercial id, shop, product SKU | own shop only |
+| `list_shops` | yes | not offered |
+| Offers | all shops; filter by shop | own offers |
+| Catalog model, reference data | yes | yes |
+| Imports | all kinds, all shops | own product and offer imports |
+
+## Checking a configuration
+
+`npx -y mirakl-bridge doctor` loads the configuration, prints each connection (never the secret) and checks it with
+one health call and one authenticated read.

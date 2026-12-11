@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: Apache-2.0
+// The single upstream client (ADR-0007, ADR-0009). Created per call: it spends the call's budget, runs under the
+// credential's limiter and logs with the call's logger. URLs are built only from operation definitions
+// (operations.ts): path segments are checked and encoded, query values typed and encoded by URLSearchParams
+// (THREAT_MODEL T6). Redirects are never followed; responses are capped before parsing.
+import { type ToolContext, uuidV4 } from '../context.ts';
+import { ErrorCode, MbError } from '../errors.ts';
+import { discard, readCapped, readJsonPrefix, retryAfterMs } from '../http/read.ts';
+import type { Logger } from '../logger.ts';
+import { noRedirects } from '../outbound.ts';
+import { redact } from '../redact.ts';
+import { USER_AGENT } from '../version.ts';
+import { authorization, forgetToken } from './auth.ts';
+import type { Connection, Role } from './connection.ts';
+import type { Operation, ParamSpec } from './operations.ts';
+
+export type QueryValue = string | number | boolean | readonly (string | number)[] | undefined;
+
+export interface CallInput {
+  /** Values for `{name}` segments of the path. */
+  readonly path?: Readonly<Record<string, string | number>>;
+  /** Query parameters; `undefined` values are left out. */
+  readonly query?: Readonly<Record<string, QueryValue>>;
+}
+
+/** A sanitised upstream message: redacted, truncated, only known fields. Never the raw body. */
+export interface UpstreamMessage {
+  readonly message: string;
+  readonly code?: string;
+  readonly field?: string;
+}
+
+export interface CallResult<T> {
+  readonly data: T;
+  readonly attempts: number;
+  /** For `text` operations: the response content type (lower case, without parameters). */
+  readonly contentType?: string;
+}
+
+export interface ClientOptions {
+  readonly sleep?: (ms: number) => Promise<void>;
+  /** Jitter source in [0, 1). */
+  readonly jitter?: () => number;
+  readonly maxAttempts?: number;
+}
+
+export const DEFAULT_MAX_ATTEMPTS = 3;
+const BACKOFF_BASE_MS = 250;
+const BACKOFF_CAP_MS = 4_000;
+/** A server asking us to wait longer than this ends the call instead. */
+const MAX_RETRY_AFTER_MS = 10_000;
+const MAX_MESSAGE_CHARS = 500;
+const MAX_MESSAGES = 10;
+const MAX_LIST_ITEMS = 100;
+const MAX_VALUE_CHARS = 256;
+
+const PATH_VALUE_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point.
+const LIST_ITEM_RE = /^[^,\u0000-\u001F\u007F]{1,128}$/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point.
+const CONTROL_RE = /[\u0000-\u001F\u007F]/;
+const DATETIME_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+const bad = (op: Operation, what: string) =>
+  new MbError(ErrorCode.InputInvalid, `A value for ${op.code} is not valid: ${what}.`, {
+    hint: 'Check identifiers (no commas or control characters), dates (ISO 8601, e.g. 2026-01-31T00:00:00Z) and list sizes (at most 100).',
+  });
+
+function encodeValue(op: Operation, name: string, spec: ParamSpec, value: QueryValue): string[] {
+  if (value === undefined) return [];
+  switch (spec.type) {
+    case 'int':
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+        throw bad(op, `${name} must be a whole number`);
+      return [String(value)];
+    case 'bool':
+      if (typeof value !== 'boolean') throw bad(op, `${name} must be true or false`);
+      return [String(value)];
+    case 'datetime':
+      if (typeof value !== 'string' || !DATETIME_RE.test(value))
+        throw bad(op, `${name} must be an ISO 8601 date-time`);
+      return [value];
+    case 'string':
+      if (
+        typeof value !== 'string' ||
+        value.length === 0 ||
+        value.length > MAX_VALUE_CHARS ||
+        CONTROL_RE.test(value)
+      )
+        throw bad(op, `${name} must be a short single-line text`);
+      return [value];
+    case 'csv':
+    case 'multi': {
+      if (!Array.isArray(value) || value.length === 0 || value.length > MAX_LIST_ITEMS)
+        throw bad(op, `${name} must be a list of 1 to ${MAX_LIST_ITEMS} values`);
+      const items = value.map(String);
+      if (items.some((i) => !LIST_ITEM_RE.test(i)))
+        throw bad(op, `${name} has an empty, too long or comma-containing value`);
+      return spec.type === 'csv' ? [items.join(',')] : items;
+    }
+  }
+}
+
+/**
+ * The full request URL for an operation. Refuses parameters the operation does not define (a programming error) and
+ * parameters the connection's role may not send (MB_ROLE_UNSUPPORTED).
+ */
+export function buildUrl(base: string, op: Operation, role: Role, input: CallInput = {}): string {
+  if (!op.roles.includes(role)) {
+    throw new MbError(ErrorCode.RoleUnsupported, `${op.code} is not available with a ${role} credential.`, {
+      hint: `Use a connection with the ${op.roles.join(' or ')} role (run whoami to see the configured connections).`,
+    });
+  }
+  const path = op.path.replace(/\{([a-z_]+)\}/g, (_m, name: string) => {
+    const v = input.path?.[name];
+    if (v === undefined) throw new Error(`${op.code}: missing path parameter ${name}`);
+    const text = String(v);
+    if (!PATH_VALUE_RE.test(text))
+      throw bad(op, `${name} must be letters, digits, dot, colon, dash or underscore`);
+    return encodeURIComponent(text);
+  });
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(input.query ?? {})) {
+    if (value === undefined) continue;
+    const spec = op.params[name];
+    if (spec === undefined)
+      throw new Error(`${op.code}: parameter ${name} is not defined for this operation`);
+    if (spec.roles !== undefined && !spec.roles.includes(role)) {
+      throw new MbError(
+        ErrorCode.RoleUnsupported,
+        `The ${name} filter of ${op.code} is not available with a ${role} credential.`,
+        {
+          hint:
+            role === 'seller'
+              ? 'A seller credential only sees its own shop: leave out filters across shops or commercial orders.'
+              : 'This filter only applies to seller credentials.',
+        },
+      );
+    }
+    for (const encoded of encodeValue(op, name, spec, value)) params.append(name, encoded);
+  }
+  const qs = params.toString();
+  return `${base.replace(/\/+$/, '')}${path}${qs === '' ? '' : `?${qs}`}`;
+}
+
+/** Mirakl error bodies: `{message, status}` or `{errors: [{code, field, message}]}` (shapes vary by API). */
+export function sanitizeErrorBody(body: unknown): UpstreamMessage[] {
+  if (body === null || typeof body !== 'object') return [];
+  const obj = body as Record<string, unknown>;
+  const clip = (s: string) => redact(s).slice(0, MAX_MESSAGE_CHARS);
+  const out: UpstreamMessage[] = [];
+  if (typeof obj['message'] === 'string') out.push({ message: clip(obj['message']) });
+  if (Array.isArray(obj['errors'])) {
+    for (const e of obj['errors'].slice(0, MAX_MESSAGES)) {
+      if (e === null || typeof e !== 'object') continue;
+      const r = e as Record<string, unknown>;
+      out.push({
+        message: clip(typeof r['message'] === 'string' ? r['message'] : 'Unknown error'),
+        ...(typeof r['code'] === 'string' ? { code: r['code'].slice(0, 64) } : {}),
+        ...(typeof r['field'] === 'string' ? { field: r['field'].slice(0, 64) } : {}),
+      });
+    }
+  }
+  return out.slice(0, MAX_MESSAGES);
+}
+
+type Attempt =
+  | { readonly kind: 'ok'; readonly data: unknown; readonly contentType: string }
+  | { readonly kind: 'retry'; readonly error: MbError; readonly retryAfterMs: number | undefined };
+
+/** The base a connection's requests go to: its instance, or the loopback test endpoint (`MB_TEST_ENDPOINT`). */
+export function apiBaseFor(ctx: ToolContext, conn: Connection): string {
+  return ctx.endpointOverride === undefined
+    ? conn.apiBase
+    : `${ctx.endpointOverride.replace(/\/+$/, '')}/api`;
+}
+
+/**
+ * Sends one operation for one connection. Retries only 429, 502, 503, 504 and network failures, at most 3 attempts
+ * with full-jitter backoff, each attempt spending the call's budget (ADR-0009). Timeouts and 4xx are not retried.
+ */
+export async function callMirakl<T = unknown>(
+  ctx: ToolContext,
+  conn: Connection,
+  op: Operation,
+  input: CallInput = {},
+  options: ClientOptions = {},
+): Promise<CallResult<T>> {
+  const query: Record<string, QueryValue> = { ...(input.query ?? {}) };
+  // Seller users with several shops act for the configured shop on every call that takes one.
+  if (
+    conn.role === 'seller' &&
+    conn.shopId !== undefined &&
+    op.params['shop_id'] !== undefined &&
+    query['shop_id'] === undefined
+  )
+    query['shop_id'] = conn.shopId;
+  if (conn.locale !== undefined && op.params['locale'] !== undefined && query['locale'] === undefined)
+    query['locale'] = conn.locale;
+  const url = buildUrl(apiBaseFor(ctx, conn), op, conn.role, { ...input, query });
+  const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  const sleep = options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const jitter = options.jitter ?? Math.random;
+  const log = ctx.logger.child({ op: op.code, connection: conn.name });
+  const limiter = ctx.services.limiters.for(conn.credentialId);
+  let lastError: MbError | undefined;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // Retries only happen within budget: when it runs out, report the upstream failure, not the budget.
+    if (lastError && !ctx.budget.canSpend()) throw lastError;
+    ctx.budget.spend(1, `Mirakl ${op.code}`);
+    const outcome = await limiter.run(() => attemptOnce(ctx, conn, op, url, attempt, log));
+    if (outcome.kind === 'ok') {
+      return {
+        data: outcome.data as T,
+        attempts: attempt,
+        ...(op.response === 'text' ? { contentType: outcome.contentType } : {}),
+      };
+    }
+    lastError = outcome.error;
+    const exp = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** (attempt - 1));
+    const delay = Math.max(jitter() * exp, outcome.retryAfterMs ?? 0);
+    if (attempt === maxAttempts || delay > MAX_RETRY_AFTER_MS) break;
+    log.info('upstream retry', { attempt, code: outcome.error.code, delayMs: Math.round(delay) });
+    await sleep(delay);
+  }
+  throw lastError ?? new MbError(ErrorCode.UpstreamUnavailable, 'Mirakl is unavailable.');
+}
+
+function statusError(
+  ctx: ToolContext,
+  conn: Connection,
+  op: Operation,
+  status: number,
+  messages: UpstreamMessage[],
+): MbError {
+  const withMessages =
+    messages.length > 0 ? { details: { status, messages } } : { details: { status }, localDetails: true };
+  switch (status) {
+    case 400:
+      return new MbError(ErrorCode.UpstreamRejected, `Mirakl rejected the ${op.code} request (HTTP 400).`, {
+        hint: 'A filter value is probably not valid for this instance (an unknown state code, a date range that is too long, too many ids). See the message in details.',
+        ...withMessages,
+      });
+    case 401:
+      if (conn.auth.kind === 'oauth2') forgetToken(ctx, conn);
+      return new MbError(
+        ErrorCode.UpstreamAuth,
+        `Mirakl refused the credentials of connection "${conn.name}" (HTTP 401).`,
+        {
+          hint:
+            conn.auth.kind === 'api-key'
+              ? 'Check the key and MB_AUTH: shop API keys are sent as they are (api-key), operator API tokens as bearer. Run whoami.'
+              : 'Check the token or client credentials and that they belong to this instance (test and production instances have different credentials). Run whoami.',
+          details: { connection: conn.name, status },
+          localDetails: true,
+        },
+      );
+    case 403:
+      return new MbError(
+        ErrorCode.UpstreamForbidden,
+        `Mirakl refused ${op.code} for connection "${conn.name}" (HTTP 403).`,
+        {
+          hint: `The credential works but may not call this API: check the user's roles and permissions in the Mirakl back office, and that MB_ROLE (${conn.role}) matches the kind of credential.`,
+          ...withMessages,
+        },
+      );
+    case 404:
+      return new MbError(ErrorCode.NotFound, `Mirakl found nothing for ${op.code} (HTTP 404).`, {
+        hint: 'Check the identifier. If every call answers 404, check the instance URL (it should end in /api) with whoami.',
+        ...withMessages,
+      });
+    default:
+      return new MbError(ErrorCode.UpstreamError, `Mirakl answered HTTP ${status} to ${op.code}.`, {
+        hint: 'Run whoami to check the connection; try again later if it persists.',
+        ...withMessages,
+      });
+  }
+}
+
+async function attemptOnce(
+  ctx: ToolContext,
+  conn: Connection,
+  op: Operation,
+  url: string,
+  attempt: number,
+  log: Logger,
+): Promise<Attempt> {
+  const timeoutMs = ctx.limits.requestTimeoutMs;
+  const auth = await authorization(ctx, conn);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const started = ctx.clock.now();
+  const fetch = noRedirects(ctx.services.fetch);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: op.method,
+      headers: {
+        Accept:
+          op.response === 'text' ? 'text/csv, text/plain, application/xml, */*;q=0.1' : 'application/json',
+        Authorization: auth,
+        'User-Agent': USER_AGENT,
+        'X-Request-Id': uuidV4(ctx.random),
+      },
+      signal: controller.signal,
+    });
+  } catch (cause) {
+    clearTimeout(timer);
+    if (controller.signal.aborted) {
+      throw new MbError(
+        ErrorCode.UpstreamTimeout,
+        `Mirakl did not answer ${op.code} within ${timeoutMs} ms.`,
+        {
+          hint: 'Try again, or narrow the request (fewer rows, a shorter date range).',
+          details: { timeoutMs },
+          localDetails: true,
+        },
+      );
+    }
+    log.info('upstream network error', { attempt, error: cause });
+    return {
+      kind: 'retry',
+      error: new MbError(ErrorCode.UpstreamUnavailable, 'Could not reach the Mirakl instance.', {
+        hint: 'Network problem, or a wrong instance URL (run whoami). Try again shortly.',
+      }),
+      retryAfterMs: undefined,
+    };
+  }
+  try {
+    const { status } = res;
+    log.debug('upstream response', { attempt, status, ms: ctx.clock.now() - started });
+    if (status >= 200 && status < 300) {
+      const contentType = (res.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+      const bytes = await readCapped(res, ctx.limits.maxResponseBytes);
+      if (op.response === 'text') return { kind: 'ok', data: new TextDecoder().decode(bytes), contentType };
+      if (bytes.byteLength === 0) return { kind: 'ok', data: null, contentType };
+      try {
+        return { kind: 'ok', data: JSON.parse(new TextDecoder().decode(bytes)), contentType };
+      } catch {
+        throw new MbError(ErrorCode.UpstreamError, `Mirakl returned an unreadable answer to ${op.code}.`, {
+          hint: 'Check the instance URL with whoami: it must point at the API (…/api), not at the back office.',
+        });
+      }
+    }
+    if (status >= 300 && status < 400) {
+      discard(res);
+      throw new MbError(
+        ErrorCode.UpstreamError,
+        `Mirakl answered ${op.code} with a redirect (HTTP ${status}); it was not followed.`,
+        {
+          hint: 'Check the instance URL (MB_URL): use the API address, usually https://<instance>.mirakl.net/api.',
+        },
+      );
+    }
+    if (status === 429 || status === 502 || status === 503 || status === 504) {
+      const after = retryAfterMs(res.headers.get('retry-after'), ctx.clock.now());
+      discard(res);
+      return {
+        kind: 'retry',
+        error:
+          status === 429
+            ? new MbError(ErrorCode.UpstreamRateLimited, `Mirakl is rate limiting ${op.code} (HTTP 429).`, {
+                hint: 'Mirakl limits how often each API may be called. Wait and try again, or make fewer calls in parallel.',
+              })
+            : new MbError(ErrorCode.UpstreamUnavailable, `Mirakl is unavailable (HTTP ${status}).`, {
+                hint: 'Try again shortly.',
+              }),
+        retryAfterMs: after,
+      };
+    }
+    throw statusError(ctx, conn, op, status, sanitizeErrorBody(await readJsonPrefix(res)));
+  } finally {
+    clearTimeout(timer);
+  }
+}

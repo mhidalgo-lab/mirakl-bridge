@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from 'vitest';
+import { ConfigError, loadConfig, parseConfigFile } from '../src/config.ts';
+import { selectTools } from '../src/stdio.ts';
+
+const SELLER = { MB_URL: 'https://harbor-lane.mirakl.net', MB_API_KEY: 'mb-test-shop-key-0001' };
+const OPERATOR = { MB_URL: 'https://harbor-lane.mirakl.net', MB_TOKEN: 'mb-test-operator-token-0001' };
+
+const ready = (c: ReturnType<typeof loadConfig>) => {
+  if (c.kind !== 'ready') throw new Error('expected ready');
+  return c;
+};
+
+describe('loadConfig (env)', () => {
+  it('builds one seller connection from an API key', () => {
+    const c = ready(loadConfig(SELLER));
+    expect(c.connections[0]).toMatchObject({
+      name: 'default',
+      apiBase: 'https://harbor-lane.mirakl.net/api',
+      role: 'seller',
+      auth: { kind: 'api-key' },
+    });
+    expect(JSON.stringify(c)).not.toContain(SELLER.MB_API_KEY);
+  });
+
+  it('builds an operator connection from a token or an OAuth client', () => {
+    expect(ready(loadConfig(OPERATOR)).connections[0]).toMatchObject({
+      role: 'operator',
+      auth: { kind: 'bearer' },
+    });
+    const o = ready(
+      loadConfig({
+        MB_URL: 'https://harbor-lane.mirakl.net/api',
+        MB_OAUTH_CLIENT_ID: 'client-1',
+        MB_OAUTH_CLIENT_SECRET: 'secret-1',
+      }),
+    );
+    expect(o.connections[0]).toMatchObject({
+      role: 'operator',
+      auth: { kind: 'oauth2', clientId: 'client-1', tokenUrl: 'https://auth.mirakl.net/oauth/token' },
+    });
+    expect(ready(loadConfig({ ...SELLER, MB_ROLE: 'operator' })).connections[0]?.role).toBe('operator');
+  });
+
+  it('starts in setup mode without an instance', () => {
+    expect(loadConfig({}).kind).toBe('setup');
+  });
+
+  it('needs exactly one credential', () => {
+    expect(() => loadConfig({ MB_URL: SELLER.MB_URL })).toThrow(/no credential/);
+    expect(() => loadConfig({ ...SELLER, MB_TOKEN: 'x' })).toThrow(/only one credential/);
+    expect(() => loadConfig({ MB_URL: SELLER.MB_URL, MB_OAUTH_CLIENT_ID: 'c' })).toThrow(/both/);
+  });
+
+  it('rejects unknown MB_ names, but ignores the live-suite names', () => {
+    expect(() => loadConfig({ ...SELLER, MB_SHOPID: '1' })).toThrow(/Unknown setting MB_SHOPID/);
+    expect(loadConfig({ ...SELLER, MB_LIVE_URL: 'x' }).kind).toBe('ready');
+  });
+
+  it('validates values', () => {
+    expect(() => loadConfig({ ...SELLER, MB_URL: 'http://harbor-lane.mirakl.net' })).toThrow(/https/);
+    expect(() => loadConfig({ ...SELLER, MB_ROLE: 'admin' })).toThrow(/operator, seller/);
+    expect(() => loadConfig({ ...SELLER, MB_SHOP_ID: 'abc' })).toThrow(/shop id/);
+    expect(() => loadConfig({ ...OPERATOR, MB_SHOP_ID: '2001' })).toThrow(/seller/);
+    expect(() => loadConfig({ ...SELLER, MB_CALL_BUDGET: '1000' })).toThrow(/MB_CALL_BUDGET/);
+    expect(() =>
+      loadConfig({
+        ...OPERATOR,
+        MB_TOKEN: undefined,
+        MB_OAUTH_CLIENT_ID: 'c',
+        MB_OAUTH_CLIENT_SECRET: 's',
+        MB_OAUTH_TOKEN_URL: 'https://auth.example.com/oauth/token',
+      }),
+    ).toThrow(/mirakl\.net/);
+  });
+
+  it('allows a test endpoint on loopback only', () => {
+    expect(() => loadConfig({ ...SELLER, MB_TEST_ENDPOINT: 'https://evil.example' })).toThrow(/loopback/);
+    const c = ready(loadConfig({ ...SELLER, MB_TEST_ENDPOINT: 'http://127.0.0.1:9999' }));
+    expect(c.endpointOverride).toBe('http://127.0.0.1:9999');
+  });
+
+  it('selects tools by allowlist, group and role, refusing unknown names', () => {
+    const c = ready(loadConfig({ ...OPERATOR, MB_TOOLS: 'whoami,search_orders' }));
+    expect(selectTools(c).map((t) => t.name)).toEqual(['whoami', 'search_orders']);
+    expect(() => selectTools({ ...c, tools: ['nope'] })).toThrow(ConfigError);
+    const g = ready(loadConfig({ ...OPERATOR, MB_GROUPS: 'core,orders' }));
+    expect(
+      selectTools(g)
+        .map((t) => t.group)
+        .every((x) => x === 'core' || x === 'orders'),
+    ).toBe(true);
+    expect(() => loadConfig({ ...OPERATOR, MB_GROUPS: 'writes' })).toThrow(/Unknown group/);
+    expect(selectTools(ready(loadConfig(SELLER))).map((t) => t.name)).not.toContain('list_shops');
+    expect(selectTools(ready(loadConfig(OPERATOR))).map((t) => t.name)).toContain('list_shops');
+  });
+
+  it('hides tools above the call budget', () => {
+    const c = ready(loadConfig({ ...OPERATOR, MB_CALL_BUDGET: '1' }));
+    expect(selectTools(c).map((t) => t.name)).not.toContain('diagnose_order');
+  });
+});
+
+describe('parseConfigFile', () => {
+  const env = { MB_SHOP_A_KEY: 'shop-a-key-0001', MB_OPS_SECRET: 'ops-secret-0001' };
+  const yaml = `
+connections:
+  ops:
+    url: https://harbor-lane.mirakl.net
+    oauth:
+      clientId: harbor-ops
+      clientSecret: \${MB_OPS_SECRET}
+  shop-a:
+    url: https://harbor-lane.mirakl.net
+    apiKey: \${MB_SHOP_A_KEY}
+    shopId: 2001
+    locale: en_US
+defaultConnection: ops
+`;
+
+  it('reads named connections with env references', () => {
+    const f = parseConfigFile(yaml, env);
+    expect(f.connections.map((c) => [c.name, c.role, c.auth.kind])).toEqual([
+      ['ops', 'operator', 'oauth2'],
+      ['shop-a', 'seller', 'api-key'],
+    ]);
+    const shop = f.connections[1];
+    expect(shop?.auth.kind === 'api-key' && shop.auth.secret.reveal()).toBe(env.MB_SHOP_A_KEY);
+    expect(shop?.shopId).toBe(2001);
+  });
+
+  it('refuses a literal secret, unknown keys, two credentials and missing references', () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a YAML environment reference.
+    expect(() => parseConfigFile(yaml.replace('${MB_SHOP_A_KEY}', 'literal-key-123'), env)).toThrow(
+      /environment reference/,
+    );
+    expect(() => parseConfigFile(`${yaml}\nextra: 1`, env)).toThrow(/unknown key/);
+    expect(() => parseConfigFile(yaml, {})).toThrow(/not set/);
+    const twoCredentials = yaml.replace('    shopId: 2001', `    token: $\{MB_OPS_SECRET}`);
+    expect(() => parseConfigFile(twoCredentials, env)).toThrow(/exactly one/);
+  });
+
+  it('loads through MB_CONFIG and lets MB_CONNECTION pick the default', () => {
+    const c = loadConfig({ ...env, MB_CONFIG: '/x.yaml', MB_CONNECTION: 'shop-a' }, () => yaml);
+    expect(c.kind === 'ready' && c.defaultConnection).toBe('shop-a');
+    expect(() => loadConfig({ ...env, ...SELLER, MB_CONFIG: '/x.yaml' }, () => yaml)).toThrow(
+      /would be ignored/,
+    );
+  });
+});
