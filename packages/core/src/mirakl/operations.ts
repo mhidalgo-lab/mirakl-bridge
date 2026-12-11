@@ -297,6 +297,16 @@ export const PRODUCT_IMPORT_ERRORS: Operation = defineOperation({
   response: 'text',
 });
 
+/** P47: the source-file (transformation) error report, when the file itself could not be read. */
+export const PRODUCT_IMPORT_TRANSFORMATION_ERRORS: Operation = defineOperation({
+  code: 'P47',
+  method: 'GET',
+  path: '/products/imports/{import}/transformation_error_report',
+  roles: BOTH,
+  params: { shop_id: SHOP_ID },
+  response: 'text',
+});
+
 export const OFFER_IMPORT: Operation = defineOperation({
   code: 'OF02',
   method: 'GET',

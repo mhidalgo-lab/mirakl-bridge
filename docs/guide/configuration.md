@@ -8,10 +8,10 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | Variable | Default | Meaning |
 |---|---|---|
 | `MB_URL` | (required) | Instance address, e.g. `https://your-marketplace.mirakl.net` (`/api` is added). Without it the server starts in setup mode with only `whoami`. |
-| `MB_API_KEY` | | A shop (seller) API key, or an operator API key with `MB_ROLE=operator`. Sent as the `Authorization` header. |
+| `MB_API_KEY` | | A shop (seller) API key, or an existing operator API key with `MB_ROLE=operator` (Mirakl has deprecated operator keys; prefer `MB_TOKEN` or OAuth). Sent as the `Authorization` header. |
 | `MB_TOKEN` | | An operator API token, sent as `Authorization: Bearer …`. |
 | `MB_OAUTH_CLIENT_ID` / `MB_OAUTH_CLIENT_SECRET` | | An operator OAuth client (client credentials). The token is fetched and cached for you. |
-| `MB_OAUTH_TOKEN_URL` | `https://auth.mirakl.net/oauth/token` | Token endpoint; test clients use `https://auth-test.mirakl.net/oauth/token`. Must be a `*.mirakl.net` https URL. |
+| `MB_OAUTH_TOKEN_URL` | `https://auth.mirakl.net/oauth/token` | Token endpoint of the client's environment: `auth.mirakl.net` (production), `auth-preprod.mirakl.net`, `auth-dev.mirakl.net`, or `auth-test.mirakl.net`. Must be a `*.mirakl.net` https URL. |
 | `MB_ROLE` | `seller` for an API key, `operator` otherwise | `operator` or `seller`. Decides which tools and filters are offered. |
 | `MB_SHOP_ID` | | Seller users with several shops: the shop every call acts for. |
 | `MB_LOCALE` | | Locale for labels, e.g. `en_US`, on APIs that accept one. |

@@ -262,6 +262,24 @@ describe('imports', () => {
     ]);
   });
 
+  it('reads the transformation report when only the source file failed', async () => {
+    const t = await connect();
+    const r = await t.call('get_import_status', { kind: 'products', import_id: 5003 });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain('product-title is missing');
+    expect(t.fake.apiRequests.map((x) => x.path)).toEqual([
+      '/products/imports/5003',
+      '/products/imports/5003/transformation_error_report',
+    ]);
+  });
+
+  it('asks for no report when the status says there is none', async () => {
+    const t = await connect();
+    const r = await t.call('get_import_status', { kind: 'products', import_id: 5001 });
+    expect(r.isError).toBe(false);
+    expect(t.fake.apiRequests.map((x) => x.path)).toEqual(['/products/imports/5001']);
+  });
+
   it('refuses operator import kinds for a seller', async () => {
     const t = await connect();
     const r = await t.call('get_import_status', { connection: 'seller', kind: 'hierarchies', import_id: 1 });
