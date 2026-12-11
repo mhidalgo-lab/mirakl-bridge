@@ -180,6 +180,9 @@ jobs:
           if npm view "mirakl-bridge@${VERSION}" version >/dev/null 2>&1; then
             echo "published=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
+          # Staged publishing needs npm 11.15 or later (docs.npmjs.com/staged-publishing).
+          node -e 'const [a,b]=process.argv[1].split(".").map(Number);process.exit(a>11||(a===11&&b>=15)?0:1)' "$(npm -v)" \
+            || { echo "::error::npm $(npm -v) is too old for npm stage publish (needs 11.15+)"; exit 1; }
           npm stage publish "${PWD}/mirakl-bridge-${VERSION}.tgz" --provenance --access public --ignore-scripts
           echo "::notice::mirakl-bridge@${VERSION} is staged; approve it on npmjs.com, then run this workflow again"
           echo "published=false" >> "$GITHUB_OUTPUT"

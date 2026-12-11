@@ -18,10 +18,18 @@ Releases are automated by `.github/workflows/release.yml` and **off** until the 
 
 ## One-time setup
 
-- npm: create the package, configure trusted publishing for this repository and `release.yml`, require 2FA.
-- GitHub: environment `release` (required reviewers), then the variable `MB_RELEASE_ENABLED=true`. The `live`
-  environment (variable `MB_LIVE_URL`, secret `MB_LIVE_API_KEY`) waits for a dedicated test instance that may be
-  used for an open-source project; never a client's instance (pending decision 1).
+1. npm (npmjs.com, package `mirakl-bridge`, **Settings**):
+   - **Trusted publisher** → GitHub Actions: organization or user `mhidalgo-lab`, repository `mirakl-bridge`,
+     workflow filename `release.yml`, environment `release`. Leave the allowed actions at staged publishing only
+     (`npm stage publish` is always allowed); direct `npm publish` stays off.
+   - **Publishing access**: require two-factor authentication and disallow tokens.
+2. GitHub: environment `release` with you as required reviewer, limited to the `main` branch; then the repository
+   variable `MB_RELEASE_ENABLED=true`.
+3. The MCP Registry needs no setup: `registry` signs in with GitHub OIDC, which grants the `io.github.mhidalgo-lab/*`
+   namespace, and the registry checks the npm package's `mcpName`.
+
+The `live` environment (variable `MB_LIVE_URL`, secret `MB_LIVE_API_KEY`) waits for a test instance that may be used
+for an open-source project; never a client's instance (ADR-0015).
 - Before releasing, review merged contributions for private terms. CI runs the private denylist only once the
   `MB_DENYLIST` secret exists (ADR-0014).
 
