@@ -2,7 +2,9 @@
 
 Facts this project relies on, in our own words, with public sources. **Verified** means read in the public
 documentation; **to-verify** means inferred or not yet observed on a real instance (the Phase 0 spike checks them,
-`docs/tasks/phase-0/P0-02-spike-instance.md`). Code handles to-verify behaviour defensively.
+`docs/tasks/phase-0/P0-02-spike-instance.md`). Code handles to-verify behaviour defensively. **Observed** marks
+behaviour seen on a real instance; observations are written as platform behaviour and never name the instance or
+include its data (ADR-0015).
 
 Source for everything below unless noted: the Mirakl developer portal, Marketplace Platform (MMP) REST API references
 for the operator and seller APIs and the authentication guides, <https://developer.mirakl.com>.
@@ -56,6 +58,10 @@ for the operator and seller APIs and the authentication guides, <https://develop
   (repeated), `shipment_state_code` (repeated), `last_updated_from`/`to`. Shipment states `SHIPPING`,
   `READY_FOR_PICK_UP`, `SHIPMENT_PREPARED`, `SHIPPED`, `TO_COLLECT`, `RECEIVED`, `CANCELED`, `CLOSED`; customer debit
   status per shipment. **Verified.** Tracking field names inside `tracking` **to-verify**.
+- Customer data on orders (shown only when a connection opts in, ADR-0013): `customer` (`customer_id`, `firstname`,
+  `lastname`, `shipping_address` and `billing_address` with `street_1`, `street_2`, `zip_code`, `city`,
+  `country_iso_code` or `country`, `phone`) and `customer_notification_email`. **Verified** as documented fields;
+  presence per instance and API version **to-verify**.
 
 ## Shops (S20), offers (P11, OF22)
 

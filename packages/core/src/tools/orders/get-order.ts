@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
 import {
+  CUSTOMER_COLUMNS,
+  customerRow,
   ORDER_COLUMNS,
   ORDER_LINE_COLUMNS,
   orderLineRows,
@@ -50,6 +52,8 @@ export const getOrder: ToolDefinition = defineTool({
     const ids = summaries.map((o) => o.order_id).filter((x): x is string => x !== undefined);
     const shipments = args.include_shipments ? await fetchShipments(ctx, conn, ids) : undefined;
     const shipmentRows = shipments?.shipments.map(shipmentRow) ?? [];
+    // Personal data only when this connection's configuration turns it on (ADR-0013).
+    const customers = conn.customerData === true ? orders.map(customerRow) : undefined;
     const notes: string[] = [];
     if (shipments?.unavailable)
       notes.push(
@@ -75,11 +79,16 @@ export const getOrder: ToolDefinition = defineTool({
         },
         { source: 'order lines', rows: lines, columns: ORDER_LINE_COLUMNS },
         { source: 'shipments', rows: shipmentRows, columns: SHIPMENT_COLUMNS },
+        ...(customers === undefined
+          ? []
+          : [{ source: 'customers', rows: customers, columns: CUSTOMER_COLUMNS }]),
       ],
       structured: {
         connection: conn.name,
         orders: summaries,
         lines,
+        customerData: customers === undefined ? 'hidden' : 'shown',
+        ...(customers === undefined ? {} : { customers }),
         ...(shipments === undefined
           ? {}
           : { shipments: shipmentRows, shipmentsAvailable: !shipments.unavailable }),

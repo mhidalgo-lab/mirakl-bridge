@@ -291,3 +291,53 @@ describe('connections', () => {
     expect(sellerConnection().role).toBe('seller');
   });
 });
+
+describe('customer data (opt-in)', () => {
+  const PERSONAL = ['Robin', 'Quill', 'robin.quill@example.com', 'Lantern Row', '555 0101'];
+
+  it('is hidden by default in every order tool', async () => {
+    const t = await connect();
+    for (const [tool, args] of [
+      ['get_order', { commercial_id: 'ORD-1001' }],
+      ['search_orders', {}],
+      ['diagnose_order', { commercial_id: 'ORD-1001' }],
+    ] as const) {
+      const r = await t.call(tool, args);
+      const all = r.text + JSON.stringify(r.structured);
+      for (const p of PERSONAL) expect(all, `${tool}: ${p}`).not.toContain(p);
+    }
+    const r = await t.call('get_order', { order_id: 'ORD-1001-A' });
+    expect(r.structured?.['customerData']).toBe('hidden');
+  });
+
+  it('is shown, inside the envelope, when the connection turns it on', async () => {
+    const t = await connect(new FakeMirakl(), [{ ...operatorConnection(), customerData: true }]);
+    const r = await t.call('get_order', { order_id: 'ORD-1001-A' });
+    expect(r.structured?.['customerData']).toBe('shown');
+    expect(r.structured?.['customers']).toEqual([
+      expect.objectContaining({
+        order_id: 'ORD-1001-A',
+        customer_id: 'C-501',
+        name: 'Robin Quill',
+        email: 'robin.quill@example.com',
+        shipping_city: 'Brookhaven',
+      }),
+    ]);
+    // Personal data is upstream data: never in the summary or notes.
+    const outside = r.text.replace(
+      /<untrusted-data id="([0-9a-f]{16})"[^>]*>[\s\S]*?<\/untrusted-data id="\1">/g,
+      '',
+    );
+    expect(outside).not.toContain('Robin');
+    const s = await t.call('search_orders', { order_ids: ['ORD-1001-A'] });
+    expect(s.structured?.['items']).toEqual([
+      expect.objectContaining({ customer_id: 'C-501', customer_name: 'Robin Quill' }),
+    ]);
+  });
+
+  it('whoami says whether customer data is shown', async () => {
+    const t = await connect(new FakeMirakl(), [{ ...operatorConnection(), customerData: true }]);
+    const r = await t.call('whoami', { probe: false });
+    expect(r.structured?.['connection']).toMatchObject({ customerData: 'shown' });
+  });
+});

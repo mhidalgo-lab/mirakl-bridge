@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
 import { callMirakl } from '../../mirakl/client.ts';
-import { arr, num, ORDER_COLUMNS, obj, orderRow } from '../../mirakl/normalize.ts';
+import { arr, customerRow, num, ORDER_COLUMNS, obj, orderRow } from '../../mirakl/normalize.ts';
 import { ORDERS } from '../../mirakl/operations.ts';
 import { shapeResult } from '../../output/result.ts';
 import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
@@ -76,7 +76,14 @@ export const searchOrders: ToolDefinition = defineTool({
       },
     });
     const body = obj(data);
-    const rows = arr(body['orders']).map(orderRow);
+    // Customer id and name join each row only when this connection turns customer data on (ADR-0013).
+    const showCustomers = conn.customerData === true;
+    const rows = arr(body['orders']).map((o) => {
+      const row = orderRow(o);
+      if (!showCustomers) return row;
+      const c = customerRow(o);
+      return { ...row, customer_id: c.customer_id, customer_name: c.name };
+    });
     const total = num(body['total_count']);
     const next = offset + rows.length;
     const more = total !== undefined ? next < total : rows.length === page.size;
@@ -89,7 +96,13 @@ export const searchOrders: ToolDefinition = defineTool({
       summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} order(s) on ${where(conn)}${rows.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
       notes,
       format,
-      blocks: [{ source: 'orders', rows, columns: ORDER_COLUMNS }],
+      blocks: [
+        {
+          source: 'orders',
+          rows,
+          columns: showCustomers ? [...ORDER_COLUMNS, 'customer_id', 'customer_name'] : ORDER_COLUMNS,
+        },
+      ],
       structured: {
         connection: conn.name,
         items: rows,

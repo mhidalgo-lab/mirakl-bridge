@@ -166,6 +166,63 @@ export const ORDER_LINE_COLUMNS: readonly string[] = [
   'cancellations',
 ];
 
+/**
+ * The customer of an order: personal data, only ever built when the connection turns customer data on (ADR-0013).
+ * Field names follow OR11 (`customer`, `billing_address`, `shipping_address`, `customer_notification_email`).
+ */
+export interface CustomerRow {
+  readonly order_id: string | undefined;
+  readonly customer_id: string | undefined;
+  readonly name: string | undefined;
+  readonly email: string | undefined;
+  readonly shipping_name: string | undefined;
+  readonly shipping_street: string | undefined;
+  readonly shipping_zip: string | undefined;
+  readonly shipping_city: string | undefined;
+  readonly shipping_country: string | undefined;
+  readonly shipping_phone: string | undefined;
+  readonly billing_city: string | undefined;
+  readonly billing_country: string | undefined;
+}
+
+const joined = (...parts: Array<string | undefined>): string | undefined => {
+  const kept = parts.filter((p): p is string => p !== undefined && p.trim() !== '');
+  return kept.length > 0 ? kept.join(' ') : undefined;
+};
+
+export function customerRow(o: unknown): CustomerRow {
+  const r = obj(o);
+  const c = obj(r['customer']);
+  const ship = obj(c['shipping_address']);
+  const bill = obj(c['billing_address']);
+  return {
+    order_id: str(r['order_id']),
+    customer_id: str(c['customer_id']),
+    name: joined(str(c['firstname']), str(c['lastname'])),
+    email: str(r['customer_notification_email']),
+    shipping_name: joined(str(ship['firstname']), str(ship['lastname'])),
+    shipping_street: joined(str(ship['street_1']), str(ship['street_2'])),
+    shipping_zip: str(ship['zip_code']),
+    shipping_city: str(ship['city']),
+    shipping_country: str(ship['country_iso_code']) ?? str(ship['country']),
+    shipping_phone: str(ship['phone']),
+    billing_city: str(bill['city']),
+    billing_country: str(bill['country_iso_code']) ?? str(bill['country']),
+  };
+}
+
+export const CUSTOMER_COLUMNS: readonly string[] = [
+  'order_id',
+  'customer_id',
+  'name',
+  'email',
+  'shipping_street',
+  'shipping_zip',
+  'shipping_city',
+  'shipping_country',
+  'shipping_phone',
+];
+
 export interface ShipmentRow {
   readonly shipment_id: string | undefined;
   readonly order_id: string | undefined;

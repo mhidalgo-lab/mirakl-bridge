@@ -25,9 +25,19 @@ Keep fixtures invented. Never paste real responses, ids, shop names or instance 
 - an entry in `hostile.test.ts` (canary text stays inside the envelope);
 - router eval cases.
 
+## Instance spike
+
+`pnpm spike:instance` checks the facts `RESEARCH.md` marks to-verify against a real instance, read-only. It reports
+shape facts only (statuses, content types, rate-limit header names, field presence counts) and saves them to
+`spikes/instance/results/` (gitignored). It is the way to use an instance whose data must not be published, such as
+a client's staging instance (ADR-0015): run it locally, write conclusions in your own words, and add the instance
+host and the client's names to `.denylist.local` first.
+
 ## Live suite
 
-`live/` runs a few read-only checks against a real test instance. It is skipped unless `MB_LIVE_URL` and
-`MB_LIVE_API_KEY` are set (optionally `MB_LIVE_ROLE`, `MB_LIVE_ORDER_ID`). Its fetch only allows GET requests to the
+`live/` runs a few read-only checks against a real test instance. It is skipped unless `MB_LIVE_URL` and one
+credential are set (`MB_LIVE_API_KEY`, `MB_LIVE_TOKEN`, or `MB_LIVE_OAUTH_CLIENT_ID` + `MB_LIVE_OAUTH_CLIENT_SECRET`;
+optionally `MB_LIVE_ROLE`, `MB_LIVE_SHOP_ID`, `MB_LIVE_ORDER_ID`). Its fetch only allows GET requests to the
 configured instance's API. Assertions are about shape, never about a marketplace's data, and nothing returned is
-printed. In CI it runs only on demand in the `live` environment, never on pull requests from forks.
+printed. In CI it runs only on demand in the `live` environment, never on pull requests from forks, and only
+against an instance that may be used publicly: never a client's (ADR-0015).

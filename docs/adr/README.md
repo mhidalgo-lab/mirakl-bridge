@@ -16,3 +16,6 @@ See ADR-0001 for when an ADR is needed.
 | [0010](0010-read-only-v1.md) | Read-only v1; writes as an opt-in later phase |
 | [0011](0011-named-connections.md) | Named connections; secrets as environment references |
 | [0012](0012-team-hosting.md) | Team hosting: self-hosted Node/Docker first, Cloudflare Worker second |
+| [0013](0013-customer-data-opt-in.md) | Customer personal data is opt-in per connection |
+| [0014](0014-denylist-in-ci.md) | The private-terms check runs in CI when its secret exists |
+| [0015](0015-verification-on-client-instances.md) | Verifying API facts on an instance we may read but must not publish from |

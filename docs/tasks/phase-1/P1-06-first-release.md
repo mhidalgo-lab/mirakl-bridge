@@ -8,6 +8,7 @@ adr: []
 
 ## Acceptance
 
+- [x] Placeholder 0.0.1 published to hold the npm name
 - [ ] Spike done and findings applied
 - [ ] npm trusted publishing and release environment configured
 - [ ] 0.1.0 published, GitHub Release, MCP Registry entry

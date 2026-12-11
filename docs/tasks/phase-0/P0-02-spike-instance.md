@@ -6,8 +6,17 @@ depends: [P0-01]
 adr: [0006, 0007]
 ---
 
-Run read-only checks against a test instance that may be used for an open-source project, and record results in
-RESEARCH.md (in our own words, no instance data).
+Run read-only checks against the available staging instance, locally only (ADR-0015), and record conclusions in
+RESEARCH.md in our own words, without naming the instance or copying any of its data.
+
+```sh
+# add the instance host and the client's names to .denylist.local first
+MB_LIVE_URL=https://<instance> MB_LIVE_TOKEN=<token> pnpm spike:instance
+# or MB_LIVE_API_KEY (+ MB_LIVE_ROLE=operator), or MB_LIVE_OAUTH_CLIENT_ID + MB_LIVE_OAUTH_CLIENT_SECRET
+```
+
+The script prints statuses, content types, rate-limit header names and field presence counts only; results stay in
+`spikes/instance/results/` (gitignored).
 
 ## Acceptance
 
@@ -16,4 +25,6 @@ RESEARCH.md (in our own words, no instance data).
 - [ ] Rate-limit behaviour: status, headers, `Retry-After`
 - [ ] Field presence for every field marked to-verify (orders, shipments tracking, shops, attributes, imports)
 - [ ] Operator synchronisation import paths (H02/H03, PM02/PM03, VL02/VL03) and the P44 report path
-- [ ] Fake instance and normalisation updated to match; live suite passes
+- [ ] Customer fields used by the opt-in customer block (ADR-0013) present as expected
+- [ ] Operator raw API keys: if refused on the instance, add a `whoami` hint (decision 3)
+- [ ] Fake instance and normalisation updated to match; live suite passes locally

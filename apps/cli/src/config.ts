@@ -46,6 +46,7 @@ export const ENV_KEYS = [
   'MB_OAUTH_TOKEN_URL',
   'MB_SHOP_ID',
   'MB_LOCALE',
+  'MB_CUSTOMER_DATA',
   'MB_TOOLS',
   'MB_GROUPS',
   'MB_CALL_BUDGET',
@@ -184,6 +185,16 @@ function endpointOverrideFrom(env: Env): string | undefined {
   return v;
 }
 
+/** `true` or `false` (also yes/no, 1/0, on/off); unset is false. */
+function flag(name: string, value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return false;
+  if (typeof value === 'boolean') return value;
+  const v = String(value).trim().toLowerCase();
+  if (['true', 'yes', '1', 'on'].includes(v)) return true;
+  if (['false', 'no', '0', 'off'].includes(v)) return false;
+  throw new ConfigError(`${name} must be true or false.`);
+}
+
 function shopIdFrom(name: string, value: unknown): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const n = typeof value === 'number' ? value : Number(value);
@@ -251,6 +262,7 @@ function connectionFromEnv(env: Env): Connection {
       auth,
       ...(shopId === undefined ? {} : { shopId }),
       ...(present(env['MB_LOCALE']) ? { locale: env['MB_LOCALE'].trim() } : {}),
+      ...(flag('MB_CUSTOMER_DATA', env['MB_CUSTOMER_DATA']) ? { customerData: true } : {}),
     },
     'Configuration',
   );
@@ -259,7 +271,7 @@ function connectionFromEnv(env: Env): Connection {
 // ---- YAML file -----------------------------------------------------------------------------------------------------
 
 const FILE_KEYS = ['connections', 'defaultConnection', 'tools', 'groups', 'callBudget'];
-const CONNECTION_KEYS = ['url', 'role', 'apiKey', 'token', 'oauth', 'shopId', 'locale'];
+const CONNECTION_KEYS = ['url', 'role', 'apiKey', 'token', 'oauth', 'shopId', 'locale', 'customerData'];
 const OAUTH_KEYS = ['clientId', 'clientSecret', 'tokenUrl'];
 const ENV_REF_RE = /^\$\{([A-Z][A-Z0-9_]{0,63})\}$/;
 
@@ -336,6 +348,7 @@ function fileConnection(name: string, value: unknown, env: Env): Connection {
       auth,
       ...(shopId === undefined ? {} : { shopId }),
       ...(locale === undefined ? {} : { locale }),
+      ...(flag(`${where}.customerData`, value['customerData']) ? { customerData: true } : {}),
     },
     where,
   );
@@ -427,10 +440,13 @@ export function loadConfig(
       'MB_TOKEN',
       'MB_OAUTH_CLIENT_ID',
       'MB_OAUTH_CLIENT_SECRET',
+      'MB_SHOP_ID',
+      'MB_LOCALE',
+      'MB_CUSTOMER_DATA',
     ].filter((k) => present(env[k]));
     if (single.length > 0)
       throw new ConfigError(
-        `MB_CONFIG is set, so ${single.join(', ')} would be ignored. Reference secrets from the file as \${NAME} under other names, and remove these.`,
+        `MB_CONFIG is set, so ${single.join(', ')} would be ignored. Set them per connection in the file (secrets as \${NAME} references under other names) and remove these.`,
       );
     const file = parseConfigFile(text, env);
     const defaultConnection = present(env['MB_CONNECTION']) ? env['MB_CONNECTION'] : file.defaultConnection;

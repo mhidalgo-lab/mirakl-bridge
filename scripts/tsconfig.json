@@ -9,5 +9,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": [".", "../live"]
+  "include": [".", "../live", "../spikes"]
 }
