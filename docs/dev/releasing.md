@@ -13,8 +13,13 @@ Releases are automated by `.github/workflows/release.yml` and **off** until the 
    records checksums. `publish` (environment `release`, needs approval) verifies the checksums, attests provenance
    and **stages** the tarball on npm with provenance (npm trusted publishing). A maintainer approves it on npmjs.com
    with 2FA.
-4. Rerun the workflow: the version is now on npm, so it creates the GitHub Release, and `registry` publishes
-   `server.json` to the MCP Registry, signed in with GitHub OIDC.
+4. Run the workflow again (**Run workflow** on `main`, or `gh workflow run release.yml`): `plan` sees the version
+   on npm but without a GitHub Release or registry listing, so `publish` creates the GitHub Release and `registry`
+   publishes `server.json` to the MCP Registry, signed in with GitHub OIDC. Each step skips what already exists, so
+   the same command finishes any partly done release.
+
+`server.json`'s description must stay within 100 characters, which the MCP Registry enforces;
+`release.ts sync-version --check` (part of `pnpm lint`) checks it.
 
 ## One-time setup
 

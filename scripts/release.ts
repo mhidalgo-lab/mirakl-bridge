@@ -2,7 +2,8 @@
 // Release helpers (docs/dev/releasing.md).
 //   sync-version [--check]  write (or check) the published version everywhere it is repeated
 //   plan                    print, as GitHub step outputs, what the release workflow should do now:
-//                           mode=version (pending changesets) | publish (version not on npm) | none; version=<x.y.z>
+//                           mode=version (pending changesets) | publish (the version is missing from npm, the
+//                           GitHub Releases or the MCP Registry) | none; version=<x.y.z>
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { agentPluginMcpJson, PLUGIN_PATH, pluginMcpJson } from '../apps/cli/src/plugin-mcp.ts';
@@ -11,6 +12,10 @@ const root = new URL('../', import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, root), 'utf8');
 const cliPackage = JSON.parse(read('apps/cli/package.json')) as { name: string; version: string };
 const version = cliPackage.version;
+const serverJson = JSON.parse(read('server.json')) as { name: string; description: string };
+const REGISTRY_URL = 'https://registry.modelcontextprotocol.io';
+/** The MCP Registry refuses longer descriptions (HTTP 422). */
+const REGISTRY_DESCRIPTION_MAX = 100;
 
 /** Every file that repeats the version, with the content it must have. */
 function expectedFiles(): Map<string, string> {
@@ -55,6 +60,12 @@ function syncVersion(check: boolean): number {
     stale.push(path);
     if (!check) writeFileSync(new URL(path, root), content);
   }
+  if (serverJson.description.length > REGISTRY_DESCRIPTION_MAX) {
+    console.error(
+      `server.json description has ${serverJson.description.length} characters; the MCP Registry accepts at most ${REGISTRY_DESCRIPTION_MAX}.`,
+    );
+    return 1;
+  }
   if (check && stale.length > 0) {
     console.error(
       `Version ${version} is not synced in: ${stale.join(', ')}. Run: node scripts/release.ts sync-version`,
@@ -66,7 +77,29 @@ function syncVersion(check: boolean): number {
   return 0;
 }
 
-function plan(): number {
+/** Whether a command succeeds (for `npm view` and `gh release view`). */
+function succeeds(command: string, args: string[]): boolean {
+  try {
+    execFileSync(command, args, { stdio: 'pipe' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the MCP Registry lists this version. Unknown (network trouble) counts as not listed: listing is retried. */
+async function inRegistry(): Promise<boolean> {
+  try {
+    const res = await fetch(`${REGISTRY_URL}/v0/servers/${encodeURIComponent(serverJson.name)}/versions`);
+    if (!res.ok) return false;
+    const body = (await res.json()) as { servers?: Array<{ server?: { version?: string } }> };
+    return (body.servers ?? []).some((s) => s.server?.version === version);
+  } catch {
+    return false;
+  }
+}
+
+async function plan(): Promise<number> {
   const pending = execFileSync('git', ['ls-files', '.changeset/*.md'], { cwd: root, encoding: 'utf8' })
     .split('\n')
     .filter((f) => f !== '' && !f.endsWith('README.md'));
@@ -74,20 +107,26 @@ function plan(): number {
     console.log(`mode=version\nversion=${version}`);
     return 0;
   }
-  let published = false;
-  try {
-    execFileSync('npm', ['view', `${cliPackage.name}@${version}`, 'version'], { stdio: 'pipe' });
-    published = true;
-  } catch {
-    published = false;
+  if (version === '0.0.0') {
+    console.log(`mode=none\nversion=${version}`);
+    return 0;
   }
-  console.log(`mode=${version === '0.0.0' || published ? 'none' : 'publish'}\nversion=${version}`);
+  // A release is done when it is on npm, has a GitHub Release and is listed in the MCP Registry. Each publish step
+  // skips what is already there, so a run after a partial release (npm approval pending, a registry refusal) finishes
+  // it instead of doing nothing.
+  const missing = [
+    ...(succeeds('npm', ['view', `${cliPackage.name}@${version}`, 'version']) ? [] : ['npm']),
+    ...(succeeds('gh', ['release', 'view', `v${version}`]) ? [] : ['GitHub Release']),
+    ...((await inRegistry()) ? [] : ['MCP Registry']),
+  ];
+  if (missing.length > 0) console.error(`${version} is missing from: ${missing.join(', ')}`);
+  console.log(`mode=${missing.length > 0 ? 'publish' : 'none'}\nversion=${version}`);
   return 0;
 }
 
 const [command, flag] = process.argv.slice(2);
 if (command === 'sync-version') process.exitCode = syncVersion(flag === '--check');
-else if (command === 'plan') process.exitCode = plan();
+else if (command === 'plan') process.exitCode = await plan();
 else {
   console.error('Usage: node scripts/release.ts sync-version [--check] | plan');
   process.exitCode = 2;
