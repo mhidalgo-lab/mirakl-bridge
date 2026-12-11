@@ -51,7 +51,10 @@ for the operator and seller APIs and the authentication guides, <https://develop
 - Errors come back as JSON with `message` and sometimes `errors[]` (`code`, `field`, `message`). **Verified**, exact
   shape varies per API.
 - 401 is a missing or invalid credential; 403 a credential that may not call this API (often the wrong role). 404
-  also covers APIs not enabled on the instance (for example multi-shipment). **To-verify** in detail.
+  also covers APIs not enabled on the instance (for example multi-shipment). **Verified.** **Observed:** a rejected
+  token gets 401, and an unknown import or offer id gets 404, each with a JSON body of exactly `message` and
+  `status`. The 403 shape and a disabled API's answer were not observed (no seller key; every API called was
+  enabled).
 
 ## Orders (OR11) and shipments (ST11)
 
@@ -108,19 +111,26 @@ for the operator and seller APIs and the authentication guides, <https://develop
 ## Imports
 
 - Product imports: `GET /products/imports` (P51: `last_request_date`, `status`, `shop_id`; returns
-  `product_import_trackings[]`), `GET /products/imports/{import}` (P42), error report P44. Statuses include
+  `product_import_trackings[]`), `GET /products/imports/{import}` (P42), and two reports: P44
+  `…/error_report` for lines that could not be integrated, and P47 `…/transformation_error_report` for a source
+  file that could not be read. `has_error_report` and `has_transformation_error_report` say which exists; asking for
+  one that does not exist answers 404. Statuses include
   `TRANSFORMATION_*`, `WAITING`, `RUNNING`, `SENT`, `COMPLETE`, `CANCELLED`, `FAILED`. **Verified.** **Observed:**
   the `product_import_trackings` key, and `has_error_report`, `has_transformation_error_report`,
   `transform_lines_read` and `transform_lines_in_error` on every import; `reason_status` absent on imports that did
-  not fail. The P44 path (`/error_report`) **to-verify** (needs an import that has a report).
+  not fail. Report paths **verified** in the API reference; reading a report on a real instance **to-verify**.
 - Offer imports: `GET /offers/imports/{import}` (OF02), error report OF03 (CSV or XLSX). **Verified.**
 - Operator synchronisation imports for hierarchies (H02/H03), attributes (PM02/PM03) and value lists (VL02/VL03):
-  paths `…/imports/{import}` and `…/imports/{import}/error_report`. **To-verify.**
+  paths `…/imports/{import}` and `…/imports/{import}/error_report`. **To-verify:** an instance whose catalog is set
+  up once and rarely changed may have no such imports to read.
 
 ## Open questions for the spike
 
 1. Which credential kinds each instance accepts for operator calls. Bearer tokens and OAuth client credentials:
    observed. Raw operator API keys: deprecated, not tested (no new key can be created).
-2. The exact 403 vs 404 behaviour for disabled APIs. Open: every API the spike calls was enabled.
-3. Rate-limit headers: none on successful responses (observed); the shape of a 429 is still open.
-4. The P44 and operator synchronisation import paths (H02/H03, PM02/PM03, VL02/VL03).
+2. 403 for a seller credential on an operator API, and the answer of a disabled API. Open (needs a seller key and
+   an instance with an API turned off).
+3. Rate-limit headers: none on successful responses (observed); the shape of a 429 is open and is not provoked on
+   purpose.
+4. Reading a product error report (P44 or P47) on a real instance, and the operator synchronisation import paths
+   (H02/H03, PM02/PM03, VL02/VL03). Open.

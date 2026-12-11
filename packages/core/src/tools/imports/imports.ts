@@ -17,6 +17,7 @@ import {
   type Operation,
   PRODUCT_IMPORT,
   PRODUCT_IMPORT_ERRORS,
+  PRODUCT_IMPORT_TRANSFORMATION_ERRORS,
   PRODUCT_IMPORTS,
   VALUE_LIST_IMPORT,
   VALUE_LIST_IMPORT_ERRORS,
@@ -120,11 +121,18 @@ export const listProductImports: ToolDefinition = defineTool({
 interface ImportKind {
   readonly status: Operation;
   readonly errors: Operation;
+  /** The source-file report, for kinds whose status has `has_transformation_error_report` (products). */
+  readonly transformationErrors?: Operation;
   readonly roles: readonly Role[];
 }
 
 const IMPORT_KINDS = {
-  products: { status: PRODUCT_IMPORT, errors: PRODUCT_IMPORT_ERRORS, roles: ['operator', 'seller'] },
+  products: {
+    status: PRODUCT_IMPORT,
+    errors: PRODUCT_IMPORT_ERRORS,
+    transformationErrors: PRODUCT_IMPORT_TRANSFORMATION_ERRORS,
+    roles: ['operator', 'seller'],
+  },
   offers: { status: OFFER_IMPORT, errors: OFFER_IMPORT_ERRORS, roles: ['operator', 'seller'] },
   hierarchies: { status: HIERARCHY_IMPORT, errors: HIERARCHY_IMPORT_ERRORS, roles: ['operator'] },
   attributes: { status: ATTRIBUTE_IMPORT, errors: ATTRIBUTE_IMPORT_ERRORS, roles: ['operator'] },
@@ -176,13 +184,28 @@ export const getImportStatus: ToolDefinition = defineTool({
     const status = obj(data);
     const fields = scalarRows(status);
     const state = str(status['import_status']) ?? str(status['status']);
-    const hasReport = bool(status['has_error_report']) ?? bool(status['has_transformation_error_report']);
+    // Two product reports exist: lines that could not be integrated (P44) and a source file that could not be read
+    // (P47). Read the first that the status says exists; one report at most, so the declared cost holds.
+    const hasErrorReport = bool(status['has_error_report']);
+    const hasTransformationReport = bool(status['has_transformation_error_report']);
+    const reportOp: Operation | undefined =
+      hasErrorReport === true
+        ? kind.errors
+        : hasTransformationReport === true && 'transformationErrors' in kind
+          ? kind.transformationErrors
+          : undefined;
+    const hasReport: boolean | undefined =
+      reportOp !== undefined
+        ? true
+        : hasErrorReport === false || hasTransformationReport === false
+          ? false
+          : undefined;
     const notes: string[] = [];
     let report: ReturnType<typeof reportExcerpt>;
     let reportRead = false;
-    if (args.include_error_report && hasReport === true) {
+    if (args.include_error_report && reportOp !== undefined) {
       try {
-        const r = await callMirakl<string>(ctx, conn, kind.errors, { path: { import: args.import_id } });
+        const r = await callMirakl<string>(ctx, conn, reportOp, { path: { import: args.import_id } });
         reportRead = true;
         report = reportExcerpt(r.data, r.contentType);
         if (report === undefined)

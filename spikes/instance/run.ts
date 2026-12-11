@@ -5,7 +5,8 @@
 //   MB_LIVE_URL=… MB_LIVE_TOKEN=… node spikes/instance/run.ts
 //   (or MB_LIVE_API_KEY, or MB_LIVE_OAUTH_CLIENT_ID + MB_LIVE_OAUTH_CLIENT_SECRET [+ MB_LIVE_OAUTH_TOKEN_URL];
 //    MB_LIVE_ROLE, MB_LIVE_SHOP_ID; MB_LIVE_HIERARCHY_IMPORT_ID, MB_LIVE_ATTRIBUTE_IMPORT_ID,
-//    MB_LIVE_VALUE_LIST_IMPORT_ID for the operator synchronisation imports)
+//    MB_LIVE_VALUE_LIST_IMPORT_ID for the operator synchronisation imports; MB_LIVE_PRODUCT_IMPORT_ID for a product
+//    import that has an error report; MB_LIVE_SELLER_API_KEY, a shop API key, for the 403 check)
 //
 // It is built so that its output can never carry the instance's data: it reports HTTP statuses, content types, the
 // NAMES of rate-limit headers, and whether fields from a fixed list are present (counts only). It never prints or
@@ -23,6 +24,7 @@ import {
   type Operation,
   operations as ops,
   type QueryValue,
+  type Role,
   USER_AGENT,
 } from '../../packages/core/src/index.ts';
 import { testContext } from '../../packages/core/test/harness/index.ts';
@@ -76,15 +78,32 @@ function presence(items: unknown[], paths: readonly string[]): Record<string, st
   return out;
 }
 
+/** An error body's shape: its key names, and the key names of its first `errors[]` item. Never values. */
+function errorShape(body: unknown): string {
+  if (body === undefined) return 'no JSON body';
+  const names = (v: unknown) =>
+    Object.keys(obj(v))
+      .filter((k) => /^[A-Za-z_]{1,30}$/.test(k))
+      .sort()
+      .slice(0, 12)
+      .join(', ');
+  const first = arr(obj(body)['errors'])[0];
+  return `error body keys: ${names(body) || '(none)'}${first === undefined ? '' : `; errors[] item keys: ${names(first)}`}`;
+}
+
 async function probe(
   check: string,
   op: Operation,
   input: { path?: Record<string, string | number>; query?: Record<string, QueryValue> },
   read?: (body: unknown) => Pick<Probe, 'fields' | 'note'>,
+  /** Sends this Authorization value instead of the connection's (error checks). */
+  authHeader?: string,
+  /** Builds the URL for this role instead of the connection's (seller checks with an operator connection). */
+  role: Role = conn.role,
 ): Promise<unknown> {
   let url: string;
   try {
-    url = buildUrl(conn.apiBase, op, conn.role, input);
+    url = buildUrl(conn.apiBase, op, role, input);
   } catch {
     results.push({ check, op: op.code, status: 'skipped', note: 'not available for this role' });
     return undefined;
@@ -96,7 +115,7 @@ async function probe(
       redirect: 'manual',
       headers: {
         Accept: op.response === 'text' ? 'text/csv, application/json;q=0.5, */*;q=0.1' : 'application/json',
-        Authorization: await authorization(ctx, conn),
+        Authorization: authHeader ?? (await authorization(ctx, conn)),
         'User-Agent': USER_AGENT,
       },
     });
@@ -113,9 +132,10 @@ async function probe(
   const rateHeaders = [...res.headers.keys()].filter((h) => /rate|retry|limit|quota/i.test(h));
   const contentType = (res.headers.get('content-type') ?? '').split(';')[0]?.trim() ?? '';
   let body: unknown;
-  if (op.response !== 'text' && contentType.includes('json')) body = await res.json().catch(() => undefined);
+  if ((op.response !== 'text' || !res.ok) && contentType.includes('json'))
+    body = await res.json().catch(() => undefined);
   else await res.body?.cancel();
-  const extra = res.ok && read !== undefined ? read(body) : {};
+  const extra = res.ok && read !== undefined ? read(body) : res.ok ? {} : { note: errorShape(body) };
   results.push({
     check,
     op: op.code,
@@ -359,27 +379,42 @@ const imports = arr(
     })),
   )['product_import_trackings'],
 ).map(obj);
-const withReport = imports.find(
+const chosenImport = setting(process.env, 'MB_LIVE_PRODUCT_IMPORT_ID');
+const listed = imports.find(
   (i) => i['has_error_report'] === true || i['has_transformation_error_report'] === true,
 );
-const anyImport = withReport ?? imports[0];
-if (anyImport !== undefined && typeof anyImport['import_id'] === 'number') {
-  const id = anyImport['import_id'];
-  await probe('product import status', ops.PRODUCT_IMPORT, { path: { import: id } }, (b) => ({
-    fields: presence([b], ['import_status', 'has_error_report', 'integration_details', 'reason_status']),
-  }));
-  // P51 lists recent imports only; only an import that has a report proves the P44 path.
-  if (withReport !== undefined)
-    await probe('product import error report (P44 path)', ops.PRODUCT_IMPORT_ERRORS, {
-      path: { import: id },
-    });
-  else
-    results.push({
-      check: 'product import error report (P44 path)',
-      op: ops.PRODUCT_IMPORT_ERRORS.code,
-      status: 'skipped',
-      note: `none of the ${imports.length} recent imports has an error report`,
-    });
+const importId = chosenImport ?? (listed ?? imports[0])?.['import_id'];
+if (typeof importId === 'number' || typeof importId === 'string') {
+  // The status says which reports exist: P44 (lines not integrated) and P47 (source file not readable). Their
+  // true/false values are reported; nothing else from the status is.
+  const flag = (v: unknown) => (v === true ? 'true' : v === false ? 'false' : 'absent');
+  const status = obj(
+    await probe('product import status', ops.PRODUCT_IMPORT, { path: { import: importId } }, (b) => ({
+      fields: presence([b], ['import_status', 'has_error_report', 'integration_details', 'reason_status']),
+      note: `has_error_report ${flag(obj(b)['has_error_report'])}; has_transformation_error_report ${flag(obj(b)['has_transformation_error_report'])}`,
+    })),
+  );
+  const reports: Array<[string, Operation, string]> = [
+    ['product import error report (P44)', ops.PRODUCT_IMPORT_ERRORS, 'has_error_report'],
+    [
+      'product import transformation report (P47)',
+      ops.PRODUCT_IMPORT_TRANSFORMATION_ERRORS,
+      'has_transformation_error_report',
+    ],
+  ];
+  for (const [check, op, key] of reports) {
+    if (status[key] === true) await probe(check, op, { path: { import: importId } });
+    else
+      results.push({
+        check,
+        op: op.code,
+        status: 'skipped',
+        note:
+          chosenImport === undefined
+            ? `none of the ${imports.length} recent imports has one; set MB_LIVE_PRODUCT_IMPORT_ID`
+            : `the status says this import has none (${key} ${flag(status[key])})`,
+      });
+  }
 } else {
   results.push({
     check: 'product import status',
@@ -409,6 +444,36 @@ for (const [what, env, status, errors] of syncImports) {
   }));
   await probe(`${what} import error report`, errors, { path: { import: id } });
 }
+
+// 6. Error answers: their HTTP status and the key names of their bodies.
+const NO_SUCH_ID = 2147483647;
+await probe(
+  'rejected credential',
+  ops.VERSION,
+  {},
+  undefined,
+  'Bearer mirakl-bridge-spike-deliberately-invalid-token',
+);
+await probe('unknown product import', ops.PRODUCT_IMPORT, { path: { import: NO_SUCH_ID } });
+await probe('unknown offer', ops.OFFER, { path: { offer: NO_SUCH_ID } });
+const sellerKey = setting(process.env, 'MB_LIVE_SELLER_API_KEY');
+if (sellerKey === undefined || conn.role !== 'operator') {
+  results.push({
+    check: 'operator-only API with a seller key',
+    op: ops.SHOPS.code,
+    status: 'skipped',
+    note: 'set MB_LIVE_SELLER_API_KEY (a shop API key) with an operator credential',
+  });
+} else {
+  await probe('seller key on a seller API', ops.ACCOUNT, {}, undefined, sellerKey, 'seller');
+  await probe('operator-only API with a seller key', ops.SHOPS, { query: { max: 1 } }, undefined, sellerKey);
+}
+results.push({
+  check: 'rate limit (429)',
+  op: '-',
+  status: 'skipped',
+  note: 'not provoked on purpose: it would load an instance we do not own',
+});
 
 report();
 

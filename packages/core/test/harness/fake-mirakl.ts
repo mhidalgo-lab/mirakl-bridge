@@ -20,6 +20,7 @@ import {
   REASONS,
   SHIPMENTS,
   SHOPS,
+  TRANSFORMATION_ERROR_REPORT,
   VALUE_LISTS,
 } from './marketplace.ts';
 
@@ -276,10 +277,12 @@ export class FakeMirakl {
       );
       if (i === undefined) return json({ status: 404, message: 'Import not found' }, 404);
       if (imp[3] === undefined) return json(i);
-      const report =
-        this.#opts.poison === undefined
-          ? ERROR_REPORT
-          : `${ERROR_REPORT}\nLH-LAMP-05;1002;${this.#opts.poison}`;
+      // Like Mirakl: a report that does not exist for this import answers 404.
+      const transformation = imp[3] === '/transformation_error_report';
+      if (i[transformation ? 'has_transformation_error_report' : 'has_error_report'] !== true)
+        return json({ status: 404, message: 'Report not found' }, 404);
+      const base = transformation ? TRANSFORMATION_ERROR_REPORT : ERROR_REPORT;
+      const report = this.#opts.poison === undefined ? base : `${base}\nLH-LAMP-05;1002;${this.#opts.poison}`;
       return new Response(report, { status: 200, headers: { 'content-type': 'text/csv' } });
     }
     return json({ status: 404, message: `No route ${path}` }, 404);

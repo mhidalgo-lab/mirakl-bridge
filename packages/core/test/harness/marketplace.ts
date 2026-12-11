@@ -454,6 +454,7 @@ export const PRODUCT_IMPORTS: readonly Record<string, unknown>[] = [
     transform_lines_read: 120,
     transform_lines_in_error: 0,
     has_error_report: false,
+    has_transformation_error_report: false,
   },
   {
     import_id: 5002,
@@ -463,9 +464,26 @@ export const PRODUCT_IMPORTS: readonly Record<string, unknown>[] = [
     transform_lines_read: 40,
     transform_lines_in_error: 3,
     has_error_report: true,
+    has_transformation_error_report: false,
     reason_status: 'Lines in error',
   },
+  {
+    // The source file itself could not be read: only the transformation report (P47) exists.
+    import_id: 5003,
+    shop_id: 2001,
+    import_status: 'TRANSFORMATION_FAILED',
+    date_created: '2026-12-07T10:00:00Z',
+    transform_lines_read: 0,
+    transform_lines_in_error: 0,
+    has_error_report: false,
+    has_transformation_error_report: true,
+  },
 ];
+
+export const TRANSFORMATION_ERROR_REPORT: string = [
+  'line;error-message',
+  '1;The column product-title is missing from the header',
+].join('\n');
 
 export const ERROR_REPORT: string = [
   'sku;error-code;error-message',
