@@ -19,6 +19,7 @@ import {
   buildUrl,
   type Connection,
   isMbError,
+  KNOWN_TOKEN_URLS,
   type Operation,
   operations as ops,
   type QueryValue,
@@ -175,16 +176,47 @@ async function oauthErrorCode(basic = false): Promise<string | undefined> {
   }
 }
 
+/** The token response's shape, never its values: token type, lifetime rounded to minutes, refresh token present. */
+async function tokenShape(): Promise<string> {
+  if (conn.auth.kind !== 'oauth2') return '';
+  try {
+    const res = await fetchFn(conn.auth.tokenUrl, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: new URLSearchParams({
+        grant_type: 'client_credentials',
+        client_id: conn.auth.clientId,
+        client_secret: conn.auth.clientSecret.reveal(),
+      }).toString(),
+    });
+    const body = obj(await res.json().catch(() => undefined));
+    const type =
+      typeof body['token_type'] === 'string' ? (body['token_type'] as string).slice(0, 10) : 'absent';
+    const expires = body['expires_in'];
+    const lifetime =
+      typeof expires === 'number' ? `about ${Math.round(expires / 60)} min` : 'absent (no expiry)';
+    return `token_type ${type}; expires_in ${lifetime}; refresh_token ${body['refresh_token'] === undefined ? 'absent' : 'present'}`;
+  } catch {
+    return 'token response not readable';
+  }
+}
+
 if (conn.auth.kind === 'oauth2') {
   const tokenHost = new URL(conn.auth.tokenUrl).host;
   try {
     await authorization(ctx, conn);
-    results.push({ check: `oauth token exchange (${tokenHost})`, op: 'auth', status: 200 });
+    results.push({
+      check: `oauth token exchange (${tokenHost})`,
+      op: 'auth',
+      status: 200,
+      note: await tokenShape(),
+    });
   } catch (error) {
     const status = isMbError(error) ? error.details?.['status'] : undefined;
     const oauthError = typeof status === 'number' ? await oauthErrorCode() : undefined;
     const basic = oauthError === 'invalid_client' ? await oauthErrorCode(true) : undefined;
-    const otherHost = tokenHost === 'auth-test.mirakl.net' ? 'auth.mirakl.net' : 'auth-test.mirakl.net';
+    const otherHosts = KNOWN_TOKEN_URLS.map((u) => new URL(u).host).filter((h) => h !== tokenHost);
     results.push({
       check: `oauth token exchange (${tokenHost})`,
       op: 'auth',
@@ -199,7 +231,7 @@ if (conn.auth.kind === 'oauth2') {
                 ? 'ACCEPTED with the credentials in a Basic header: the server wants client_secret_basic'
                 : `with a Basic header: ${basic}`,
             ]),
-        `if the credentials are right, try MB_LIVE_OAUTH_TOKEN_URL=https://${otherHost}/oauth/token`,
+        `if the credentials are right, the client may belong to another environment: set MB_LIVE_OAUTH_TOKEN_URL to https://<host>/oauth/token with <host> one of ${otherHosts.join(', ')}`,
       ].join('; '),
     });
     report();

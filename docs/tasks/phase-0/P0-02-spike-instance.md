@@ -26,14 +26,15 @@ The script prints statuses, content types, rate-limit header names and field pre
 - [x] Field presence for every field marked to-verify (orders, shipments tracking, shops, attributes, imports)
 - [ ] Operator synchronisation import paths (H02/H03, PM02/PM03, VL02/VL03) and the P44 report path
 - [x] Customer fields used by the opt-in customer block (ADR-0013) present as expected
-- [ ] Operator raw API keys: if refused on the instance, add a `whoami` hint (decision 3)
+- [x] Operator raw API keys: deprecated by Mirakl, new ones cannot be created; keep accepting existing keys, no
+  `whoami` hint (decision 3)
+- [x] OAuth client credentials: works, on the authentication host of the instance's environment
 - [ ] Fake instance and normalisation updated to match; live suite passes locally
 
 Progress (2026-12-11): first run with operator and front-office tokens (Bearer); findings in RESEARCH.md
-(**Observed**). Still open: raw operator API key, OAuth, 401/403/404/429 shapes, P44 and the synchronisation import
-paths, `pnpm test:live`.
+(**Observed**). Still open: 403/404/429 shapes, P44 and the synchronisation import paths, `pnpm test:live`.
 
-OAuth (2026-12-11): the client tried was refused as `invalid_client` on both authentication hosts, with the
-credentials in the form body and in a Basic header, and with id and secret swapped. Needs a client confirmed by the
-instance's administrator (exists for this environment, current secret, client credentials allowed). The spike now
-tests the token exchange first and reports the token server's status and standard OAuth error code.
+OAuth (2026-12-11): the client was refused as `invalid_client` on `auth`, `auth-test` and `auth-preprod`, and
+accepted on `auth-dev`: the host follows the instance's environment. The spike tests the token exchange first,
+reports the token server's status, the standard OAuth error code and the token response's shape, and lists the
+other hosts to try.

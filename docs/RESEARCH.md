@@ -21,16 +21,22 @@ for the operator and seller APIs and the authentication guides, <https://develop
 | Credential | Header | Role | Status |
 |---|---|---|---|
 | Shop API key | `Authorization: <key>` (raw) | seller | verified |
-| Operator API key | `Authorization: <key>` (raw) | operator | to-verify per instance (some setups only allow tokens) |
+| Operator API key | `Authorization: <key>` (raw) | operator | deprecated: existing keys keep working, Mirakl recommends OAuth 2.0, and new operator keys can no longer be created (**observed** in the back office) |
 | API token / operator token | `Authorization: Bearer <token>` | operator | verified; **observed** (an operator token and a front-office token both read every API the spike calls) |
-| OAuth 2.0 client credentials | `POST` form `grant_type=client_credentials&client_id&client_secret` to `https://auth.mirakl.net/oauth/token`; then `Authorization: Bearer <access_token>` | operator | verified |
+| OAuth 2.0 client credentials | `POST` form `grant_type=client_credentials&client_id&client_secret` to `https://auth.mirakl.net/oauth/token`; then `Authorization: Bearer <access_token>` | operator | verified; **observed** working with a client created by an operator user |
 
 - The token response carries `access_token`, `token_type` and `expires_in` (about one hour). **Verified.**
-- A client the token server does not accept gets 401 with the standard OAuth error `invalid_client`, whether the
-  credentials are sent in the form body or in a Basic header, on both the production and the test authentication
-  hosts. **Observed.** The error does not say whether the client is unknown, disabled or registered elsewhere.
-- Test environments use a separate authentication host (`auth-test.mirakl.net`). **Verified.** Other hosts
-  (`auth-preprod`, `auth-dev`) are **to-verify**.
+- Each OAuth client belongs to one authentication host, by environment: `auth.mirakl.net` (production),
+  `auth-preprod.mirakl.net` (pre-production) and `auth-dev.mirakl.net` (development), from Mirakl's authentication
+  guide; Mirakl Connect documents `auth-test.mirakl.net` for its test stage. **Verified.** A client made for a
+  non-production instance worked only on `auth-dev`, so the host follows the environment the instance is registered
+  as, which its name does not always show. **Observed.**
+- Every other host answers that client with 401 and the standard OAuth error `invalid_client`, whether the
+  credentials go in the form body or in a Basic header, exactly as for a wrong secret. **Observed.** So
+  `invalid_client` means "wrong credentials or wrong host": try the other hosts before doubting the secret.
+- An operator user can create an OAuth client themselves in the Mirakl dashboard and choose its token lifetime
+  there; `expires_in` reflects that choice (one client was set to 600 minutes). The client credentials grant returns
+  no refresh token: a client asks for a new token when the old one expires. **Observed.**
 - A seller user with access to several shops passes `shop_id` on calls. **Verified.**
 - A rejected credential gets 401 on every API, the version API (V01) included: V01 is not an unauthenticated health
   check. **Observed.**
@@ -113,8 +119,8 @@ for the operator and seller APIs and the authentication guides, <https://develop
 
 ## Open questions for the spike
 
-1. Which credential kinds each instance accepts for operator calls. Bearer tokens: observed. Raw operator API key
-   and a successful OAuth exchange: still open (the first OAuth client tried was refused as `invalid_client`).
+1. Which credential kinds each instance accepts for operator calls. Bearer tokens and OAuth client credentials:
+   observed. Raw operator API keys: deprecated, not tested (no new key can be created).
 2. The exact 403 vs 404 behaviour for disabled APIs. Open: every API the spike calls was enabled.
 3. Rate-limit headers: none on successful responses (observed); the shape of a 429 is still open.
 4. The P44 and operator synchronisation import paths (H02/H03, PM02/PM03, VL02/VL03).
