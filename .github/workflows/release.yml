@@ -39,6 +39,8 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }} # gh release view: is the GitHub Release there yet?
         run: node scripts/release.ts plan | tee -a "$GITHUB_OUTPUT"
 
   version:
@@ -221,11 +223,22 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.artifact-id }}
           path: release
           merge-multiple: true
-      - name: Only once the version is live on npm
+      - name: Only once the version is live on npm, and not listed yet
         id: live
         run: |
-          if npm view "mirakl-bridge@${VERSION}" version >/dev/null 2>&1; then echo "live=true" >> "$GITHUB_OUTPUT"
-          else echo "::notice::not on npm yet (staged); rerun after approval"; echo "live=false" >> "$GITHUB_OUTPUT"; fi
+          live=true
+          if ! npm view "mirakl-bridge@${VERSION}" version >/dev/null 2>&1; then
+            echo "::notice::not on npm yet (staged); run the workflow again after approval"; live=false
+          else
+            name=$(node -p 'encodeURIComponent(require("./release/server.json").name)')
+            if curl -fsS "${REGISTRY_URL}/v0/servers/${name}/versions" 2>/dev/null | node -e '
+                let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () =>
+                  process.exit(JSON.parse(s).servers?.some((x) => x.server?.version === process.argv[1]) ? 0 : 1));
+              ' "$VERSION"; then
+              echo "::notice::${VERSION} is already listed in the MCP Registry"; live=false
+            fi
+          fi
+          echo "live=${live}" >> "$GITHUB_OUTPUT"
       - name: Publish server.json
         if: steps.live.outputs.live == 'true'
         run: |
