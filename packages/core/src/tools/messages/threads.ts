@@ -82,7 +82,7 @@ export const listThreads: ToolDefinition = defineTool({
   name: 'list_threads',
   title: 'List message threads',
   description:
-    'List message threads: customer messages on orders and offers, and conversations between a seller and the operator. Returns one row per thread with topic, the order or offer it is about, last message date, who wrote last, since when a shop reply is awaited, and message count. Filter by order_id, offer_id, kind or update date; needs_reply keeps threads awaiting a shop reply. Messages of one thread: get_thread. Paged: pass nextCursor back as cursor.',
+    'List message threads: customer messages on orders and offers, and seller-operator conversations. Returns one row per thread with topic, the order or offer it is about, last message date, who wrote last, since when a shop reply is awaited, and message count. Filter by order_id, offer_id, kind, or threads updated since a date; needs_reply keeps threads awaiting a shop reply. Messages of one thread: get_thread. Paged: pass nextCursor back as cursor.',
   kind: 'read',
   group: 'messages',
   roles: ['operator', 'seller'],
