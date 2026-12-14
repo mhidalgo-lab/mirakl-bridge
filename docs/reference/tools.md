@@ -26,6 +26,8 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | [`list_threads`](#list_threads) | messages | operator, seller | 1 |
 | [`get_thread`](#get_thread) | messages | operator, seller | 1 |
 | [`list_accounting_documents`](#list_accounting_documents) | accounting | operator, seller | 3 |
+| [`report_shop_health`](#report_shop_health) | reports | operator | 6 |
+| [`report_import_triage`](#report_import_triage) | reports | operator, seller | 8 |
 
 ## whoami
 
@@ -286,4 +288,29 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | `kind` | `ALL` \| `AUTO_INVOICE` \| `AUTO_INVOICE_V2` \| `MANUAL_INVOICE` \| `MANUAL_CREDIT` |  | Document type: ALL (default), AUTO_INVOICE, AUTO_INVOICE_V2, MANUAL_INVOICE or MANUAL_CREDIT (a credit note). |
 | `limit` | integer |  | Rows per page (1-100). |
 | `cursor` | string |  | nextCursor from the previous page. |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## report_shop_health
+
+**Report shop health.** Report how one shop (shop_id) or the worst limit shops do: state, unaccepted orders, late shipments, open incidents, failed product and offer imports in the last 7 days (or since updated_from), offers and who must act (SHOP or OPERATOR). Worst shops rank by score: 3 per late shipment, 3 per incident, 1 per backlog order, 2 per failed import, 5 if not open; score 0 is left out. Counts come from one page of 100 orders per query (lower bounds, marked partial); no refunds. Lists what it could not read. Operator only. Cold call: up to 6 Mirakl requests. For one order use diagnose_order. Not paged.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `shop_id` | integer |  | One shop id to report on. Omit to rank the worst shops. |
+| `limit` | integer |  | How many of the worst shops to show (1-20) when shop_id is not given. |
+| `updated_from` | string |  | Failed imports counted from this date; default 7 days ago, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## report_import_triage
+
+**Triage failed imports.** Triage recent imports that failed or had rejected lines: products and offers (kind picks one, or prices) changed in the last 7 days (or since updated_from, 30 days at most), optionally for one shop. Reads the error reports of the newest limit imports, groups lines by reason (error code, else the message with numbers and quoted values masked) and gives a next step and who must act per group. Lists what it could not read. Cold call: up to 8 Mirakl requests. For one import use get_import_status; to list imports use list_product_imports. Not paged.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `kind` | `products` \| `offers` \| `prices` |  | Only this kind of import. Default: products and offers; prices only when asked. |
+| `shop_id` | integer |  | Only this shop. Seller credentials always read their own shop. |
+| `updated_from` | string |  | Imports changed on or after (default 7 days ago, at most 30), ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `limit` | integer |  | How many of the newest failed imports to read the error report of (1-5). |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |

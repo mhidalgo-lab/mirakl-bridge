@@ -76,6 +76,8 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 | `list_accounting_documents` | Which invoices and credit notes exist per shop and period? (off unless `MB_ACCOUNTING=true`) |
 | `list_product_imports` | Which product, offer or price imports failed recently? |
 | `get_import_status` | Why did this product, offer, price, stock, hierarchy, attribute or value-list import fail? |
+| `report_shop_health` | How is this shop doing, or which shops are in the worst health (late shipments, incidents, failed imports, who must act)? |
+| `report_import_triage` | Which imports failed this week, why (error lines grouped by reason) and what to do next? |
 
 Full arguments: [docs/reference/tools.md](docs/reference/tools.md). Prompts: `investigate-order`,
 `investigate-import`, `orders-needing-attention`. Resources: `mirakl-bridge://reference/orders`, `…/imports`, `…/api-codes`, `…/roles`.

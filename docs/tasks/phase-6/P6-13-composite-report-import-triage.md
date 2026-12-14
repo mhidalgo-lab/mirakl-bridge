@@ -1,7 +1,7 @@
 ---
 id: P6-13
 title: Composite report: import triage
-status: todo
+status: done
 priority: medium
 depends: [P6-06]
 adr: []
@@ -13,4 +13,4 @@ Recent failed or partly failed imports, grouped error reasons from the text repo
 
 ## Acceptance
 
-- [ ] Error text stays inside the envelope
+- [x] Error text stays inside the envelope

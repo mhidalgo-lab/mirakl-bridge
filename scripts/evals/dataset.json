@@ -229,6 +229,30 @@
     {
       "q": "Profile of the shop named Quiet Fern Studio: state and approval rate",
       "tool": "get_shop"
+    },
+    {
+      "q": "Report the health of shop 2001",
+      "tool": "report_shop_health"
+    },
+    {
+      "q": "Which shops are in the worst health right now?",
+      "tool": "report_shop_health"
+    },
+    {
+      "q": "Show the shop health report for the worst shops",
+      "tool": "report_shop_health"
+    },
+    {
+      "q": "Triage the imports that failed this week",
+      "tool": "report_import_triage"
+    },
+    {
+      "q": "Triage failed imports and group the error reasons",
+      "tool": "report_import_triage"
+    },
+    {
+      "q": "What are the most common errors in recent import error reports?",
+      "tool": "report_import_triage"
     }
   ]
 }
