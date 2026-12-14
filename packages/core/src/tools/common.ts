@@ -202,6 +202,14 @@ export function operatorOnly(
   }
 }
 
+/**
+ * Whether a composite may read through `tool` for this caller: only tools the caller holds (fails closed when the
+ * granted list is empty).
+ */
+export function mayRead(ctx: ToolContext, tool: string): boolean {
+  return ctx.grantedTools.includes(tool);
+}
+
 /** "connection X (operator, https://…)" for summaries: our configuration, never upstream text. */
 export function where(conn: Connection): string {
   return `connection "${conn.name}" (${conn.role})`;

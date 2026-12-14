@@ -52,6 +52,21 @@ describe('catalogue', () => {
     }
   });
 
+  it('composites declare the tools they read; only composites do', () => {
+    const names = new Set(CORE_TOOLS.map((t) => t.name));
+    for (const t of CORE_TOOLS) {
+      if (t.group === 'reports') {
+        expect(t.reads?.length ?? 0, t.name).toBeGreaterThan(0);
+        for (const r of t.reads ?? []) {
+          expect(names.has(r), `${t.name} reads ${r}`).toBe(true);
+          expect(r, t.name).not.toBe(t.name);
+        }
+      } else {
+        expect(t.reads, t.name).toBeUndefined();
+      }
+    }
+  });
+
   it('uses only the shared argument vocabulary at the top level', () => {
     for (const t of CORE_TOOLS) {
       const props = Object.keys((inputJsonSchema(t)['properties'] ?? {}) as Record<string, unknown>);
