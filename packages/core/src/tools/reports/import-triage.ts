@@ -26,7 +26,7 @@ import {
   shopIdArg,
   where,
 } from '../common.ts';
-import { COVERAGE_COLUMNS, type CoverageRow, readPart } from './read-part.ts';
+import { COVERAGE_COLUMNS, type CoverageRow, coverageGapNote, nothingRead, readPart } from './read-part.ts';
 
 const DAY_MS = 86_400_000;
 export const DEFAULT_WINDOW_DAYS = 7;
@@ -208,7 +208,7 @@ export const reportImportTriage: ToolDefinition = defineTool({
   name: 'report_import_triage',
   title: 'Triage failed imports',
   description:
-    'Triage recent imports that failed or had rejected lines: products and offers (kind picks one, or prices) changed in the last 7 days (or since updated_from, 30 days at most), optionally for one shop. Reads the error reports of the newest limit imports, groups lines by reason (error code, else the message with numbers and quoted values masked) and gives a next step and who must act per group. Lists what it could not read. Cold call: up to 8 Mirakl requests. For one import use get_import_status; to list imports use list_product_imports. Not paged.',
+    'Triage imports that failed or had rejected lines: products and offers (kind picks one, or prices) changed in the last 7 days (or since updated_from, 30 days at most), optionally for one shop. Reads the error reports of the newest limit imports, groups lines by reason (error code, else the masked message) and gives a next step and who must act per group. Lists what it could not read. Cold call: up to 8 Mirakl requests. For one import use get_import_status; to list imports use list_product_imports. Not paged.',
   kind: 'read',
   group: 'reports',
   roles: ['operator', 'seller'],
@@ -366,12 +366,12 @@ export const reportImportTriage: ToolDefinition = defineTool({
             `${binaryReports} error report(s) are spreadsheets and could not be grouped; download them from the Mirakl back office.`,
           ]
         : []),
-      ...(coverage.some((c) => c.status !== 'read')
-        ? ['Some parts were not read in full: see coverage.']
-        : []),
+      ...(coverageGapNote(coverage) === undefined ? [] : [coverageGapNote(coverage) as string]),
     ];
     return shapeResult(ctx, {
-      summary: `Import triage on ${where(conn)}: ${found.length} failed or partly rejected import(s), ${readReports} error report(s) read, ${linesSeen} error line(s) in ${groupRows.length} group(s) (${ctx.budget.used} Mirakl requests).`,
+      summary: nothingRead(coverage)
+        ? `Import triage on ${where(conn)}: nothing could be read (${ctx.budget.used} Mirakl requests).`
+        : `Import triage on ${where(conn)}: ${found.length} failed or partly rejected import(s), ${readReports} error report(s) read, ${linesSeen} error line(s) in ${groupRows.length} group(s) (${ctx.budget.used} Mirakl requests).`,
       notes,
       format: args.format,
       blocks: [

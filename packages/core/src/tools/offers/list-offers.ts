@@ -41,7 +41,7 @@ const COLUMNS = [
   'price',
   'currency',
   'quantity',
-  'last_updated',
+  'updated',
 ] as const;
 
 /** Header names an export may use for each column (compared lower-case with `-` and spaces as `_`). */
@@ -56,7 +56,7 @@ const ALIASES: Readonly<Record<(typeof COLUMNS)[number], readonly string[]>> = {
   price: ['price', 'total_price'],
   currency: ['currency', 'currency_iso_code'],
   quantity: ['quantity', 'qty', 'stock'],
-  last_updated: ['last_updated', 'date_updated', 'last_modified'],
+  updated: ['updated', 'last_updated', 'date_updated', 'last_modified'],
 };
 
 const input = z.object({
@@ -126,7 +126,7 @@ export function exportRows(text: string): Row[] | undefined {
       price: number(get('price'), comma),
       currency: get('currency'),
       quantity: number(get('quantity'), comma),
-      last_updated: get('last_updated'),
+      updated: get('updated'),
     };
   });
 }
@@ -134,7 +134,7 @@ export function exportRows(text: string): Row[] | undefined {
 export const listOffers: ToolDefinition = defineTool({
   name: 'list_offers',
   title: 'List or export offers in bulk',
-  description: `List offers in bulk, as an export: for an operator every offer changed since a date (updated_from required, at most ${OFFER_EXPORT_MAX_DAYS} days back; optional shop_ids filter), for a seller the shop's own offers. One row per offer with price, stock, state and shop; deleted and inactive offers appear in the delta. Use get_product_offers to compare sellers of given products, get_offer for one offer id. Paged: pass nextCursor back as cursor. Seller listing without updated_from only; the delta is capped by limit and says how many rows it read.`,
+  description: `List offers in bulk, as an export: for an operator every offer changed since a date (updated_from required, at most ${OFFER_EXPORT_MAX_DAYS} days back; optional shop_ids filter), for a seller the shop's own offers. One row per offer with price, stock, state and shop; deleted and inactive offers show in the delta. Use get_product_offers to compare sellers of given products, get_offer for one offer id. Paged: pass nextCursor back as cursor. The delta is capped by limit and says how many rows it read.`,
   kind: 'read',
   group: 'offers',
   roles: ['operator', 'seller'],

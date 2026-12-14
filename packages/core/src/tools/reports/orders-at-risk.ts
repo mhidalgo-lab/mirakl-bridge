@@ -24,6 +24,7 @@ import {
   shopIdsArg,
   where,
 } from '../common.ts';
+import { type CoverageRow, coverageGapNote, nothingRead } from './read-part.ts';
 
 const HOUR_MS = 3_600_000;
 /** Hours since creation after which an order still waiting for acceptance is reported. Acceptance delays are configured per marketplace. */
@@ -57,14 +58,6 @@ const WHO: Readonly<Record<Reason, 'SHOP' | 'OPERATOR'>> = {
   WAITING_ACCEPTANCE_LONG: 'SHOP',
   DEBIT_PENDING_LONG: 'OPERATOR',
 };
-
-export type CoverageStatus = 'read' | 'not granted' | 'unavailable' | 'partial' | 'skipped (budget)';
-export interface CoverageRow {
-  readonly part: string;
-  readonly tool: string;
-  readonly status: CoverageStatus;
-  readonly detail: string;
-}
 
 const CODE_RE = /^[A-Z][A-Z0-9_]{0,39}$/;
 const safeCode = (v: string | undefined): string | undefined =>
@@ -179,7 +172,7 @@ export function classify(part: string, orders: readonly unknown[], now: number):
 
 const input = z.object({
   connection: connectionArg,
-  shop_ids: shopIdsArg.describe('Only these shops (operator credentials only). Default: every shop.'),
+  shop_ids: shopIdsArg.describe('Only these shops. Operator only. Default: every shop.'),
   limit: limitArg(100, 20),
   cursor: cursorArg,
   format: formatArg,
@@ -305,20 +298,19 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
     const notes: string[] = [
       `Thresholds: shipping due soon within ${DUE_SOON_HOURS}h of the deadline; acceptance and debit waiting over ${ACCEPTANCE_LONG_HOURS}h since creation. The acceptance deadline is not an order field and acceptance delays are configured per marketplace, so waiting time is measured from creation.`,
     ];
-    const gaps = coverage.filter((c) => c.status !== 'read');
-    if (gaps.length > 0)
-      notes.push(
-        `${gaps.length} of ${coverage.length} part(s) were not fully read (${[...new Set(gaps.map((g) => g.status))].join(', ')}): see coverage.`,
-      );
+    const gapNote = coverageGapNote(coverage);
+    if (gapNote !== undefined) notes.push(gapNote);
     if (countRows.some((c) => c.exact === false))
       notes.push(
         'Shipping counts are a lower bound: only the first 100 SHIPPING orders were read. Narrow with shop_ids.',
       );
-    if (all.length === 0 && gaps.length === 0) notes.push('No order is at risk on these rules.');
+    if (all.length === 0 && gapNote === undefined) notes.push('No order is at risk on these rules.');
 
     const text = countRows.map((c) => `${c.reason} ${c.orders}`).join(', ');
     return shapeResult(ctx, {
-      summary: `${all.length} order(s) at risk on ${where(conn)}${text === '' ? '' : `: ${text}`}${nextCursor === undefined ? '' : '; more rows on the next page'}.`,
+      summary: nothingRead(coverage)
+        ? `Orders at risk on ${where(conn)}: nothing could be read${nextCursor === undefined ? '' : '; more rows on the next page'}.`
+        : `${all.length} order(s) at risk on ${where(conn)}${text === '' ? '' : `: ${text}`}${nextCursor === undefined ? '' : '; more rows on the next page'}.`,
       notes,
       format,
       blocks: [
@@ -356,7 +348,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
         counts: countRows,
         byShop: groups,
         items: page,
-        totalRows: all.length,
+        totalCount: all.length,
         ...(nextCursor === undefined ? {} : { nextCursor }),
       },
       meta: { rows: page.length },

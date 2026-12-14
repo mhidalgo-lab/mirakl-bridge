@@ -32,6 +32,12 @@ test fails when two descriptions share too many words. Run `pnpm eval:router` af
 - Reuse the argument builders in `common.ts`; describe every argument with an example. Defaults are in the schema.
 - Never an argument that carries a secret, a URL, a path or a raw query string.
 
+- The same concept has the same name and schema in every tool: dates `created_from`/`created_to`/`updated_from`/
+  `updated_to` (`dateTimeArg`), `limit` (`limitArg`, at most `HARD_LIMITS.maxRows`), `cursor`, `format`, `shop_id`
+  for one shop and `shop_ids` for a list, `kind`, `states`. `consistency.test.ts` compares schemas across tools.
+- Seek-paginated Mirakl APIs (returns, threads, offer and price imports, invoices) set their own page size, so those
+  tools take `cursor` and no `limit`.
+
 ## Behaviour
 
 - Resolve the connection with `resolveConnection(ctx, args, roles)`; refuse operator-only arguments with
@@ -39,9 +45,13 @@ test fails when two descriptions share too many words. Run `pnpm eval:router` af
 - Every upstream request goes through `callMirakl` with an operation from `mirakl/operations.ts`.
 - Declare `cost` as the worst case; `tools.test.ts` measures it.
 - Degrade, do not fail, when an optional part is unavailable (an API not enabled): say so in a note and mark the
-  affected check `unknown`.
+  affected check `unknown`. Use `notEnabledNote("Returns")` so the sentence is the same everywhere.
 
 ## Output
+
+Structured output keys are the same everywhere: `connection`; for lists `items`, `totalCount` (when Mirakl gives
+one) and `nextCursor` (only when more rows exist); for reports `coverage`. Row columns are snake_case, ids end in
+`_id`, dates are ISO strings (`created`, `updated`), and "who acts" is `who_must_act` with a code `reason`.
 
 Return through `shapeResult`: `summary` (one line, ours), `notes` (ours), `blocks` (upstream data, enveloped),
 `structured` (for `structuredContent`), `meta`. Never put upstream text in `summary` or `notes`; codes may appear

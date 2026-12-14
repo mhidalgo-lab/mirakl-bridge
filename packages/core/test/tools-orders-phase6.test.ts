@@ -181,7 +181,7 @@ describe('list_returns and get_order returns', () => {
     const m = await missing.call('list_returns', {});
     expect(m.isError, m.text).toBe(false);
     expect(m.structured?.['available']).toBe(false);
-    expect(m.text).toContain('returns API is not enabled');
+    expect(m.text).toContain('the API is not enabled');
     const refused = await connect(new FakeMirakl({ status: 403 }));
     const f = await refused.call('list_returns', {});
     expect(f.isError, f.text).toBe(false);
@@ -196,7 +196,7 @@ describe('list_returns and get_order returns', () => {
     const d = await off.call('get_order', { order_id: 'ORD-1001-A', include_returns: true });
     expect(d.isError, d.text).toBe(false);
     expect(d.structured?.['returnsAvailable']).toBe(false);
-    expect(d.text).toContain('returns API is not enabled');
+    expect(d.text).toContain('the API is not enabled');
   });
 });
 

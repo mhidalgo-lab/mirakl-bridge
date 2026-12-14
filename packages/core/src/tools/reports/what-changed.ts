@@ -26,11 +26,13 @@ import {
   limitArg,
   mayRead,
   operatorOnly,
+  requiredDateTimeArg,
   resolveConnection,
   shopIdsArg,
   where,
 } from '../common.ts';
 import { exportRows } from '../offers/list-offers.ts';
+import { type CoverageRow, coverageGapNote } from './read-part.ts';
 
 const DAY_MS = 86_400_000;
 /** How far back `updated_from` may reach. */
@@ -38,13 +40,6 @@ export const CHANGED_MAX_DAYS = 7;
 /** Rows read for one part; a bigger window is counted, not listed. */
 const READ_MAX = 100;
 
-type Status = 'read' | 'not granted' | 'unavailable' | 'partial' | 'skipped (budget)';
-interface CoverageRow {
-  readonly part: string;
-  readonly tool: string;
-  readonly status: Status;
-  readonly detail: string;
-}
 interface ChangeRow {
   kind: string;
   id: string | number | undefined;
@@ -65,8 +60,8 @@ const safeCode = (v: string | undefined): string | undefined =>
 
 const input = z.object({
   connection: connectionArg,
-  shop_ids: shopIdsArg.describe('Only these shops: orders, offers and shops (operator credentials only).'),
-  updated_from: dateTimeArg(`Changes on or after (required, at most ${CHANGED_MAX_DAYS} days back)`).unwrap(),
+  shop_ids: shopIdsArg.describe('Only these shops: orders, offers and shops. Operator only.'),
+  updated_from: requiredDateTimeArg(`Changes on or after (required, at most ${CHANGED_MAX_DAYS} days back)`),
   updated_to: dateTimeArg('Changes before (default: now)'),
   limit: limitArg(100, 20),
   cursor: cursorArg,
@@ -82,7 +77,7 @@ const inWindow = (iso: string | undefined, from: number, to: number | undefined)
 export const reportWhatChanged: ToolDefinition = defineTool({
   name: 'report_what_changed',
   title: 'Report: what changed',
-  description: `Daily operations summary of what was updated in the marketplace since a time: counts and a newest-first list (orders with counts by state, shops for operators, imports, threads, the delta export). Needs updated_from, at most ${CHANGED_MAX_DAYS} days back; updated_to optional. A coverage table says which parts were read, capped or unreadable. Go deeper with search_orders, list_offers or list_threads. Paged: pass nextCursor back as cursor. Cold call: up to 6 Mirakl requests.`,
+  description: `Daily operations summary of what was updated in the marketplace since a time: counts and a newest-first list (orders by state, shops, imports, threads, the delta export). Needs updated_from, at most ${CHANGED_MAX_DAYS} days back; updated_to optional. A coverage table says which parts were read, capped or unreadable. Go deeper with search_orders, list_offers or list_threads. Paged: pass nextCursor back as cursor. Cold call: up to 6 Mirakl requests.`,
   kind: 'read',
   group: 'reports',
   roles: ['operator', 'seller'],
@@ -218,9 +213,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       const matched = all.filter(
         (r) =>
           (ids === undefined || (typeof r['shop_id'] === 'number' && ids.includes(r['shop_id']))) &&
-          (to === undefined ||
-            inWindow(String(r['last_updated'] ?? ''), from, to) ||
-            r['last_updated'] === undefined),
+          (to === undefined || inWindow(String(r['updated'] ?? ''), from, to) || r['updated'] === undefined),
       );
       for (const r of matched.slice(0, READ_MAX))
         rows.push({
@@ -229,7 +222,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
           shop_id: typeof r['shop_id'] === 'number' ? r['shop_id'] : undefined,
           shop_name: typeof r['shop_name'] === 'string' ? r['shop_name'] : undefined,
           state: r['active'] === true ? 'ACTIVE' : r['active'] === false ? 'INACTIVE' : undefined,
-          updated: typeof r['last_updated'] === 'string' ? r['last_updated'] : undefined,
+          updated: typeof r['updated'] === 'string' ? r['updated'] : undefined,
         });
       counts.push({ part: 'offers', changed: matched.length, exact: true });
       return {
@@ -338,14 +331,11 @@ export const reportWhatChanged: ToolDefinition = defineTool({
     const page = rows.slice(offset, offset + limit);
     const next = offset + page.length;
     const nextCursor = next < rows.length && page.length > 0 ? encodeCursor(next, limit, binding) : undefined;
-    const gaps = coverage.filter((c) => c.status !== 'read');
     const notes: string[] = [
       `Window: ${args.updated_from} to ${args.updated_to ?? 'now'} (at most ${CHANGED_MAX_DAYS} days back).`,
     ];
-    if (gaps.length > 0)
-      notes.push(
-        `${gaps.length} of ${coverage.length} part(s) were not fully read (${[...new Set(gaps.map((g) => g.status))].join(', ')}): see coverage.`,
-      );
+    const gapNote = coverageGapNote(coverage);
+    if (gapNote !== undefined) notes.push(gapNote);
     if (counts.some((c) => !c.exact))
       notes.push('Some counts are lower bounds because a part was capped; narrow the window.');
     const sentence = counts.map((c) => `${c.part} ${c.changed}`).join(', ');
@@ -375,7 +365,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
         counts,
         ordersByState,
         items: page,
-        totalRows: rows.length,
+        totalCount: rows.length,
         ...(nextCursor === undefined ? {} : { nextCursor }),
       },
       meta: { rows: page.length },
