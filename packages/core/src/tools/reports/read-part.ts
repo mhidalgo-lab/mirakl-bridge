@@ -20,6 +20,34 @@ export const COVERAGE_COLUMNS: readonly string[] = ['part', 'tool', 'status', 'd
 export interface PartRead<T> {
   readonly value: T;
   readonly partial?: string | undefined;
+  /** Set (a sentence of ours) when the value is usable but the part's API refused every read: recorded as `unavailable`. */
+  readonly unavailable?: string | undefined;
+}
+
+/**
+ * How a failure that should degrade a part, not abort the report, is recorded: a refusal (403 or 404), a spent budget,
+ * or a response over the size cap. Undefined for every other failure, which propagates. Detail text is ours.
+ */
+export function degradedOutcome(error: unknown): { status: CoverageStatus; detail: string } | undefined {
+  if (!isMbError(error)) return undefined;
+  switch (error.code) {
+    case ErrorCode.BudgetExhausted:
+      return { status: 'skipped (budget)', detail: 'The call budget was used up while reading this part.' };
+    case ErrorCode.NotFound:
+    case ErrorCode.UpstreamForbidden:
+      return {
+        status: 'unavailable',
+        detail: `Mirakl answered ${error.code}: not found or not allowed for these credentials (the API may not be enabled here).`,
+      };
+    case ErrorCode.LimitResponseTooLarge:
+      return {
+        status: 'unavailable',
+        detail:
+          'The Mirakl response was larger than this server allows, so nothing of this part was read. Narrow the window (a later updated_from) or the shops.',
+      };
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -44,21 +72,15 @@ export async function readPart<T>(
   }
   try {
     const r = await run();
-    if (r.partial === undefined) add('read', 'Read in full.');
+    if (r.unavailable !== undefined) add('unavailable', r.unavailable);
+    else if (r.partial === undefined) add('read', 'Read in full.');
     else add('partial', r.partial);
     return r.value;
   } catch (error) {
-    if (isMbError(error)) {
-      if (error.code === ErrorCode.BudgetExhausted) {
-        add('skipped (budget)', 'The call budget was used up while reading this part.');
-        return undefined;
-      }
-      if (error.code === ErrorCode.NotFound || error.code === ErrorCode.UpstreamForbidden) {
-        add('unavailable', `Mirakl answered ${error.code}: the API is not enabled or not allowed here.`);
-        return undefined;
-      }
-    }
-    throw error;
+    const outcome = degradedOutcome(error);
+    if (outcome === undefined) throw error;
+    add(outcome.status, outcome.detail);
+    return undefined;
   }
 }
 

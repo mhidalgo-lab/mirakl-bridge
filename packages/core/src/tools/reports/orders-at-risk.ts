@@ -8,7 +8,7 @@ import type { ToolContext } from '../../context.ts';
 import { ErrorCode, isMbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import type { Connection } from '../../mirakl/connection.ts';
-import { arr, num, obj, orderRow } from '../../mirakl/normalize.ts';
+import { arr, num, ORDER_STATES, obj, orderRow } from '../../mirakl/normalize.ts';
 import { ORDERS } from '../../mirakl/operations.ts';
 import { shapeResult } from '../../output/result.ts';
 import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
@@ -33,6 +33,9 @@ export const ACCEPTANCE_LONG_HOURS = 48;
 export const DEBIT_PENDING_LONG_HOURS = 48;
 /** An order whose shipping deadline falls within this many hours is "due soon". */
 export const DUE_SOON_HOURS = 24;
+/** Orders in these states are finished: an incident on them is not "at risk" any more. */
+const TERMINAL_STATES: ReadonlySet<string> = new Set(['CLOSED', 'REFUSED', 'CANCELED']);
+const LIVE_STATES: readonly string[] = ORDER_STATES.filter((s) => !TERMINAL_STATES.has(s));
 /** One page of OR11 is read per reason. */
 const READ_MAX = 100;
 
@@ -85,7 +88,7 @@ const PARTS: readonly Part[] = [
   {
     part: 'open incidents',
     reason: 'INCIDENT_OPEN',
-    query: () => ({ has_incident: true }),
+    query: () => ({ has_incident: true, order_state_codes: LIVE_STATES }),
   },
   {
     part: 'debit payment',
@@ -115,6 +118,8 @@ export function classify(part: string, orders: readonly unknown[], now: number):
   const rows: RiskRow[] = [];
   for (const o of orders) {
     const r = orderRow(o);
+    // Defence in depth for the incident part: the filter is also sent to Mirakl, but a finished order is never at risk.
+    if (part === 'open incidents' && r.state !== undefined && TERMINAL_STATES.has(r.state)) continue;
     const base = {
       order_id: r.order_id,
       shop_id: r.shop_id,
@@ -253,13 +258,21 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
       }
       const rows = classify(p.part, read.orders, now);
       all.push(...rows);
+      const dropped = read.orders.length - rows.length;
       const total = read.total ?? read.orders.length;
       const partial = total > read.orders.length;
+      // Rows left out by our own filter (terminal incidents Mirakl returned anyway) are not orders at risk. Their
+      // number is subtracted from the total; when more orders exist than were read, the rest is unknown: not exact.
+      const incidentsDropped = p.part === 'open incidents' && dropped > 0;
       if (p.part === 'shipping deadlines') {
         for (const reason of ['LATE_SHIPPING', 'DUE_SOON'] as const)
           counts.set(reason, { count: rows.filter((r) => r.reason === reason).length, exact: !partial });
       } else {
-        if (p.reason !== undefined) counts.set(p.reason, { count: total, exact: true });
+        if (p.reason !== undefined)
+          counts.set(p.reason, {
+            count: incidentsDropped ? (partial ? total - dropped : rows.length) : total,
+            exact: !(incidentsDropped && partial),
+          });
       }
       coverage.push({
         part: p.part,
@@ -295,6 +308,14 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
       who_must_act: WHO[reason],
     }));
 
+    const readParts = coverage.filter((c) => c.status === 'read' || c.status === 'partial');
+    const lowerBound =
+      coverage.length > readParts.length ||
+      coverage.some((c) => c.status === 'partial') ||
+      [...counts.values()].some((c) => !c.exact);
+    // Distinct orders: one order can be late and have an incident, and is one order.
+    const distinct = new Set(all.map((r, i) => r.order_id ?? `#${i}`)).size;
+
     const notes: string[] = [
       `Thresholds: shipping due soon within ${DUE_SOON_HOURS}h of the deadline; acceptance and debit waiting over ${ACCEPTANCE_LONG_HOURS}h since creation. The acceptance deadline is not an order field and acceptance delays are configured per marketplace, so waiting time is measured from creation.`,
     ];
@@ -302,15 +323,18 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
     if (gapNote !== undefined) notes.push(gapNote);
     if (countRows.some((c) => c.exact === false))
       notes.push(
-        'Shipping counts are a lower bound: only the first 100 SHIPPING orders were read. Narrow with shop_ids.',
+        'Counts with exact false are not complete: only the first 100 orders of a query were read. Narrow with shop_ids.',
       );
+    notes.push(
+      'The headline number counts distinct orders among the rows read; an order with two reasons appears once there and under each reason in the counts.',
+    );
     if (all.length === 0 && gapNote === undefined) notes.push('No order is at risk on these rules.');
 
     const text = countRows.map((c) => `${c.reason} ${c.orders}`).join(', ');
     return shapeResult(ctx, {
       summary: nothingRead(coverage)
         ? `Orders at risk on ${where(conn)}: nothing could be read${nextCursor === undefined ? '' : '; more rows on the next page'}.`
-        : `${all.length} order(s) at risk on ${where(conn)}${text === '' ? '' : `: ${text}`}${nextCursor === undefined ? '' : '; more rows on the next page'}.`,
+        : `${lowerBound ? 'At least ' : ''}${distinct} distinct order(s) at risk on ${where(conn)}${text === '' ? '' : `: ${text}`}${nextCursor === undefined ? '' : '; more rows on the next page'}.`,
       notes,
       format,
       blocks: [
@@ -349,6 +373,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
         byShop: groups,
         items: page,
         totalCount: all.length,
+        ordersAtRisk: { distinct, atLeast: lowerBound },
         ...(nextCursor === undefined ? {} : { nextCursor }),
       },
       meta: { rows: page.length },

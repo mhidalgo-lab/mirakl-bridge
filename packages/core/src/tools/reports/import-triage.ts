@@ -3,6 +3,7 @@
 // to do about each group. The error report lines are upstream text: they appear only inside the enveloped blocks.
 // The next step is picked by category in our own words; the category is a code we assign, not text we copy.
 import { z } from 'zod';
+import { ErrorCode, MbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import { arr, bool, num, obj, str } from '../../mirakl/normalize.ts';
 import {
@@ -26,13 +27,26 @@ import {
   shopIdArg,
   where,
 } from '../common.ts';
-import { COVERAGE_COLUMNS, type CoverageRow, coverageGapNote, nothingRead, readPart } from './read-part.ts';
+import {
+  COVERAGE_COLUMNS,
+  type CoverageRow,
+  coverageGapNote,
+  degradedOutcome,
+  nothingRead,
+  readPart,
+} from './read-part.ts';
 
 const DAY_MS = 86_400_000;
 export const DEFAULT_WINDOW_DAYS = 7;
 export const MAX_WINDOW_DAYS = 30;
 /** Error-report lines grouped per import; the rest of a long report is not read. */
 const MAX_LINES_PER_REPORT = 500;
+/**
+ * Upstream text is bounded before any pattern runs on it (a report line can be megabytes): one line is cut to this many
+ * characters before it is split, and a message to the second bound before it is masked or categorised.
+ */
+const MAX_LINE_CHARS = 2000;
+const MAX_MESSAGE_CHARS = 300;
 const KINDS = ['products', 'offers', 'prices'] as const;
 type Kind = (typeof KINDS)[number];
 const FAILED = new Set(['FAILED', 'TRANSFORMATION_FAILED']);
@@ -94,18 +108,55 @@ const OTHER: Omit<Category, 'test'> & { test: RegExp } = {
   step: 'Read the full lines of one affected import with get_import_status and fix the file accordingly.',
 };
 
+/** Token characters of an identifier-like word: letters, digits and _ . : / - (linear scan; no backtracking). */
+function isTokenChar(c: number): boolean {
+  return (
+    (c >= 48 && c <= 57) ||
+    (c >= 65 && c <= 90) ||
+    (c >= 97 && c <= 122) ||
+    c === 95 ||
+    c === 46 ||
+    c === 58 ||
+    c === 47 ||
+    c === 45
+  );
+}
+
+/** Replaces every token that contains a digit with `<n>`, in one pass. */
+function maskDigitTokens(text: string): string {
+  let out = '';
+  let start = -1;
+  let digit = false;
+  for (let i = 0; i <= text.length; i++) {
+    const c = i < text.length ? text.charCodeAt(i) : -1;
+    if (c >= 0 && isTokenChar(c)) {
+      if (start < 0) {
+        start = i;
+        digit = false;
+      }
+      if (c >= 48 && c <= 57) digit = true;
+      continue;
+    }
+    if (start >= 0) {
+      out += digit ? '<n>' : text.slice(start, i);
+      start = -1;
+    }
+    if (c >= 0) out += text[i];
+  }
+  return out;
+}
+
 /** Digits, long ids and quoted values are masked so lines that differ only by them fall in one group. */
 export function normaliseReason(message: string): string {
-  return message
-    .replace(/(["'`])[^"'`]{1,100}\1/g, '<x>')
-    .replace(/[A-Za-z0-9_.:/-]*[0-9][A-Za-z0-9_.:/-]*/g, '<n>')
+  return maskDigitTokens(message.slice(0, MAX_MESSAGE_CHARS).replace(/(["'`])[^"'`]{1,100}\1/g, '<x>'))
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 160);
 }
 
 export function categorise(message: string): Category {
-  return CATEGORIES.find((c) => c.test.test(message)) ?? OTHER;
+  const text = message.slice(0, MAX_MESSAGE_CHARS);
+  return CATEGORIES.find((c) => c.test.test(text)) ?? OTHER;
 }
 
 /** Splits one delimited line (`;` or `,`) honouring double quotes. */
@@ -142,7 +193,8 @@ export function parseReport(text: string): ReportLine[] {
   const lines = cleanText(text)
     .split('\n')
     .filter((l) => l.trim() !== '')
-    .slice(0, MAX_LINES_PER_REPORT + 1);
+    .slice(0, MAX_LINES_PER_REPORT + 1)
+    .map((l) => l.slice(0, MAX_LINE_CHARS));
   const head = lines[0];
   if (head === undefined) return [];
   const delimiter = (head.match(/;/g)?.length ?? 0) >= (head.match(/,/g)?.length ?? 0) ? ';' : ',';
@@ -155,7 +207,7 @@ export function parseReport(text: string): ReportLine[] {
     const code = codeAt >= 0 ? cells[codeAt]?.trim() : undefined;
     return {
       code: code === undefined || code === '' ? undefined : code.slice(0, 40),
-      message: (msgAt >= 0 ? (cells[msgAt] ?? '') : (code ?? '')).trim(),
+      message: (msgAt >= 0 ? (cells[msgAt] ?? '') : (code ?? '')).trim().slice(0, MAX_MESSAGE_CHARS),
     };
   });
 }
@@ -231,9 +283,13 @@ export const reportImportTriage: ToolDefinition = defineTool({
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     const now = ctx.clock.now();
     const floor = now - MAX_WINDOW_DAYS * DAY_MS;
-    const asked = args.updated_from === undefined ? Number.NaN : Date.parse(args.updated_from);
-    const clamped = !Number.isNaN(asked) && asked < floor;
-    const sinceMs = Number.isNaN(asked) ? now - DEFAULT_WINDOW_DAYS * DAY_MS : Math.max(asked, floor);
+    const asked = args.updated_from === undefined ? undefined : Date.parse(args.updated_from);
+    if (asked !== undefined && Number.isNaN(asked))
+      throw new MbError(ErrorCode.InputInvalid, 'updated_from is not a valid date.', {
+        hint: 'Use ISO 8601, e.g. 2026-01-31T00:00:00Z, or leave it out for the last 7 days.',
+      });
+    const clamped = asked !== undefined && asked < floor;
+    const sinceMs = asked === undefined ? now - DEFAULT_WINDOW_DAYS * DAY_MS : Math.max(asked, floor);
     const since = new Date(sinceMs).toISOString();
     const kinds: readonly Kind[] = args.kind === undefined ? ['products', 'offers'] : [args.kind];
     const shop = args.shop_id === undefined ? {} : { shop_id: args.shop_id };
@@ -279,6 +335,7 @@ export const reportImportTriage: ToolDefinition = defineTool({
     let linesSeen = 0;
     let readReports = 0;
     let binaryReports = 0;
+    const unreadable = new Set<Candidate>();
     const reportsPart = 'error reports of the newest imports';
     if (toRead.length > 0) {
       await readPart(ctx, coverage, reportsPart, 'get_import_status', async () => {
@@ -296,7 +353,17 @@ export const reportImportTriage: ToolDefinition = defineTool({
                 : c.kind === 'offers'
                   ? OFFER_IMPORT_ERRORS
                   : PRICE_IMPORT_ERRORS;
-          const r = await callMirakl<string>(ctx, conn, op, { path: { import: c.id } });
+          let r: { data: string; contentType?: string | undefined };
+          try {
+            r = await callMirakl<string>(ctx, conn, op, { path: { import: c.id } });
+          } catch (error) {
+            // One report refused (403/404), too large or out of budget must not stop the others.
+            const outcome = degradedOutcome(error);
+            if (outcome === undefined) throw error;
+            if (outcome.status === 'skipped (budget)') skippedForBudget++;
+            else unreadable.add(c);
+            continue;
+          }
           readReports++;
           if (
             r.data.startsWith('PK') ||
@@ -325,11 +392,22 @@ export const reportImportTriage: ToolDefinition = defineTool({
           }
         }
         const notRead = withReport.length - toRead.length + skippedForBudget;
+        if (readReports === 0 && unreadable.size > 0 && skippedForBudget === 0)
+          return {
+            value: undefined,
+            unavailable: `None of the ${toRead.length} error report(s) asked for could be read: Mirakl refused them (403 or 404) or they were too large.`,
+          };
+        const gaps = [
+          ...(unreadable.size > 0
+            ? [`${unreadable.size} could not be read (refused by Mirakl or too large)`]
+            : []),
+          ...(notRead > 0 ? [`${notRead} not read: limit or call budget`] : []),
+        ];
         return {
           value: undefined,
           partial:
-            notRead > 0
-              ? `${readReports} of ${withReport.length} error reports read (${notRead} not read: limit or call budget).`
+            gaps.length > 0
+              ? `${readReports} of ${withReport.length} error reports read (${gaps.join('; ')}).`
               : undefined,
         };
       });
@@ -354,12 +432,24 @@ export const reportImportTriage: ToolDefinition = defineTool({
       status: c.status,
       created: c.created,
       lines_in_error: c.lines_in_error,
-      error_report: c.report === undefined ? 'none' : toRead.includes(c) ? 'read' : 'not read',
+      error_report:
+        c.report === undefined
+          ? 'none'
+          : unreadable.has(c)
+            ? 'unreadable'
+            : toRead.includes(c)
+              ? 'read'
+              : 'not read',
     }));
     const notes = [
       `Window: imports changed since ${since.slice(0, 10)}${clamped ? ` (the oldest date this report reads; ${MAX_WINDOW_DAYS} days)` : ''}.`,
       ...(found.length > withReport.length
         ? [`${found.length - withReport.length} failed import(s) have no error report to read.`]
+        : []),
+      ...(unreadable.size > 0
+        ? [
+            `${unreadable.size} error report(s) could not be read (Mirakl answered 403 or 404, or the report was too large); the other reports were still read.`,
+          ]
         : []),
       ...(binaryReports > 0
         ? [

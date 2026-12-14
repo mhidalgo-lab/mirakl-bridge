@@ -17,14 +17,18 @@ import {
   limitArg,
   resolveConnection,
   shopIdArg,
+  shopNameArg,
   where,
 } from '../common.ts';
+import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
 import { COVERAGE_COLUMNS, type CoverageRow, coverageGapNote, nothingRead, readPart } from './read-part.ts';
 
 const DAY_MS = 86_400_000;
 /** Imports are read for this many days when `updated_from` is not given. */
 export const DEFAULT_WINDOW_DAYS = 7;
 const PAGE = 100;
+/** Requests of the report itself; resolving a shop_name adds up to SHOP_RESOLVE_COST (ADR-0009). */
+const BASE_COST = 6;
 const FAILED_IMPORT = new Set(['FAILED', 'TRANSFORMATION_FAILED']);
 const CODE_RE = /^[A-Z][A-Z0-9_]{0,39}$/;
 
@@ -63,16 +67,16 @@ const unknownOr = (m: CountMap | undefined, id: number): number | 'unknown' =>
 export const reportShopHealth: ToolDefinition = defineTool({
   name: 'report_shop_health',
   title: 'Report shop health',
-  description:
-    'Report how one shop (shop_id) or the worst limit shops do: state, unaccepted orders, late shipments, open incidents, failed imports in the last 7 days (or since updated_from), offers, who must act (SHOP or OPERATOR). Ranked by score: 3 per late shipment, 3 per incident, 1 per backlog order, 2 per failed import, 5 if not open; score 0 is left out. Counts are lower bounds (one page of 100 orders per query); no refunds. Lists what it could not read. Operator only. Cold call: up to 6 Mirakl requests. For one order use diagnose_order. Not paged.',
+  description: `Report how one shop (shop_id or shop_name) or the worst limit shops do: state, unaccepted orders, late shipments, open incidents, failed imports in the last 7 days (or since updated_from), offers, who must act (SHOP or OPERATOR). Ranked by score: 3 per late shipment, 3 per incident, 1 per backlog order, 2 per failed import, 5 if not open; score 0 is left out. Counts are lower bounds (one page of 100 orders per query); no refunds. Lists what it could not read. Operator only. Cold call: up to ${BASE_COST + SHOP_RESOLVE_COST} Mirakl requests. For one order use diagnose_order. Not paged.`,
   kind: 'read',
   group: 'reports',
   roles: ['operator'],
-  cost: 6,
+  cost: BASE_COST + SHOP_RESOLVE_COST,
   reads: ['list_shops', 'search_orders', 'list_product_imports'],
   inputSchema: z.object({
     connection: connectionArg,
     shop_id: shopIdArg.describe('One shop id to report on. Omit to rank the worst shops.'),
+    shop_name: shopNameArg,
     limit: limitArg(20, 5).describe('How many of the worst shops to show (1-20) when shop_id is not given.'),
     updated_from: dateTimeArg('Failed imports counted from this date; default 7 days ago'),
     format: formatArg,
@@ -81,8 +85,11 @@ export const reportShopHealth: ToolDefinition = defineTool({
     const conn = resolveConnection(ctx, args, ['operator']);
     const now = ctx.clock.now();
     const since = args.updated_from ?? new Date(now - DEFAULT_WINDOW_DAYS * DAY_MS).toISOString();
-    const single = args.shop_id !== undefined;
-    const shopFilter = single ? { shop_ids: [args.shop_id as number] } : {};
+    const resolved = await resolveShopFilter(ctx, conn, args, { shop_id: args.shop_id }, args.format);
+    if (resolved.kind === 'ambiguous') return resolved.output;
+    const shopId = resolved.ids?.[0];
+    const single = shopId !== undefined;
+    const shopFilter = single ? { shop_ids: [shopId] } : {};
     const coverage: CoverageRow[] = [];
 
     // 1. The shop list: state, name and offer count.
@@ -102,7 +109,7 @@ export const reportShopHealth: ToolDefinition = defineTool({
       };
     });
     if (single && shops !== undefined && shops.length === 0)
-      throw new MbError(ErrorCode.NotFound, `No shop with id ${args.shop_id} on ${where(conn)}.`, {
+      throw new MbError(ErrorCode.NotFound, `No shop with id ${shopId} on ${where(conn)}.`, {
         hint: 'Check the id with list_shops.',
       });
 
@@ -124,8 +131,8 @@ export const reportShopHealth: ToolDefinition = defineTool({
         for (const o of measure(rows)) bump(counts, o.shop_id);
         const more = total !== undefined && total > rows.length;
         // One shop's own total is exact; across shops only the page is grouped.
-        if (single && exactFromTotal && total !== undefined && args.shop_id !== undefined)
-          counts.set(args.shop_id, total);
+        if (single && exactFromTotal && total !== undefined && shopId !== undefined)
+          counts.set(shopId, total);
         return {
           value: counts,
           partial:
@@ -160,7 +167,7 @@ export const reportShopHealth: ToolDefinition = defineTool({
       'list_product_imports',
       async () => {
         const { data } = await callMirakl(ctx, conn, PRODUCT_IMPORTS, {
-          query: { last_request_date: since, ...(single ? { shop_id: args.shop_id } : {}) },
+          query: { last_request_date: since, ...(single ? { shop_id: shopId } : {}) },
         });
         const counts: CountMap = new Map();
         for (const t of arr(obj(data)['product_import_trackings']).map(obj))
@@ -170,7 +177,7 @@ export const reportShopHealth: ToolDefinition = defineTool({
     );
     const failedOffers = await readPart(ctx, coverage, 'offer imports', 'list_product_imports', async () => {
       const { data } = await callMirakl(ctx, conn, OFFER_IMPORTS, {
-        query: { start_date: since, ...(single ? { shop_id: args.shop_id } : {}) },
+        query: { start_date: since, ...(single ? { shop_id: shopId } : {}) },
       });
       const body = obj(data);
       const counts: CountMap = new Map();
@@ -194,7 +201,7 @@ export const reportShopHealth: ToolDefinition = defineTool({
       const id = num(s['shop_id']);
       if (id !== undefined) known.set(id, s);
     }
-    const ids = new Set<number>(single ? [args.shop_id as number] : []);
+    const ids = new Set<number>(single ? [shopId as number] : []);
     if (!single) {
       for (const m of [waiting, late, incidents, failedProducts, failedOffers])
         for (const id of m?.keys() ?? []) ids.add(id);
