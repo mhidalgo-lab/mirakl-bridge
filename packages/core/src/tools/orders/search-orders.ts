@@ -49,7 +49,7 @@ export const searchOrders: ToolDefinition = defineTool({
   name: 'search_orders',
   title: 'Search orders',
   description:
-    'List and search marketplace orders by state, shop, contained product SKU, creation or update date, open incident, or order and commercial ids. Returns one row per order (one Mirakl order per seller) with state, shop, dates, line count and total. Use get_order for the lines, refunds and shipments of one order, and diagnose_order to explain why an order is stuck. Paged: pass nextCursor back as cursor.',
+    'List and search marketplace orders by state, shop, contained product SKU, creation or update date, open incident, or order and commercial ids. One row per order (one Mirakl order per seller) with state, shop, dates, line count and total. Use get_order for the lines, refunds and shipments of one order, and diagnose_order to explain why an order is stuck. Paged: pass nextCursor back as cursor.',
   kind: 'read',
   group: 'orders',
   roles: ['operator', 'seller'],

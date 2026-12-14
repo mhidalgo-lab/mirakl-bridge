@@ -32,6 +32,7 @@ import {
   commercialIdArg,
   connectionArg,
   formatArg,
+  notEnabledNote,
   orderIdArg,
   resolveConnection,
   where,
@@ -56,15 +57,11 @@ const input = z.object({
   include_documents: z
     .boolean()
     .default(false)
-    .describe(
-      'Also list the documents attached to the order(s): metadata only, never the files (one more request).',
-    ),
+    .describe('Also list the order documents: metadata only, never the files (one more request).'),
   include_returns: z
     .boolean()
     .default(false)
-    .describe(
-      'Also read the returns of the order(s), where the instance has the returns API (one more request).',
-    ),
+    .describe('Also read the order returns, where the instance has the returns API (one more request).'),
   format: formatArg,
 });
 
@@ -72,7 +69,7 @@ export const getOrder: ToolDefinition = defineTool({
   name: 'get_order',
   title: 'Get an order with lines',
   description:
-    'Get one order by order_id, or every seller order of a customer purchase by commercial_id, in full: lines with product and offer SKU, quantity and price, open incidents, refunds and cancellations, custom fields decoded to labels, shipments with tracking; optionally document metadata and returns. Use diagnose_order to explain what it waits for, search_orders to find ids. Not paged. Cold call: up to 5 Mirakl requests.',
+    'Get one order by order_id, or every seller order of a customer purchase by commercial_id, in full: lines with SKUs, quantity and price, open incidents, refunds, cancellations, custom fields decoded to labels, shipments with tracking; optionally document metadata and returns. Use diagnose_order to explain what it waits for, search_orders to find ids. Not paged. Cold call: up to 5 Mirakl requests.',
   kind: 'read',
   group: 'orders',
   roles: ['operator', 'seller'],
@@ -115,24 +112,15 @@ export const getOrder: ToolDefinition = defineTool({
     const cancellations = orders.flatMap(cancellationRows);
     const customers = conn.customerData === true ? orders.map(customerRow) : undefined;
     const notes: string[] = [];
-    if (shipments?.unavailable)
-      notes.push(
-        'Shipments could not be read (the shipments API is not enabled on this instance or not allowed for this credential).',
-      );
+    if (shipments?.unavailable) notes.push(notEnabledNote('Shipments'));
     if (shipments?.more)
       notes.push(
         'More shipments exist than one page shows; use list_shipments with order_ids to page through them.',
       );
-    if (documents?.unavailable)
-      notes.push(
-        'Documents could not be read (not enabled on this instance or not allowed for this credential).',
-      );
+    if (documents?.unavailable) notes.push(notEnabledNote('Order documents'));
     if (definitions?.unavailable)
-      notes.push('Custom field definitions could not be read: fields are shown by code, without labels.');
-    if (returns?.unavailable)
-      notes.push(
-        'Returns could not be read (the returns API is not enabled on this instance or not allowed).',
-      );
+      notes.push(`${notEnabledNote('Custom field definitions')} Fields are shown by code, without labels.`);
+    if (returns?.unavailable) notes.push(notEnabledNote('Returns'));
     if (returns?.nextToken !== undefined)
       notes.push(
         'More returns exist than one page shows; use list_returns with commercial_id to page through them.',

@@ -82,7 +82,7 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P6-16: MCP resources](phase-6/P6-16-mcp-resources.md) | done |
 | [P6-17: Cost accounting and composite grants](phase-6/P6-17-cost-accounting-and-composite-grants.md) | done |
 | [P6-18: LLM tool evals and description tuning](phase-6/P6-18-llm-tool-evals-and-description-tuning.md) | todo |
-| [P6-19: Consistency pass](phase-6/P6-19-consistency-pass.md) | todo |
+| [P6-19: Consistency pass](phase-6/P6-19-consistency-pass.md) | done |
 | [P6-20: Phase 6 review and live verification](phase-6/P6-20-phase-6-review-and-live-verification.md) | todo |
 | [P7-01: ADR: opt-in writes](phase-7/P7-01-adr-opt-in-writes.md) | todo |
 | [P7-02: Write framework](phase-7/P7-02-write-framework.md) | todo |

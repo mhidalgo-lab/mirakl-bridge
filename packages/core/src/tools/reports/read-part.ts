@@ -61,3 +61,14 @@ export async function readPart<T>(
     throw error;
   }
 }
+
+/** True when no part of a report was read at all (every part unavailable, not granted or out of budget). */
+export const nothingRead = (coverage: readonly CoverageRow[]): boolean =>
+  coverage.length > 0 && coverage.every((c) => c.status !== 'read' && c.status !== 'partial');
+
+/** The one note every report adds when some part was not read in full; undefined when all were. */
+export function coverageGapNote(coverage: readonly CoverageRow[]): string | undefined {
+  const gaps = coverage.filter((c) => c.status !== 'read');
+  if (gaps.length === 0) return undefined;
+  return `${gaps.length} of ${coverage.length} part(s) were not fully read (${[...new Set(gaps.map((g) => g.status))].join(', ')}): see coverage.`;
+}

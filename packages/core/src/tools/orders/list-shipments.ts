@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
+import { ErrorCode, isMbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import { arr, obj, SHIPMENT_COLUMNS, SHIPMENT_STATES, shipmentRow, str } from '../../mirakl/normalize.ts';
 import { SHIPMENTS } from '../../mirakl/operations.ts';
@@ -12,6 +13,7 @@ import {
   dateTimeArg,
   formatArg,
   limitArg,
+  notEnabledNote,
   orderIdsArg,
   resolveConnection,
   where,
@@ -48,16 +50,31 @@ export const listShipments: ToolDefinition = defineTool({
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'list_shipments', connection: conn.name, ...question });
     const page = cursor === undefined ? { page: undefined, size: limit } : decodeCursor(cursor, binding);
-    const { data } = await callMirakl(ctx, conn, SHIPMENTS, {
-      query: {
-        order_id: args.order_ids,
-        shipment_state_code: args.states,
-        last_updated_from: args.updated_from,
-        last_updated_to: args.updated_to,
-        limit: page.size,
-        page_token: typeof page.page === 'string' ? page.page : undefined,
-      },
-    });
+    // An instance without the multi-shipment API (or a credential not allowed to use it) answers 404 or 403: the
+    // answer says so, as list_returns does, instead of failing.
+    let data: unknown;
+    let unavailable = false;
+    try {
+      ({ data } = await callMirakl(ctx, conn, SHIPMENTS, {
+        query: {
+          order_id: args.order_ids,
+          shipment_state_code: args.states,
+          last_updated_from: args.updated_from,
+          last_updated_to: args.updated_to,
+          limit: page.size,
+          page_token: typeof page.page === 'string' ? page.page : undefined,
+        },
+      }));
+    } catch (error) {
+      if (
+        !(
+          isMbError(error) &&
+          (error.code === ErrorCode.NotFound || error.code === ErrorCode.UpstreamForbidden)
+        )
+      )
+        throw error;
+      unavailable = true;
+    }
     const body = obj(data);
     const rows = arr(body['data']).map(shipmentRow);
     const token = str(body['next_page_token']);
@@ -66,14 +83,22 @@ export const listShipments: ToolDefinition = defineTool({
         ? encodeCursor(token, page.size, binding)
         : undefined;
     return shapeResult(ctx, {
-      summary: `${rows.length} shipment(s) on ${where(conn)}${nextCursor === undefined ? '' : '; more pages exist'}.`,
-      notes:
-        rows.length === 0 && cursor === undefined
+      summary: unavailable
+        ? `Shipments are unavailable on ${where(conn)}.`
+        : `${rows.length} shipment(s) on ${where(conn)}${nextCursor === undefined ? '' : '; more pages exist'}.`,
+      notes: unavailable
+        ? [notEnabledNote('Shipments')]
+        : rows.length === 0 && cursor === undefined
           ? ['No shipments match. Widen the dates or remove a state filter.']
           : [],
       format,
       blocks: [{ source: 'shipments', rows, columns: SHIPMENT_COLUMNS }],
-      structured: { connection: conn.name, items: rows, ...(nextCursor === undefined ? {} : { nextCursor }) },
+      structured: {
+        connection: conn.name,
+        items: rows,
+        available: !unavailable,
+        ...(nextCursor === undefined ? {} : { nextCursor }),
+      },
       meta: { rows: rows.length },
     });
   },
