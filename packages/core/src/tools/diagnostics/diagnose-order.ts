@@ -15,6 +15,7 @@ import {
   shipmentRow,
   str,
 } from '../../mirakl/normalize.ts';
+import { cancellationRows, refundRows, safeReasonCode } from '../../mirakl/order-details.ts';
 import { shapeResult } from '../../output/result.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
 import { commercialIdArg, connectionArg, orderIdArg, resolveConnection, where } from '../common.ts';
@@ -136,25 +137,43 @@ export function checkOrder(
       );
   }
 
-  // Incidents.
-  const incidents = lines.filter((l) => l.state === 'INCIDENT_OPEN').length;
-  if (incidents > 0 || o.has_incident === true)
+  // Incidents. Who must act (L-103): the shop answers or resolves; the operator steps in only to arbitrate.
+  const incidentLines = lines.filter((l) => l.state === 'INCIDENT_OPEN');
+  if (incidentLines.length > 0 || o.has_incident === true) {
+    const reasons = [
+      ...new Set(
+        incidentLines.map((l) => safeReasonCode(l.state_reason)).filter((x): x is string => x !== undefined),
+      ),
+    ];
     add(
       'incidents',
       'fail',
-      `${incidents > 0 ? `${incidents} line(s) have` : 'The order has'} an open incident: the customer reported a problem and the seller must answer it.`,
+      `${incidentLines.length > 0 ? `${incidentLines.length} line(s) have` : 'The order has'} an open incident${reasons.length > 0 ? ` (reason code ${reasons.join(', ')})` : ''}. The shop must resolve it (answer the customer, refund or replace); if shop and customer cannot agree, the operator arbitrates. Mirakl does not report whether the shop has seen it.`,
     );
-  else add('incidents', 'pass', 'No open incident.');
+  } else add('incidents', 'pass', 'No open incident.');
 
-  // Refunds and cancellations.
-  const refunds = lines.reduce((n, l) => n + l.refunds, 0);
-  const cancellations = lines.reduce((n, l) => n + l.cancellations, 0);
-  if (refunds + cancellations > 0)
+  // Refunds and cancellations, as facts.
+  const refunds = refundRows(order);
+  const cancels = cancellationRows(order);
+  if (refunds.length + cancels.length > 0) {
+    const sum = (xs: Array<number | undefined>) => xs.reduce<number>((n, x) => n + (x ?? 0), 0);
+    const currency = safeReasonCode(o.currency);
+    const refundReasons = [
+      ...new Set(
+        refunds.map((r) => safeReasonCode(r.reason_code)).filter((x): x is string => x !== undefined),
+      ),
+    ];
+    const cancelReasons = [
+      ...new Set(
+        cancels.map((r) => safeReasonCode(r.reason_code)).filter((x): x is string => x !== undefined),
+      ),
+    ];
     add(
       'refunds and cancellations',
       'info',
-      `${refunds} refund(s) and ${cancellations} cancellation(s) recorded on the lines.`,
+      `${refunds.length} refund(s)${refunds.length > 0 ? ` totalling ${sum(refunds.map((r) => (r.amount ?? 0) + (r.shipping_amount ?? 0)))}${currency === undefined ? '' : ` ${currency}`}` : ''}${refundReasons.length > 0 ? ` (reason ${refundReasons.join(', ')})` : ''} and ${cancels.length} cancellation(s)${cancels.length > 0 ? ` totalling ${sum(cancels.map((c) => c.amount))}${currency === undefined ? '' : ` ${currency}`}` : ''}${cancelReasons.length > 0 ? ` (reason ${cancelReasons.join(', ')})` : ''} recorded on the lines.`,
     );
+  }
 
   // Lines whose state differs from the order's.
   const lineStates = [

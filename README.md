@@ -58,8 +58,9 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 |---|---|
 | `whoami` | Which instance and credential am I using, operator or seller? Does it work? |
 | `search_orders` | Which orders match these states, shops, SKUs, dates or incidents? |
-| `get_order` | What is in this order (or every seller order of a purchase): lines, refunds, shipments? |
+| `get_order` | What is in this order (or every seller order of a purchase): lines, open incidents, refunds, cancellations, custom fields, shipments; optionally document metadata and returns? |
 | `list_shipments` | Which shipments exist, in which state, with which carrier and tracking? |
+| `list_returns` | Which customer returns exist, in which state and why? Says so when the instance has no returns feature. |
 | `diagnose_order` | What is this order waiting for, and what is wrong with it? Check by check. |
 | `list_shops` | Which sellers exist, in which state, with what grade and approval rate? (operator) |
 | `get_product_offers` | Who sells these products, at what price and stock; why is an offer inactive? |

@@ -1,7 +1,7 @@
 ---
 id: P6-05
 title: Order documents and custom fields
-status: todo
+status: done
 priority: medium
 depends: [P6-01]
 adr: []
@@ -13,4 +13,4 @@ List order documents (invoices, labels, delivery notes) without downloading; ord
 
 ## Acceptance
 
-- [ ] Binary documents never inlined
+- [x] Binary documents never inlined

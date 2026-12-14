@@ -11,9 +11,10 @@ description: How to answer questions about a Mirakl marketplace (orders and thei
 |---|---|
 | "Is this connected? Operator or seller? Which connections exist?" | `whoami` |
 | "Which orders are waiting / late / have incidents?" | `search_orders` |
-| "Show me order X" (lines, refunds, shipments) | `get_order` |
+| "Show me order X" (lines, incidents, refunds, cancellations, custom fields, shipments; `include_documents`, `include_returns` for more) | `get_order` |
 | "Why is order X stuck?" | `diagnose_order` |
 | "Where are the parcels? Which shipments lack tracking?" | `list_shipments` |
+| "Which returns are open, and why were items returned?" | `list_returns` |
 | "Which sellers exist and how do they perform?" (operator) | `list_shops` |
 | "Who sells product X, at what price and stock? Why is an offer inactive?" | `get_product_offers` |
 | "Show offer 3001" | `get_offer` |

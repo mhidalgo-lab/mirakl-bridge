@@ -1,7 +1,7 @@
 ---
 id: P6-03
 title: Incidents, refunds and cancellations in orders
-status: todo
+status: done
 priority: high
 depends: [P6-01]
 adr: []
@@ -13,4 +13,4 @@ Extend `get_order` / `diagnose_order` with open incidents, refunds and cancellat
 
 ## Acceptance
 
-- [ ] `diagnose_order` names who must act on an open incident (L-103)
+- [x] `diagnose_order` names who must act on an open incident (L-103)
