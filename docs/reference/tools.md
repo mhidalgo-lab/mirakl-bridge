@@ -28,6 +28,8 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | [`list_accounting_documents`](#list_accounting_documents) | accounting | operator, seller | 3 |
 | [`report_shop_health`](#report_shop_health) | reports | operator | 6 |
 | [`report_import_triage`](#report_import_triage) | reports | operator, seller | 8 |
+| [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | 4 |
+| [`report_what_changed`](#report_what_changed) | reports | operator, seller | 6 |
 
 ## whoami
 
@@ -313,4 +315,30 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | `shop_id` | integer |  | Only this shop. Seller credentials always read their own shop. |
 | `updated_from` | string |  | Imports changed on or after (default 7 days ago, at most 30), ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
 | `limit` | integer |  | How many of the newest failed imports to read the error report of (1-5). |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## report_orders_at_risk
+
+**Report: orders at risk.** Report the at-risk list by reason code, each with who must act: LATE_SHIPPING, DUE_SOON (within 24h), INCIDENT_OPEN, DEBIT_PENDING_LONG, and a long-wait code (over 48h). Operator: marketplace-wide or shop_ids; seller: its own. Counts come from Mirakl totals; a coverage table says what was read. Use diagnose_order for one order. Paged: pass nextCursor back as cursor.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `shop_ids` | array |  | Only these shops (operator credentials only). Default: every shop. |
+| `limit` | integer |  | Rows per page (1-100). |
+| `cursor` | string |  | nextCursor from the previous page. |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## report_what_changed
+
+**Report: what changed.** Daily operations summary of what was updated in the marketplace since a time: counts and a newest-first list (orders with counts by state, shops for operators, imports, threads, the delta export). Needs updated_from, at most 7 days back; updated_to optional. A coverage table says which parts were read, capped or unreadable. Go deeper with search_orders, list_offers or list_threads. Paged: pass nextCursor back as cursor. Cold call: up to 6 Mirakl requests.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `shop_ids` | array |  | Only these shops: orders, offers and shops (operator credentials only). |
+| `updated_from` | string | yes |  |
+| `updated_to` | string |  | Changes before (default: now), ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `limit` | integer |  | Rows per page (1-100). |
+| `cursor` | string |  | nextCursor from the previous page. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |

@@ -75,9 +75,9 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P6-09: Shop details: documents, evaluations, KPIs](phase-6/P6-09-shop-details-documents-evaluations-kpis.md) | done |
 | [P6-10: Shop name resolution with per-credential cache](phase-6/P6-10-shop-name-resolution-with-per-credential-cache.md) | done |
 | [P6-11: Composite report: shop health](phase-6/P6-11-composite-report-shop-health.md) | done |
-| [P6-12: Composite report: orders at risk](phase-6/P6-12-composite-report-orders-at-risk.md) | todo |
+| [P6-12: Composite report: orders at risk](phase-6/P6-12-composite-report-orders-at-risk.md) | done |
 | [P6-13: Composite report: import triage](phase-6/P6-13-composite-report-import-triage.md) | done |
-| [P6-14: Composite report: what changed](phase-6/P6-14-composite-report-what-changed.md) | todo |
+| [P6-14: Composite report: what changed](phase-6/P6-14-composite-report-what-changed.md) | done |
 | [P6-15: MCP prompts (workflows)](phase-6/P6-15-mcp-prompts-workflows.md) | todo |
 | [P6-16: MCP resources](phase-6/P6-16-mcp-resources.md) | done |
 | [P6-17: Cost accounting and composite grants](phase-6/P6-17-cost-accounting-and-composite-grants.md) | done |

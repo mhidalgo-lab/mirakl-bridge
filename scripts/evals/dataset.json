@@ -253,6 +253,30 @@
     {
       "q": "What are the most common errors in recent import error reports?",
       "tool": "report_import_triage"
+    },
+    {
+      "q": "Give me a report of orders at risk of missing their deadlines, by shop",
+      "tool": "report_orders_at_risk"
+    },
+    {
+      "q": "Which shops have late shipping or orders due to ship within 24 hours?",
+      "tool": "report_orders_at_risk"
+    },
+    {
+      "q": "Orders at risk today: unaccepted too long, payment stuck, open incidents",
+      "tool": "report_orders_at_risk"
+    },
+    {
+      "q": "Daily operations summary: what changed on the marketplace since yesterday?",
+      "tool": "report_what_changed"
+    },
+    {
+      "q": "Report what changed in the last 24 hours: orders, offers, shops, imports and threads",
+      "tool": "report_what_changed"
+    },
+    {
+      "q": "What was updated since Monday morning across the marketplace?",
+      "tool": "report_what_changed"
     }
   ]
 }

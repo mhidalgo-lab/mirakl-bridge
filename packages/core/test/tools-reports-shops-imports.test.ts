@@ -5,7 +5,12 @@ import { CORE_TOOLS } from '../src/index.ts';
 import { categorise, normaliseReason, parseReport } from '../src/tools/reports/import-triage.ts';
 import { healthScore } from '../src/tools/reports/shop-health.ts';
 import { FakeMirakl } from './harness/index.ts';
-import { connect } from './helpers.ts';
+import { connect as connectAt } from './helpers.ts';
+
+/** A fixed "now" inside the fixtures' dates: the reports' default windows are relative to the clock. */
+const NOW = Date.parse('2026-12-08T12:00:00Z');
+const connect = (...[fake, connections, options]: Parameters<typeof connectAt>) =>
+  connectAt(fake, connections, { now: NOW, ...options });
 
 type Item = Record<string, unknown>;
 const items = (r: { structured: Record<string, unknown> | undefined }): Item[] =>

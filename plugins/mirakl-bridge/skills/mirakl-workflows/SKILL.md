@@ -25,6 +25,8 @@ description: How to answer questions about a Mirakl marketplace (orders and thei
 | "Which values does list X allow?" | `list_value_lists` |
 | "What does reason / carrier / channel code X mean?" | `list_reference_data` |
 | "Which threads wait for a shop reply?" / "Messages about order X" | `list_threads` (`needs_reply`, `order_id`) |
+| "Which orders are late or at risk?" (by shop, who must act) | `report_orders_at_risk` |
+| "What changed since yesterday?" (daily summary, at most 7 days back) | `report_what_changed` (`updated_from`) |
 | "What was said in this thread?" | `get_thread` |
 | "Which invoices / credit notes does shop X have?" (only when accounting is on) | `list_accounting_documents` |
 | "Which product / offer / price imports failed?" | `list_product_imports` with `kind` |

@@ -178,8 +178,11 @@ export class FakeMirakl {
       case '/shops': {
         if (!operator) return operatorOnly();
         const ids = csv(q.get('shop_ids'))?.map(Number);
+        const since = q.get('updated_since');
         const rows = this.#poison(SHOPS.map((s) => ({ ...s, ...SHOP_PRIVATE_FIELDS }))).filter(
-          (s) => ids === undefined || ids.includes(s.shop_id),
+          (s) =>
+            (ids === undefined || ids.includes(s.shop_id)) &&
+            (since === null || String(s.last_updated_date) >= since),
         );
         return json(this.#offsetPage('shops', rows, q));
       }
@@ -192,6 +195,9 @@ export class FakeMirakl {
         const states = csv(q.get('order_state_codes'));
         const skus = csv(q.get('product_skus'));
         const from = q.get('start_date');
+        const to = q.get('end_date');
+        const updFrom = q.get('start_update_date');
+        const updTo = q.get('end_update_date');
         const incident = q.get('has_incident');
         const rows = this.#poison(ORDERS).filter(
           (o) =>
@@ -205,6 +211,9 @@ export class FakeMirakl {
                 skus.includes(String(l['product_sku'])),
               )) &&
             (from === null || String(o['created_date']) >= from) &&
+            (to === null || String(o['created_date']) <= to) &&
+            (updFrom === null || String(o['last_updated_date']) >= updFrom) &&
+            (updTo === null || String(o['last_updated_date']) < updTo) &&
             (incident === null || String(o['has_incident']) === incident),
         );
         return json(this.#offsetPage('orders', rows, q));
@@ -277,8 +286,12 @@ export class FakeMirakl {
         });
       case '/products/imports': {
         const status = q.get('status');
+        const since = q.get('last_request_date');
         const rows = this.#poison(PRODUCT_IMPORTS).filter(
-          (i) => ownShop(i['shop_id']) && (status === null || i['import_status'] === status),
+          (i) =>
+            ownShop(i['shop_id']) &&
+            (status === null || i['import_status'] === status) &&
+            (since === null || String(i['date_created']) >= since),
         );
         return json({ product_import_trackings: rows, total_count: rows.length });
       }
@@ -345,9 +358,11 @@ export class FakeMirakl {
       case '/offers/imports': {
         const status = q.get('status');
         const shop = q.get('shop_id');
+        const since = q.get('start_date');
         const rows = this.#poison(OFFER_IMPORTS).filter(
           (i) =>
             ownShop(i['shop_id']) &&
+            (since === null || String(i['date_created']) >= since) &&
             (status === null || i['status'] === status) &&
             (shop === null || !operator || i['shop_id'] === Number(shop)),
         );

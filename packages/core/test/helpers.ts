@@ -26,10 +26,18 @@ export interface CallResult {
   readonly meta: Record<string, unknown> | undefined;
 }
 
+export interface ConnectOptions {
+  /** A fixed clock (epoch ms) for tools that depend on the time. Default: the real clock. */
+  readonly now?: number;
+  /** The tools served (and so granted to composites). Default: every core tool. */
+  readonly tools?: readonly ToolDefinition[];
+  readonly limits?: Partial<Limits>;
+}
+
 export async function connect(
   fake: FakeMirakl = new FakeMirakl(),
   connections?: readonly Connection[],
-  options: { tools?: readonly ToolDefinition[]; limits?: Partial<Limits> } = {},
+  options: ConnectOptions = {},
 ): Promise<Connected> {
   const contexts: ToolContext[] = [];
   const server = buildMcpServer({
@@ -37,8 +45,9 @@ export async function connect(
     contextFor: () => {
       const ctx = testContext({
         fetch: fake.fetch,
-        ...(options.limits === undefined ? {} : { limits: options.limits }),
         ...(connections === undefined ? {} : { connections }),
+        ...(options.now === undefined ? {} : { now: options.now }),
+        ...(options.limits === undefined ? {} : { limits: options.limits }),
       });
       contexts.push(ctx);
       return ctx;
