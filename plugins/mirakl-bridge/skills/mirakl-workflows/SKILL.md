@@ -64,6 +64,11 @@ description: How to answer questions about a Mirakl marketplace (orders and thei
 3. Group the error lines by message. Check the attributes with `list_product_attributes` (required, type, value list)
    and allowed values with `list_value_lists`.
 
+## Prompts
+The server offers workflow prompts that follow these flows: `shop-review`, `daily-operations`, `incident-follow-up`,
+`catalog-import-help` (plus `investigate-order`, `investigate-import`, `orders-needing-attention`). When the report
+tools (`report_*`) are granted the plan starts from them; otherwise it uses the basic tools above.
+
 ## Habits
 - Start with `whoami` when results look empty or wrong: a seller credential only sees its own shop.
 - Say which connection and role each finding comes from.
