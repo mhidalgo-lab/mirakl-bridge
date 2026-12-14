@@ -87,6 +87,30 @@
       "tool": "get_offer"
     },
     {
+      "q": "Which price imports failed this week?",
+      "tool": "list_product_imports"
+    },
+    {
+      "q": "List recent offer file uploads and how many rows were rejected",
+      "tool": "list_product_imports"
+    },
+    {
+      "q": "Why did price import pri-7002 fail? show the error report",
+      "tool": "get_import_status"
+    },
+    {
+      "q": "Check stock import sto-8001 and its rejected lines",
+      "tool": "get_import_status"
+    },
+    {
+      "q": "Which offers changed since yesterday across all sellers?",
+      "tool": "list_offers"
+    },
+    {
+      "q": "Export my shop offers with price and stock",
+      "tool": "list_offers"
+    },
+    {
       "q": "Which category codes exist in the catalog tree?",
       "tool": "list_hierarchies"
     },

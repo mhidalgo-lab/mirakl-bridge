@@ -64,12 +64,13 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 | `list_shops` | Which sellers exist, in which state, with what grade and approval rate? (operator) |
 | `get_product_offers` | Who sells these products, at what price and stock; why is an offer inactive? |
 | `get_offer` | Everything about one offer. |
+| `list_offers` | Which offers changed since a date (operator), or what does this shop sell (seller)? |
 | `list_hierarchies` | Which category codes exist? |
 | `list_product_attributes` | Which attributes are required in a category; which value list does one use? |
 | `list_value_lists` | Which values does a list allow? |
 | `list_reference_data` | What do reason, shipping type, carrier, offer state, channel and custom field codes mean? |
-| `list_product_imports` | Which product imports failed recently? |
-| `get_import_status` | Why did this product, offer, hierarchy, attribute or value-list import fail? |
+| `list_product_imports` | Which product, offer or price imports failed recently? |
+| `get_import_status` | Why did this product, offer, price, stock, hierarchy, attribute or value-list import fail? |
 
 Full arguments: [docs/reference/tools.md](docs/reference/tools.md). Prompts: `investigate-order`,
 `investigate-import`, `orders-needing-attention`. Resource: `mirakl-bridge://reference/orders`.

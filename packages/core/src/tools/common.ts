@@ -93,11 +93,14 @@ export const offerIdArg: z.ZodNumber = z
   .min(1)
   .describe('Mirakl offer id (a number), e.g. 3001.');
 
-export const importIdArg: z.ZodNumber = z
-  .number()
-  .int()
-  .min(1)
-  .describe('Import id (a number) returned when the file was sent.');
+/** Price and stock imports use string ids (e.g. "pri-7002"); product and offer imports use numbers. */
+export const IMPORT_ID_RE: RegExp = /^[A-Za-z0-9-]{1,64}$/;
+
+export const importIdArg: z.ZodUnion<readonly [z.ZodNumber, z.ZodString]> = z
+  .union([z.number().int().min(1), z.string().regex(IMPORT_ID_RE, 'import id: letters, digits and - only')])
+  .describe(
+    'Import id returned when the file was sent: a number for product and offer imports, a text id such as pri-7002 for prices and stocks.',
+  );
 
 export const containsArg: z.ZodOptional<z.ZodString> = z
   .string()

@@ -7,6 +7,7 @@ import { diagnoseOrder } from './diagnostics/diagnose-order.ts';
 import { getImportStatus, listProductImports } from './imports/imports.ts';
 import { getOffer } from './offers/get-offer.ts';
 import { getProductOffers } from './offers/get-product-offers.ts';
+import { listOffers } from './offers/list-offers.ts';
 import { getOrder } from './orders/get-order.ts';
 import { listShipments } from './orders/list-shipments.ts';
 import { searchOrders } from './orders/search-orders.ts';
@@ -22,6 +23,7 @@ export const CORE_TOOLS: readonly ToolDefinition[] = Object.freeze([
   listShops,
   getProductOffers,
   getOffer,
+  listOffers,
   listHierarchies,
   listProductAttributes,
   listValueLists,

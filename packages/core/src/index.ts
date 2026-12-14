@@ -31,6 +31,7 @@ export {
   type UpstreamMessage,
 } from './mirakl/client.ts';
 export * from './mirakl/connection.ts';
+export { type ParsedCsv, parseCsv } from './mirakl/csv.ts';
 export * from './mirakl/endpoints.ts';
 export { FINAL_STATES, ORDER_STATES, SHIPMENT_STATES, STATE_MEANING } from './mirakl/normalize.ts';
 export * as operations from './mirakl/operations.ts';

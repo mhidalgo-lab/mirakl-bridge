@@ -17,12 +17,13 @@ description: How to answer questions about a Mirakl marketplace (orders and thei
 | "Which sellers exist and how do they perform?" (operator) | `list_shops` |
 | "Who sells product X, at what price and stock? Why is an offer inactive?" | `get_product_offers` |
 | "Show offer 3001" | `get_offer` |
+| "Which offers changed since yesterday?" / "List this shop's offers" | `list_offers` |
 | "Which category codes exist?" | `list_hierarchies` |
 | "Which attributes are required in category X?" | `list_product_attributes` |
 | "Which values does list X allow?" | `list_value_lists` |
 | "What does reason / carrier / channel code X mean?" | `list_reference_data` |
-| "Which product imports failed?" | `list_product_imports` |
-| "Why did import N fail?" | `get_import_status` |
+| "Which product / offer / price imports failed?" | `list_product_imports` with `kind` |
+| "Why did import N fail?" (products, offers, prices, stocks) | `get_import_status` |
 
 ## Ids
 
@@ -50,7 +51,8 @@ description: How to answer questions about a Mirakl marketplace (orders and thei
 
 **Products rejected**
 1. `list_product_imports` with `status: FAILED`, then `get_import_status` for the import.
-2. Group the error lines by message. Check the attributes with `list_product_attributes` (required, type, value list)
+2. For offer, price or stock files use `kind: offers`, `prices` or `stocks` (price and stock ids are text such as `pri-7002`; stocks have no list). An operator credential may be refused for these: try the shop's seller connection.
+3. Group the error lines by message. Check the attributes with `list_product_attributes` (required, type, value list)
    and allowed values with `list_value_lists`.
 
 ## Habits

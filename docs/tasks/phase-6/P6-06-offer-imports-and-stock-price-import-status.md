@@ -1,7 +1,7 @@
 ---
 id: P6-06
 title: Offer imports and stock/price import status
-status: todo
+status: done
 priority: high
 depends: [P6-01]
 adr: []
@@ -13,5 +13,5 @@ Generalise imports: `list_imports` / `get_import_status` cover product, offer an
 
 ## Acceptance
 
-- [ ] Existing tool names stay; new kinds behind the same contract
-- [ ] Router evals updated
+- [x] Existing tool names stay; new kinds behind the same contract
+- [x] Router evals updated
