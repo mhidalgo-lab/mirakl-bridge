@@ -60,7 +60,7 @@ describe('diagnose_order: incidents', () => {
     const facts = (list(f, 'checks') as Array<{ check: string; detail: string }>).find(
       (c) => c.check === 'refunds and cancellations',
     );
-    expect(facts?.detail).toContain('1 refund(s) totalling 30 USD');
+    expect(facts?.detail).toContain('1 refund(s) by state: REFUNDED 30 USD');
   });
 });
 

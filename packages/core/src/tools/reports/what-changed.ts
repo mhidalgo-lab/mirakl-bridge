@@ -4,7 +4,7 @@
 // are one sorted list paged by cursor. Everything it forwards from other tools is a count, a code or an id; names stay
 // inside enveloped blocks.
 import { z } from 'zod';
-import { ErrorCode, isMbError, MbError } from '../../errors.ts';
+import { ErrorCode, MbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import { arr, num, obj, orderRow, shopRow, str } from '../../mirakl/normalize.ts';
 import {
@@ -32,7 +32,7 @@ import {
   where,
 } from '../common.ts';
 import { exportRows } from '../offers/list-offers.ts';
-import { type CoverageRow, coverageGapNote } from './read-part.ts';
+import { type CoverageRow, coverageGapNote, degradedOutcome } from './read-part.ts';
 
 const DAY_MS = 86_400_000;
 /** How far back `updated_from` may reach. */
@@ -88,13 +88,16 @@ export const reportWhatChanged: ToolDefinition = defineTool({
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_ids']);
     const now = ctx.clock.now();
+    const { cursor, format, limit, ...question } = args;
     const from = Date.parse(args.updated_from);
     const to = args.updated_to === undefined ? undefined : Date.parse(args.updated_to);
     if (Number.isNaN(from) || (to !== undefined && Number.isNaN(to)))
       throw new MbError(ErrorCode.InputInvalid, 'updated_from or updated_to is not a valid date.', {
         hint: 'Use ISO 8601, e.g. 2026-01-31T00:00:00Z.',
       });
-    if (from < now - CHANGED_MAX_DAYS * DAY_MS)
+    // A cursor binds updated_from and updated_to, and the window was checked on the first page: re-checking it against
+    // a clock that has moved on would refuse the later pages of a valid report.
+    if (cursor === undefined && from < now - CHANGED_MAX_DAYS * DAY_MS)
       throw new MbError(
         ErrorCode.InputInvalid,
         `updated_from is more than ${CHANGED_MAX_DAYS} days back: the report covers a bounded window.`,
@@ -106,7 +109,6 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       throw new MbError(ErrorCode.InputInvalid, 'updated_to must be after updated_from.', {
         hint: 'Swap the two dates or leave updated_to out.',
       });
-    const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'report_what_changed', connection: conn.name, ...question, limit });
     const offset = cursor === undefined ? 0 : Number(decodeCursor(cursor, binding).page);
 
@@ -144,22 +146,9 @@ export const reportWhatChanged: ToolDefinition = defineTool({
         const r = await read();
         coverage.push({ part: name, tool, status: r.partial ? 'partial' : 'read', detail: r.detail });
       } catch (error) {
-        if (!isMbError(error)) throw error;
-        if (error.code === ErrorCode.NotFound || error.code === ErrorCode.UpstreamForbidden)
-          coverage.push({
-            part: name,
-            tool,
-            status: 'unavailable',
-            detail: 'Mirakl refused the read (403 or 404).',
-          });
-        else if (error.code === ErrorCode.BudgetExhausted)
-          coverage.push({
-            part: name,
-            tool,
-            status: 'skipped (budget)',
-            detail: 'The call budget was spent during this part.',
-          });
-        else throw error;
+        const outcome = degradedOutcome(error);
+        if (outcome === undefined) throw error;
+        coverage.push({ part: name, tool, status: outcome.status, detail: outcome.detail });
       }
     }
 
@@ -327,7 +316,16 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       };
     });
 
-    rows.sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''));
+    // Newest first by the instant, not the string: timestamps come with different offsets and precisions.
+    const instant = (r: ChangeRow): number => {
+      const t = r.updated === undefined ? Number.NaN : Date.parse(r.updated);
+      return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
+    };
+    rows.sort((a, b) => {
+      const x = instant(a);
+      const y = instant(b);
+      return x === y ? 0 : y > x ? 1 : -1;
+    });
     const page = rows.slice(offset, offset + limit);
     const next = offset + page.length;
     const nextCursor = next < rows.length && page.length > 0 ? encodeCursor(next, limit, binding) : undefined;

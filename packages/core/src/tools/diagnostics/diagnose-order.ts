@@ -41,6 +41,13 @@ const safeCode = (v: string | undefined): string | undefined =>
   v !== undefined && CODE_RE.test(v) ? v : undefined;
 const SHIPPED_LINE_STATES = new Set(['SHIPPED', 'TO_COLLECT', 'RECEIVED', 'CLOSED']);
 
+const MAX_CODES = 5;
+/** Reason codes joined for a message: the first few, then a count. Each code already passed `safeReasonCode`. */
+export function joinCodes(codes: readonly string[]): string {
+  if (codes.length <= MAX_CODES) return codes.join(', ');
+  return `${codes.slice(0, MAX_CODES).join(', ')} and ${codes.length - MAX_CODES} more`;
+}
+
 function hoursSince(iso: string | undefined, now: number): number | undefined {
   if (iso === undefined) return undefined;
   const t = Date.parse(iso);
@@ -148,7 +155,7 @@ export function checkOrder(
     add(
       'incidents',
       'fail',
-      `${incidentLines.length > 0 ? `${incidentLines.length} line(s) have` : 'The order has'} an open incident${reasons.length > 0 ? ` (reason code ${reasons.join(', ')})` : ''}. The shop must resolve it (answer the customer, refund or replace); if shop and customer cannot agree, the operator arbitrates. Mirakl does not report whether the shop has seen it.`,
+      `${incidentLines.length > 0 ? `${incidentLines.length} line(s) have` : 'The order has'} an open incident${reasons.length > 0 ? ` (reason code ${joinCodes(reasons)})` : ''}. The shop must resolve it (answer the customer, refund or replace); if shop and customer cannot agree, the operator arbitrates. Mirakl does not report whether the shop has seen it.`,
     );
   } else add('incidents', 'pass', 'No open incident.');
 
@@ -158,6 +165,16 @@ export function checkOrder(
   if (refunds.length + cancels.length > 0) {
     const sum = (xs: Array<number | undefined>) => xs.reduce<number>((n, x) => n + (x ?? 0), 0);
     const currency = safeReasonCode(o.currency);
+    // The refund state values are not a closed list in the public documentation: totals are given per state, never
+    // as one sum that would mix refunds already paid with refunds still waiting or refused.
+    const refundTotals = (xs: typeof refunds, unit: string): string => {
+      const byState = new Map<string, number>();
+      for (const r of xs) {
+        const k = safeReasonCode(r.state) ?? 'unknown state';
+        byState.set(k, (byState.get(k) ?? 0) + (r.amount ?? 0) + (r.shipping_amount ?? 0));
+      }
+      return joinCodes([...byState].map(([k, v]) => `${k} ${v}${unit}`));
+    };
     const refundReasons = [
       ...new Set(
         refunds.map((r) => safeReasonCode(r.reason_code)).filter((x): x is string => x !== undefined),
@@ -171,7 +188,7 @@ export function checkOrder(
     add(
       'refunds and cancellations',
       'info',
-      `${refunds.length} refund(s)${refunds.length > 0 ? ` totalling ${sum(refunds.map((r) => (r.amount ?? 0) + (r.shipping_amount ?? 0)))}${currency === undefined ? '' : ` ${currency}`}` : ''}${refundReasons.length > 0 ? ` (reason ${refundReasons.join(', ')})` : ''} and ${cancels.length} cancellation(s)${cancels.length > 0 ? ` totalling ${sum(cancels.map((c) => c.amount))}${currency === undefined ? '' : ` ${currency}`}` : ''}${cancelReasons.length > 0 ? ` (reason ${cancelReasons.join(', ')})` : ''} recorded on the lines.`,
+      `${refunds.length} refund(s)${refunds.length > 0 ? ` by state: ${refundTotals(refunds, currency === undefined ? '' : ` ${currency}`)}` : ''}${refundReasons.length > 0 ? ` (reason ${joinCodes(refundReasons)})` : ''} and ${cancels.length} cancellation(s)${cancels.length > 0 ? ` totalling ${sum(cancels.map((c) => c.amount))}${currency === undefined ? '' : ` ${currency}`}` : ''}${cancelReasons.length > 0 ? ` (reason ${joinCodes(cancelReasons)})` : ''} recorded on the lines.`,
     );
   }
 

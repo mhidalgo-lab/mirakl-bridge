@@ -63,7 +63,14 @@ export interface FakeOptions {
   readonly tokenExpiresIn?: number;
   /** An empty marketplace: every list answers with no rows (totals 0, no next page); single lookups still work. */
   readonly empty?: boolean;
+  /**
+   * The shape of the OF51 export: `plain` (default), `renamed` (other plausible header names, comma decimals, a
+   * whitespace-only line and a price with a thousands separator), `no-shop` (no shop columns at all).
+   */
+  readonly exportStyle?: 'plain' | 'renamed' | 'no-shop';
 }
+
+const INVOICE_TYPES = ['AUTO_INVOICE', 'AUTO_INVOICE_V2', 'MANUAL_INVOICE', 'MANUAL_CREDIT'];
 
 type Who = { role: 'operator' } | { role: 'seller'; shopId: number } | undefined;
 
@@ -418,6 +425,38 @@ export class FakeMirakl {
           this.#opts.poison === undefined
             ? []
             : [`3999;PRD-X;X-1;2002;${this.#opts.poison};1;1;true;2026-12-11T00:00:00Z`];
+        const style = this.#opts.exportStyle ?? 'plain';
+        if (style !== 'plain') {
+          const cols = rows.map((l) => l.split(';'));
+          if (style === 'renamed') {
+            const out = cols.map((c, i) =>
+              [
+                c[0],
+                c[1],
+                c[2],
+                c[3],
+                c[4],
+                i === 0 ? '1.234,50' : String(c[5]).replace('.', ','),
+                c[6],
+                c[7],
+                c[8],
+              ].join(';'),
+            );
+            const text = [
+              'OfferId;ProductSku;ShopSku;ShopId;ShopName;Price;Qty;IsActive;DateUpdated',
+              ...out.slice(0, 1),
+              '   ',
+              ';;;;;;;;',
+              ...out.slice(1),
+            ].join('\n');
+            return new Response(text, { status: 200, headers: { 'content-type': 'text/csv' } });
+          }
+          const text = [
+            'offer-id;product-sku;shop-sku;price;quantity;active;last-updated',
+            ...cols.map((c) => [c[0], c[1], c[2], c[5], c[6], c[7], c[8]].join(';')),
+          ].join('\n');
+          return new Response(text, { status: 200, headers: { 'content-type': 'text/csv' } });
+        }
         return new Response([OFFERS_EXPORT_HEADER, ...rows, ...poison].join('\n'), {
           status: 200,
           headers: { 'content-type': 'text/csv' },
@@ -435,11 +474,15 @@ export class FakeMirakl {
       case '/invoices': {
         const shop = q.get('shop');
         const type = q.get('type') ?? 'AUTO_INVOICE';
+        if (!INVOICE_TYPES.includes(type))
+          return json({ status: 400, message: `Unknown invoice type ${type.slice(0, 40)}` }, 400);
+        const end = q.get('end_date');
         const rows = this.#poison(INVOICES).filter(
           (i) =>
             ownShop(i['shop_id']) &&
             (shop === null || i['shop_id'] === Number(shop)) &&
-            (type === 'ALL' || i['type'] === type),
+            (end === null || String(i['date_created'] ?? '') <= end) &&
+            i['type'] === type,
         );
         return json({ ...this.#offsetPage('invoices', rows, q) });
       }

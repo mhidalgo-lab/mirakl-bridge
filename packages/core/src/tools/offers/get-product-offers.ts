@@ -64,7 +64,7 @@ export const getProductOffers: ToolDefinition = defineTool({
     const returned = new Set(products.map((p) => str(p['product_sku'])));
     const missing = args.product_skus.filter((s) => !returned.has(s)).length;
     const noOffers = args.product_skus.filter((s) => returned.has(s) && !withOffers.has(s)).length;
-    const notes: string[] = [];
+    const notes: string[] = [...shops.notes];
     if (missing > 0)
       notes.push(
         `${missing} SKU(s) were not returned: unknown to the catalog, or without any offer${args.all_offers ? '' : ' (inactive offers are hidden; try all_offers true)'}.`,

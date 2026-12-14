@@ -106,9 +106,19 @@ describe('fake instance: Phase 6 operations', () => {
     ).toHaveLength(2);
     expect(
       rows(
-        await call(operations.ACCOUNTING_DOCUMENTS, { query: { type: 'ALL', shop: 2001, max: 10 } }),
+        await call(operations.ACCOUNTING_DOCUMENTS, { query: { type: 'AUTO_INVOICE', shop: 2001, max: 10 } }),
         'invoices',
       ),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
+  });
+
+  it('treats a missing invoice type as AUTO_INVOICE and rejects an unknown type with 400', async () => {
+    const types = (await call(operations.ACCOUNTING_DOCUMENTS, { query: { max: 10 } })).data as {
+      invoices: Array<{ type: string }>;
+    };
+    expect(types.invoices.every((i) => i.type === 'AUTO_INVOICE')).toBe(true);
+    await expect(
+      call(operations.ACCOUNTING_DOCUMENTS, { query: { type: 'ALL', max: 10 } }),
+    ).rejects.toMatchObject({ code: 'MB_UPSTREAM_REJECTED' });
   });
 });

@@ -70,6 +70,11 @@ connection in the YAML file (the environment variable is refused with `MB_CONFIG
 `customers` block and `search_orders` adds the customer id and name. `whoami` shows `customerData: shown` or
 `hidden`.
 
+Customer-written free text is covered too: with customer data off, `get_thread` and `list_threads` hide customer
+names, message bodies and thread topics (messages written by the shop or the operator still show), and returns hide
+their `description`. Hidden values read `(hidden: customer data off)`, and the answer says how to turn it on.
+Attachment names, custom-field values and document file names stay visible.
+
 Turn it on only where your organisation allows customer data to be sent to the AI assistant you use.
 
 ## Accounting documents

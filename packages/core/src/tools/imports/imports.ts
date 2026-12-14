@@ -104,7 +104,7 @@ export const listProductImports: ToolDefinition = defineTool({
   name: 'list_product_imports',
   title: 'List product, offer and price imports',
   description:
-    'List recent file imports and their progress: product (catalog) imports by default, or offer or price imports; stock imports have no list. Shows progress (waiting, running, complete, failed), rows read and rejected; filter by shop (id or name), date or status. Use it to spot failed imports. Details and rejection lines of one: get_import_status. Paged: pass nextCursor back as cursor. Offers and prices only; products come in one list.',
+    'List recent file imports and their progress: product (catalog) imports by default, or offer or price imports; stock imports have no list. Shows progress (waiting, running, complete, failed), rows read and rejected; filter by date or status, and, with an operator credential, by shop (id or name). Use it to spot failed imports. Details and rejection lines of one: get_import_status. Paged: pass nextCursor back as cursor. Offers and prices only; products come in one list.',
   kind: 'read',
   group: 'imports',
   roles: ['operator', 'seller'],
@@ -120,7 +120,7 @@ export const listProductImports: ToolDefinition = defineTool({
       .regex(/^[A-Z_]{3,40}$/, 'a status code in capitals, e.g. FAILED')
       .optional()
       .describe('Only imports in this status, e.g. FAILED or COMPLETE.'),
-    shop_id: shopIdArg,
+    shop_id: shopIdArg.describe('Only imports of this shop id, e.g. 2001. Operator only.'),
     shop_name: shopNameArg,
     updated_from: dateTimeArg('Imports changed on or after'),
     cursor: cursorArg,
@@ -128,13 +128,13 @@ export const listProductImports: ToolDefinition = defineTool({
   }),
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
-    operatorOnly(conn, args, ['shop_name']);
+    operatorOnly(conn, args, ['shop_id', 'shop_name']);
     const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
     if (shops.kind === 'ambiguous') return shops.output;
     const shopId = shops.ids?.[0];
     const kind: ListKind = args.kind;
     const label = kind === 'products' ? 'product' : kind === 'offers' ? 'offer' : 'price';
-    const notes: string[] = [];
+    const notes: string[] = [...shops.notes];
     let rows: Array<Record<string, unknown>> = [];
     let total: number | undefined;
     let nextCursor: string | undefined;
@@ -316,7 +316,10 @@ export const getImportStatus: ToolDefinition = defineTool({
         const { data } = await callMirakl(ctx, conn, kind.status, {
           query: { import_id: [String(importId)] },
         });
-        const first = arr(obj(data)['data'])[0];
+        // The list is filtered by id; trust the row only when it carries the id asked for.
+        const first = arr(obj(data)['data'])
+          .map(obj)
+          .find((r) => String(r['import_id']) === String(importId));
         if (first === undefined)
           throw new MbError(ErrorCode.NotFound, `No ${args.kind} import has this id for this connection.`, {
             hint: 'Check the import id, and that the connection is the shop that sent the file.',
@@ -369,7 +372,12 @@ export const getImportStatus: ToolDefinition = defineTool({
         else if (report.lines > report.shown)
           notes.push(`Error report: first ${report.shown} of ${report.lines} lines shown.`);
       } catch (error) {
-        if (!isMbError(error) || error.code === ErrorCode.BudgetExhausted) throw error;
+        if (
+          !isMbError(error) ||
+          error.code === ErrorCode.BudgetExhausted ||
+          error.code === ErrorCode.UpstreamAuth
+        )
+          throw error;
         notes.push(`The error report could not be read (${error.code}).`);
       }
     } else if (hasReport === undefined && args.include_error_report) {
