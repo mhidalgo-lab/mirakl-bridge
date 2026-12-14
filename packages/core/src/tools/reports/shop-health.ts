@@ -19,7 +19,7 @@ import {
   shopIdArg,
   where,
 } from '../common.ts';
-import { COVERAGE_COLUMNS, type CoverageRow, readPart } from './read-part.ts';
+import { COVERAGE_COLUMNS, type CoverageRow, coverageGapNote, nothingRead, readPart } from './read-part.ts';
 
 const DAY_MS = 86_400_000;
 /** Imports are read for this many days when `updated_from` is not given. */
@@ -64,7 +64,7 @@ export const reportShopHealth: ToolDefinition = defineTool({
   name: 'report_shop_health',
   title: 'Report shop health',
   description:
-    'Report how one shop (shop_id) or the worst limit shops do: state, unaccepted orders, late shipments, open incidents, failed product and offer imports in the last 7 days (or since updated_from), offers and who must act (SHOP or OPERATOR). Worst shops rank by score: 3 per late shipment, 3 per incident, 1 per backlog order, 2 per failed import, 5 if not open; score 0 is left out. Counts come from one page of 100 orders per query (lower bounds, marked partial); no refunds. Lists what it could not read. Operator only. Cold call: up to 6 Mirakl requests. For one order use diagnose_order. Not paged.',
+    'Report how one shop (shop_id) or the worst limit shops do: state, unaccepted orders, late shipments, open incidents, failed imports in the last 7 days (or since updated_from), offers, who must act (SHOP or OPERATOR). Ranked by score: 3 per late shipment, 3 per incident, 1 per backlog order, 2 per failed import, 5 if not open; score 0 is left out. Counts are lower bounds (one page of 100 orders per query); no refunds. Lists what it could not read. Operator only. Cold call: up to 6 Mirakl requests. For one order use diagnose_order. Not paged.',
   kind: 'read',
   group: 'reports',
   roles: ['operator'],
@@ -248,13 +248,15 @@ export const reportShopHealth: ToolDefinition = defineTool({
       'Who must act: SHOP answers orders, ships, resolves incidents and fixes imports; OPERATOR reviews a shop that is suspended or closed, and arbitrates an incident the shop and customer cannot settle.',
       'Refunds are not included: Mirakl reports them per order line, not as a count.',
       ...(single ? [] : ['Shops scoring 0 are left out; the score is documented in the tool description.']),
-      ...(coverage.some((c) => c.status !== 'read')
-        ? ['Some parts were not read in full: see coverage; those columns show unknown or lower bounds.']
-        : []),
+      ...(coverageGapNote(coverage) === undefined
+        ? []
+        : [`${coverageGapNote(coverage)} Columns from a part not read show unknown or lower bounds.`]),
     ];
     const readCount = coverage.filter((c) => c.status === 'read').length;
     return shapeResult(ctx, {
-      summary: `Shop health on ${where(conn)}: ${shown.length} shop(s) shown${single ? '' : ` of ${rows.length} with something to act on`}; ${readCount} of ${coverage.length} parts read in full (${ctx.budget.used} Mirakl requests).`,
+      summary: nothingRead(coverage)
+        ? `Shop health on ${where(conn)}: nothing could be read (${ctx.budget.used} Mirakl requests).`
+        : `Shop health on ${where(conn)}: ${shown.length} shop(s) shown${single ? '' : ` of ${rows.length} with something to act on`}; ${readCount} of ${coverage.length} parts read in full (${ctx.budget.used} Mirakl requests).`,
       notes,
       format: args.format,
       blocks: [

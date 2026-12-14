@@ -61,6 +61,8 @@ export interface FakeOptions {
   readonly missing?: readonly string[];
   /** Token lifetime the authentication server reports, in seconds. */
   readonly tokenExpiresIn?: number;
+  /** An empty marketplace: every list answers with no rows (totals 0, no next page); single lookups still work. */
+  readonly empty?: boolean;
 }
 
 type Who = { role: 'operator' } | { role: 'seller'; shopId: number } | undefined;
@@ -141,8 +143,29 @@ export class FakeMirakl {
     const who = this.#who(headers['authorization']);
     if (who === undefined) return json({ status: 401, message: 'Unauthorized' }, 401);
     if (this.#opts.missing?.includes(path)) return json({ status: 404, message: 'Not found' }, 404);
-    return this.#route(path, url.searchParams, who);
+    const response = this.#route(path, url.searchParams, who);
+    return this.#opts.empty === true ? this.#emptied(path, response) : response;
   };
+
+  /** The same answer with its lists emptied (the "empty marketplace" option). */
+  async #emptied(path: string, response: Response): Promise<Response> {
+    if (!response.ok || path === '/version' || path === '/account') return response;
+    const type = response.headers.get('content-type') ?? '';
+    if (type.startsWith('text/csv') && path === '/offers/export')
+      return new Response(OFFERS_EXPORT_HEADER, { status: 200, headers: { 'content-type': 'text/csv' } });
+    if (!type.includes('json')) return response;
+    const body: unknown = await response.json();
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) return json(body);
+    const blank = Object.fromEntries(
+      Object.entries(body).flatMap(([k, v]): Array<[string, unknown]> => {
+        if (Array.isArray(v)) return [[k, []]];
+        if (k === 'next_page_token') return [];
+        if (/total_count$/.test(k)) return [[k, 0]];
+        return [[k, v]];
+      }),
+    );
+    return json(blank);
+  }
 
   #token(body: string): Response {
     this.tokenExchanges++;

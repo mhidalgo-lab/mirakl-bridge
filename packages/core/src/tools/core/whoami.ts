@@ -17,7 +17,7 @@ const input = z.object({
   probe: z
     .boolean()
     .default(true)
-    .describe('Check the connection with two small reads (platform health, then one authenticated read).'),
+    .describe('true: check the connection with two small reads (health, then one authenticated read).'),
 });
 
 export const whoami: ToolDefinition = defineTool({

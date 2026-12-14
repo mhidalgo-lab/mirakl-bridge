@@ -26,16 +26,14 @@ const KINDS = ['ALL', 'AUTO_INVOICE', 'AUTO_INVOICE_V2', 'MANUAL_INVOICE', 'MANU
 
 const input = z.object({
   connection: connectionArg,
-  shop_id: shopIdArg.describe('Only this shop (seller) id, e.g. 2001. Operator credentials only.'),
+  shop_id: shopIdArg.describe('Only this shop (seller) id, e.g. 2001. Operator only.'),
   shop_name: shopNameArg,
   created_from: dateTimeArg('Documents created on or after'),
   created_to: dateTimeArg('Documents created on or before'),
   kind: z
     .enum(KINDS)
     .default('ALL')
-    .describe(
-      'Document type: ALL (default), AUTO_INVOICE, AUTO_INVOICE_V2, MANUAL_INVOICE or MANUAL_CREDIT (a credit note).',
-    ),
+    .describe('Document type, e.g. MANUAL_CREDIT (a credit note). Default: ALL (every type).'),
   limit: limitArg(100, 20),
   cursor: cursorArg,
   format: formatArg,
@@ -83,7 +81,7 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
   name: 'list_accounting_documents',
   title: 'List invoices and credit notes',
   description:
-    'List accounting documents (invoices and credit notes) with type, state, issue and due dates, currency, totals excluding and including tax and payment state; filter by shop (id or name), creation period and kind. Listing only: no download, no payment actions. Use list_shops for shop ids. Off unless the connection turns accounting on (MB_ACCOUNTING=true). Paged: pass nextCursor back as cursor.',
+    'List accounting documents (invoices and credit notes) with type, state, issue and due dates, currency, totals with and without tax and payment state; filter by shop (id or name), creation period and kind. Listing only: no download or payment. Use list_shops for shop ids. Off unless the connection turns accounting on (MB_ACCOUNTING=true). Paged: pass nextCursor back as cursor.',
   kind: 'read',
   group: 'accounting',
   roles: ['operator', 'seller'],

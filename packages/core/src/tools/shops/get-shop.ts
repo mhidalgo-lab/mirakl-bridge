@@ -20,7 +20,7 @@ import { resolveShopFilter, SHOP_RESOLVE_COST } from './resolve-shop.ts';
 const input = z.object({
   connection: connectionArg,
   shop_id: shopIdArg.describe(
-    'The shop (seller) id, e.g. 2001. Required with an operator credential; seller credentials always read their own shop.',
+    'Shop (seller) id, e.g. 2001. Required for operators; sellers always read their own shop.',
   ),
   shop_name: shopNameArg,
   include_documents: z
@@ -65,7 +65,7 @@ export const getShop: ToolDefinition = defineTool({
   name: 'get_shop',
   title: 'Get one shop (seller) profile',
   description:
-    'Show one shop profile: state, closing dates, suspension type, identity-check status, performance indicators (approval rate and delay, message response time in hours, grade, evaluations, offers and orders counts) and the documents on file by type, name and upload date. Missing indicators show as unknown. Give the shop id or its name; list_shops finds ids. Not paged.',
+    'Show one shop profile: state, closing dates, suspension type, identity-check status, performance indicators (approval rate and delay, response time in hours, grade, evaluations, offers and orders counts) and the documents on file. Missing indicators show as unknown. Give the shop id or its name; list_shops finds ids. Not paged.',
   kind: 'read',
   group: 'shops',
   roles: ['operator', 'seller'],

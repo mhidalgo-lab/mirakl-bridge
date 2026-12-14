@@ -86,9 +86,13 @@ describe('catalogue', () => {
   it('lists prompts and the reference resources', async () => {
     const t = await connect();
     expect((await t.client.listPrompts()).prompts.map((p) => p.name).sort()).toEqual([
+      'catalog-import-help',
+      'daily-operations',
+      'incident-follow-up',
       'investigate-import',
       'investigate-order',
       'orders-needing-attention',
+      'shop-review',
     ]);
     expect((await t.client.listResources()).resources.map((r) => r.uri).sort()).toEqual([
       'mirakl-bridge://reference/api-codes',

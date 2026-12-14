@@ -153,11 +153,11 @@ Depends only on Phase 1, so it can run alongside Phases 2-5 and serve stdio user
 | P6-12 | [Composite report: orders at risk](tasks/phase-6/P6-12-composite-report-orders-at-risk.md) | high | P6-03 | done |
 | P6-13 | [Composite report: import triage](tasks/phase-6/P6-13-composite-report-import-triage.md) | medium | P6-06 | done |
 | P6-14 | [Composite report: what changed](tasks/phase-6/P6-14-composite-report-what-changed.md) | medium | P6-03, P6-06 | done |
-| P6-15 | [MCP prompts (workflows)](tasks/phase-6/P6-15-mcp-prompts-workflows.md) | medium | P6-11, P6-12, P6-13 | todo |
+| P6-15 | [MCP prompts (workflows)](tasks/phase-6/P6-15-mcp-prompts-workflows.md) | medium | P6-11, P6-12, P6-13 | done |
 | P6-16 | [MCP resources](tasks/phase-6/P6-16-mcp-resources.md) | medium | P6-01 | done |
 | P6-17 | [Cost accounting and composite grants](tasks/phase-6/P6-17-cost-accounting-and-composite-grants.md) | medium | P6-11 | done |
 | P6-18 | [LLM tool evals and description tuning](tasks/phase-6/P6-18-llm-tool-evals-and-description-tuning.md) | high | P6-15 | todo |
-| P6-19 | [Consistency pass](tasks/phase-6/P6-19-consistency-pass.md) | high | P6-18 | todo |
+| P6-19 | [Consistency pass](tasks/phase-6/P6-19-consistency-pass.md) | high | P6-18 | done |
 | P6-20 | [Phase 6 review and live verification](tasks/phase-6/P6-20-phase-6-review-and-live-verification.md) | high | P6-19 | todo |
 
 ### Phase 7: Opt-in writes

@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-import { type CallToolResult, McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server';
+import {
+  type CallToolResult,
+  completable,
+  McpServer,
+  type StandardSchemaWithJSON,
+} from '@modelcontextprotocol/server';
+import { z } from 'zod';
 import { freezeContext, type ToolContext } from './context.ts';
 import { ERROR_META_KEY, ErrorCode, MbError, toProtocolError, toToolErrorResult } from './errors.ts';
 import { compositesOf, type ToolGrants } from './grants.ts';
 import { envelopeRenderer, newEnvelopeId } from './output/envelope.ts';
+import { completeConnection, completeShop } from './prompt-completion.ts';
 import { availablePrompts } from './prompts.ts';
 import { RESOURCES } from './resources.ts';
 import { annotationsFor, type ToolDefinition, type ToolOutput } from './tool.ts';
@@ -176,16 +183,41 @@ export function buildMcpServer({
       },
     );
   }
+  const withCompletion = (schema: z.ZodObject<z.ZodRawShape>): z.ZodObject<z.ZodRawShape> => {
+    const shape = { ...schema.shape } as Record<string, z.ZodType>;
+    const completers: Record<
+      string,
+      (typed: string, context?: { arguments?: Record<string, string> }) => string[]
+    > = {
+      connection: (typed) => completeConnection(contextFor(), typed),
+      shop: (typed, context) => completeShop(contextFor(), typed, context?.arguments?.['connection']),
+    };
+    for (const [name, complete] of Object.entries(completers)) {
+      const field = shape[name];
+      if (field === undefined) continue;
+      shape[name] = z
+        .optional(completable(z.string().max(100), complete))
+        .describe((field as { description?: string }).description ?? name);
+    }
+    return z.object(shape);
+  };
   for (const prompt of availablePrompts(granted)) {
     server.registerPrompt(
       prompt.id,
-      { title: prompt.title, description: prompt.description, argsSchema: prompt.arguments as never },
+      {
+        title: prompt.title,
+        description: prompt.description,
+        argsSchema: withCompletion(prompt.arguments) as never,
+      },
       ((args: Record<string, string | undefined>) => {
         try {
           return {
             description: prompt.title,
             messages: [
-              { role: 'user' as const, content: { type: 'text' as const, text: prompt.build(args) } },
+              {
+                role: 'user' as const,
+                content: { type: 'text' as const, text: prompt.build(args, granted) },
+              },
             ],
           };
         } catch (error) {

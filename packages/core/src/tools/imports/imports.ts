@@ -104,7 +104,7 @@ export const listProductImports: ToolDefinition = defineTool({
   name: 'list_product_imports',
   title: 'List product, offer and price imports',
   description:
-    'List recent file imports and their progress: product (catalog) imports by default, or offer or price imports; stock imports have no list. Shows progress (waiting, running, complete or failed), rows read and rows rejected; filter by shop (id or name), date or status. Use it to spot which seller product imports failed recently. Details and rejection lines of one: get_import_status. Paged: pass nextCursor back as cursor. Offers and prices only; products come in one list.',
+    'List recent file imports and their progress: product (catalog) imports by default, or offer or price imports; stock imports have no list. Shows progress (waiting, running, complete, failed), rows read and rejected; filter by shop (id or name), date or status. Use it to spot failed imports. Details and rejection lines of one: get_import_status. Paged: pass nextCursor back as cursor. Offers and prices only; products come in one list.',
   kind: 'read',
   group: 'imports',
   roles: ['operator', 'seller'],

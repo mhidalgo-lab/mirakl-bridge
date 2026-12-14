@@ -82,7 +82,7 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 | `report_import_triage` | Which imports failed this week, why (error lines grouped by reason) and what to do next? |
 
 Full arguments: [docs/reference/tools.md](docs/reference/tools.md). Prompts: `investigate-order`,
-`investigate-import`, `orders-needing-attention`. Resources: `mirakl-bridge://reference/orders`, `…/imports`, `…/api-codes`, `…/roles`.
+`investigate-import`, `orders-needing-attention`, and the workflows `shop-review`, `daily-operations`, `incident-follow-up`, `catalog-import-help` (they use the report tools when granted and basic tools otherwise; `connection` completes from your configuration, `shop` from shop names already seen). Resources: `mirakl-bridge://reference/orders`, `…/imports`, `…/api-codes`, `…/roles`.
 
 ## Status and roadmap
 

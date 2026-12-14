@@ -16,6 +16,7 @@ import {
   cursorArg,
   dateTimeArg,
   formatArg,
+  offerIdFilterArg,
   orderIdArg,
   resolveConnection,
   where,
@@ -82,7 +83,7 @@ export const listThreads: ToolDefinition = defineTool({
   name: 'list_threads',
   title: 'List message threads',
   description:
-    'List message threads: customer messages on orders and offers, and seller-operator conversations. Returns one row per thread with topic, the order or offer it is about, last message date, who wrote last, since when a shop reply is awaited, and message count. Filter by order_id, offer_id, kind, or threads updated since a date; needs_reply keeps threads awaiting a shop reply. Messages of one thread: get_thread. Paged: pass nextCursor back as cursor.',
+    'List message threads: customer messages on orders and offers, and seller-operator conversations. One row per thread with topic, the order or offer it is about, last message date, who wrote last, since when a shop reply is awaited, and message count. Filter by order_id, offer_id, kind or date; needs_reply keeps threads awaiting a shop reply. Messages of one thread: get_thread. Paged: pass nextCursor back as cursor.',
   kind: 'read',
   group: 'messages',
   roles: ['operator', 'seller'],
@@ -90,7 +91,7 @@ export const listThreads: ToolDefinition = defineTool({
   inputSchema: z.object({
     connection: connectionArg,
     order_id: orderIdArg.describe('Only threads about this Mirakl order id, e.g. ORD-1001-A.'),
-    offer_id: z.number().int().min(1).optional().describe('Only threads about this offer id (a number).'),
+    offer_id: offerIdFilterArg.describe('Only threads about this offer id (a number), e.g. 3001.'),
     kind: z
       .enum(['orders', 'offers', 'operator'])
       .optional()

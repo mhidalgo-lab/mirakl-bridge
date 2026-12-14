@@ -10,6 +10,7 @@ import {
   cursorArg,
   dateTimeArg,
   formatArg,
+  notEnabledNote,
   resolveConnection,
   where,
 } from '../common.ts';
@@ -66,10 +67,7 @@ export const listReturns: ToolDefinition = defineTool({
         ? encodeCursor(token, 1, binding)
         : undefined;
     const notes: string[] = [];
-    if (read.unavailable)
-      notes.push(
-        'The returns API is not enabled on this instance, or this credential is not allowed to use it, so no returns can be listed.',
-      );
+    if (read.unavailable) notes.push(notEnabledNote('Returns'));
     else if (rows.length === 0 && cursor === undefined)
       notes.push('No returns match. Widen the dates or remove a state or purchase filter.');
     return shapeResult(ctx, {
