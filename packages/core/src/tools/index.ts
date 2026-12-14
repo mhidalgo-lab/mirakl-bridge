@@ -5,6 +5,7 @@ import { listReferenceData } from './catalog/list-reference-data.ts';
 import { whoami } from './core/whoami.ts';
 import { diagnoseOrder } from './diagnostics/diagnose-order.ts';
 import { getImportStatus, listProductImports } from './imports/imports.ts';
+import { getThread, listThreads } from './messages/threads.ts';
 import { getOffer } from './offers/get-offer.ts';
 import { getProductOffers } from './offers/get-product-offers.ts';
 import { getOrder } from './orders/get-order.ts';
@@ -28,4 +29,6 @@ export const CORE_TOOLS: readonly ToolDefinition[] = Object.freeze([
   listReferenceData,
   listProductImports,
   getImportStatus,
+  listThreads,
+  getThread,
 ] as unknown as ToolDefinition[]);

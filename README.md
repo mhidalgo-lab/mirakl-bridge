@@ -70,6 +70,8 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 | `list_reference_data` | What do reason, shipping type, carrier, offer state, channel and custom field codes mean? |
 | `list_product_imports` | Which product imports failed recently? |
 | `get_import_status` | Why did this product, offer, hierarchy, attribute or value-list import fail? |
+| `list_threads` | Which message threads are waiting for a shop reply? Which threads are about this order or offer? |
+| `get_thread` | What was said in this thread? Which files were attached? |
 
 Full arguments: [docs/reference/tools.md](docs/reference/tools.md). Prompts: `investigate-order`,
 `investigate-import`, `orders-needing-attention`. Resource: `mirakl-bridge://reference/orders`.
