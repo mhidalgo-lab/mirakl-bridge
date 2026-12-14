@@ -144,8 +144,8 @@ Depends only on Phase 1, so it can run alongside Phases 2-5 and serve stdio user
 | P6-03 | [Incidents, refunds and cancellations in orders](tasks/phase-6/P6-03-incidents-refunds-and-cancellations-in-orders.md) | high | P6-01 | done |
 | P6-04 | [Returns](tasks/phase-6/P6-04-returns.md) | medium | P6-01 | done |
 | P6-05 | [Order documents and custom fields](tasks/phase-6/P6-05-order-documents-and-custom-fields.md) | medium | P6-01 | done |
-| P6-06 | [Offer imports and stock/price import status](tasks/phase-6/P6-06-offer-imports-and-stock-price-import-status.md) | high | P6-01 | todo |
-| P6-07 | [Offer exports for one shop or the marketplace](tasks/phase-6/P6-07-offer-exports-for-one-shop-or-the.md) | medium | P6-01 | todo |
+| P6-06 | [Offer imports and stock/price import status](tasks/phase-6/P6-06-offer-imports-and-stock-price-import-status.md) | high | P6-01 | done |
+| P6-07 | [Offer exports for one shop or the marketplace](tasks/phase-6/P6-07-offer-exports-for-one-shop-or-the.md) | medium | P6-01 | done |
 | P6-08 | [Accounting documents (read-only)](tasks/phase-6/P6-08-accounting-documents-read-only.md) | low | P6-01 | done |
 | P6-09 | [Shop details: documents, evaluations, KPIs](tasks/phase-6/P6-09-shop-details-documents-evaluations-kpis.md) | medium | P6-01 | done |
 | P6-10 | [Shop name resolution with per-credential cache](tasks/phase-6/P6-10-shop-name-resolution-with-per-credential-cache.md) | high | P6-09 | todo |

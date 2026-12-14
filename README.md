@@ -66,15 +66,16 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 | `get_shop` | How is one shop doing: state, KPIs, documents on file? |
 | `get_product_offers` | Who sells these products, at what price and stock; why is an offer inactive? |
 | `get_offer` | Everything about one offer. |
+| `list_offers` | Which offers changed since a date (operator), or what does this shop sell (seller)? |
 | `list_hierarchies` | Which category codes exist? |
 | `list_product_attributes` | Which attributes are required in a category; which value list does one use? |
 | `list_value_lists` | Which values does a list allow? |
 | `list_reference_data` | What do reason, shipping type, carrier, offer state, channel and custom field codes mean? |
-| `list_product_imports` | Which product imports failed recently? |
-| `get_import_status` | Why did this product, offer, hierarchy, attribute or value-list import fail? |
 | `list_threads` | Which message threads are waiting for a shop reply? Which threads are about this order or offer? |
 | `get_thread` | What was said in this thread? Which files were attached? |
 | `list_accounting_documents` | Which invoices and credit notes exist per shop and period? (off unless `MB_ACCOUNTING=true`) |
+| `list_product_imports` | Which product, offer or price imports failed recently? |
+| `get_import_status` | Why did this product, offer, price, stock, hierarchy, attribute or value-list import fail? |
 
 Full arguments: [docs/reference/tools.md](docs/reference/tools.md). Prompts: `investigate-order`,
 `investigate-import`, `orders-needing-attention`. Resource: `mirakl-bridge://reference/orders`.

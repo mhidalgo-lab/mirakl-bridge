@@ -30,9 +30,16 @@ const CALLS: Array<[string, Record<string, unknown>]> = [
   ['list_value_lists', { code: 'colors' }],
   ['list_reference_data', { kind: 'reasons' }],
   ['list_product_imports', {}],
+  ['list_product_imports', { kind: 'offers' }],
+  ['list_product_imports', { kind: 'prices' }],
   ['get_import_status', { kind: 'products', import_id: 5002 }],
   ['list_threads', {}],
   ['get_thread', { thread_id: 'a1f0c3e2-0001-4b7a-9c11-000000000001' }],
+  ['get_import_status', { kind: 'offers', import_id: 6002 }],
+  ['get_import_status', { kind: 'prices', import_id: 'pri-7002' }],
+  ['get_import_status', { kind: 'stocks', import_id: 'sto-8001' }],
+  ['list_offers', { updated_from: new Date(Date.now() - 86_400_000).toISOString() }],
+  ['list_offers', { connection: 'seller' }],
 ];
 
 describe('hostile marketplace text', () => {
