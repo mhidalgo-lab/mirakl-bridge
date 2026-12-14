@@ -18,6 +18,8 @@ const CALLS: Array<[string, Record<string, unknown>]> = [
   ['search_orders', {}],
   ['get_order', { commercial_id: 'ORD-1001' }],
   ['list_shipments', {}],
+  ['get_order', { commercial_id: 'ORD-1001', include_documents: true, include_returns: true }],
+  ['list_returns', {}],
   ['diagnose_order', { commercial_id: 'ORD-1001' }],
   ['list_shops', {}],
   ['get_product_offers', { product_skus: ['PRD-TENT-2P'], all_offers: true }],

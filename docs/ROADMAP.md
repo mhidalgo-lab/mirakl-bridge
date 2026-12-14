@@ -141,9 +141,9 @@ Depends only on Phase 1, so it can run alongside Phases 2-5 and serve stdio user
 |---|---|---|---|---|
 | P6-01 | [Research and operation catalogue for the Phase 6 APIs](tasks/phase-6/P6-01-research-and-operation-catalogue-for-the-phase.md) | high | P1-06 | done |
 | P6-02 | [Messages: list_threads, get_thread](tasks/phase-6/P6-02-messages-list-threads-get-thread.md) | high | P6-01 | done |
-| P6-03 | [Incidents, refunds and cancellations in orders](tasks/phase-6/P6-03-incidents-refunds-and-cancellations-in-orders.md) | high | P6-01 | todo |
-| P6-04 | [Returns](tasks/phase-6/P6-04-returns.md) | medium | P6-01 | todo |
-| P6-05 | [Order documents and custom fields](tasks/phase-6/P6-05-order-documents-and-custom-fields.md) | medium | P6-01 | todo |
+| P6-03 | [Incidents, refunds and cancellations in orders](tasks/phase-6/P6-03-incidents-refunds-and-cancellations-in-orders.md) | high | P6-01 | done |
+| P6-04 | [Returns](tasks/phase-6/P6-04-returns.md) | medium | P6-01 | done |
+| P6-05 | [Order documents and custom fields](tasks/phase-6/P6-05-order-documents-and-custom-fields.md) | medium | P6-01 | done |
 | P6-06 | [Offer imports and stock/price import status](tasks/phase-6/P6-06-offer-imports-and-stock-price-import-status.md) | high | P6-01 | todo |
 | P6-07 | [Offer exports for one shop or the marketplace](tasks/phase-6/P6-07-offer-exports-for-one-shop-or-the.md) | medium | P6-01 | todo |
 | P6-08 | [Accounting documents (read-only)](tasks/phase-6/P6-08-accounting-documents-read-only.md) | low | P6-01 | todo |

@@ -62,6 +62,26 @@
       "tool": "list_shipments"
     },
     {
+      "q": "List the customer returns by return state",
+      "tool": "list_returns"
+    },
+    {
+      "q": "Show the returns of customer purchase ORD-1001",
+      "tool": "list_returns"
+    },
+    {
+      "q": "Why did customers return these items? Show reason codes",
+      "tool": "list_returns"
+    },
+    {
+      "q": "Show the open incident, refunds and cancellations of order ORD-1004-A",
+      "tool": "get_order"
+    },
+    {
+      "q": "What are the custom fields and documents of order ORD-1001-A?",
+      "tool": "get_order"
+    },
+    {
       "q": "Which sellers are suspended?",
       "tool": "list_shops"
     },

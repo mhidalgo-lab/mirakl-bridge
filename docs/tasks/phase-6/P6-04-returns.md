@@ -1,7 +1,7 @@
 ---
 id: P6-04
 title: Returns
-status: todo
+status: done
 priority: medium
 depends: [P6-01]
 adr: []
@@ -13,4 +13,4 @@ adr: []
 
 ## Acceptance
 
-- [ ] 403/404 for a disabled API degrades to a note
+- [x] 403/404 for a disabled API degrades to a note

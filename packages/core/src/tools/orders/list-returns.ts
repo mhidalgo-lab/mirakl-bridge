@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+import { z } from 'zod';
+import { REASON_CODE_RE, RETURN_COLUMNS, returnRow } from '../../mirakl/order-details.ts';
+import { shapeResult } from '../../output/result.ts';
+import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
+import { defineTool, type ToolDefinition } from '../../tool.ts';
+import {
+  commercialIdArg,
+  connectionArg,
+  cursorArg,
+  dateTimeArg,
+  formatArg,
+  resolveConnection,
+  where,
+} from '../common.ts';
+import { fetchReturns } from './fetch.ts';
+
+// Return state codes are not a closed list in the public documentation (research: documented examples only), so any
+// well-formed code is accepted.
+const input = z.object({
+  connection: connectionArg,
+  commercial_id: commercialIdArg,
+  states: z
+    .array(z.string().regex(REASON_CODE_RE))
+    .min(1)
+    .max(8)
+    .optional()
+    .describe('Return state codes, e.g. ["WAITING_ACCEPTANCE", "IN_PROGRESS"].'),
+  created_from: dateTimeArg('Created on or after'),
+  created_to: dateTimeArg('Created before'),
+  updated_from: dateTimeArg('Last updated on or after'),
+  updated_to: dateTimeArg('Last updated before'),
+  cursor: cursorArg,
+  format: formatArg,
+});
+
+export const listReturns: ToolDefinition = defineTool({
+  name: 'list_returns',
+  title: 'List returns',
+  description:
+    'List customer returns (RMA requests) across purchases: which items come back and why, with RMA, return state, reason code, order and purchase ids. Filter by purchase, return state or dates. Where the instance lacks the returns feature the answer says so instead of failing. Use get_order with include_returns for a single order. Paged: pass nextCursor back as cursor.',
+  kind: 'read',
+  group: 'orders',
+  roles: ['operator', 'seller'],
+  cost: 1,
+  inputSchema: input,
+  async handler(args, ctx) {
+    const conn = resolveConnection(ctx, args, ['operator', 'seller']);
+    const { cursor, format, ...question } = args;
+    const binding = bindingHash({ tool: 'list_returns', connection: conn.name, ...question });
+    // Mirakl sets the page size for returns; the cursor records a nominal one.
+    const page = cursor === undefined ? { page: undefined } : decodeCursor(cursor, binding);
+    const read = await fetchReturns(ctx, conn, {
+      order_commercial_id: args.commercial_id === undefined ? undefined : [args.commercial_id],
+      return_state: args.states,
+      return_creation_date_from: args.created_from,
+      return_creation_date_to: args.created_to,
+      return_last_updated_from: args.updated_from,
+      return_last_updated_to: args.updated_to,
+      page_token: typeof page.page === 'string' ? page.page : undefined,
+    });
+    const rows = read.returns.map(returnRow);
+    const token = read.nextToken;
+    const nextCursor =
+      token !== undefined && token.length <= 512 && /^[\x21-\x7e]+$/.test(token)
+        ? encodeCursor(token, 1, binding)
+        : undefined;
+    const notes: string[] = [];
+    if (read.unavailable)
+      notes.push(
+        'The returns API is not enabled on this instance, or this credential is not allowed to use it, so no returns can be listed.',
+      );
+    else if (rows.length === 0 && cursor === undefined)
+      notes.push('No returns match. Widen the dates or remove a state or purchase filter.');
+    return shapeResult(ctx, {
+      summary: read.unavailable
+        ? `Returns are unavailable on ${where(conn)}.`
+        : `${rows.length} return(s) on ${where(conn)}${nextCursor === undefined ? '' : '; more pages exist'}.`,
+      notes,
+      format,
+      blocks: [{ source: 'returns', rows, columns: RETURN_COLUMNS }],
+      structured: {
+        connection: conn.name,
+        items: rows,
+        available: !read.unavailable,
+        ...(nextCursor === undefined ? {} : { nextCursor }),
+      },
+      meta: { rows: rows.length },
+    });
+  },
+});

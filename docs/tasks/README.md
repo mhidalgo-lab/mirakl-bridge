@@ -66,9 +66,9 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P5-09: OAuth documentation and Phase 5 review](phase-5/P5-09-oauth-documentation-and-phase-5-review.md) | todo |
 | [P6-01: Research and operation catalogue for the Phase 6 APIs](phase-6/P6-01-research-and-operation-catalogue-for-the-phase.md) | done |
 | [P6-02: Messages: list_threads, get_thread](phase-6/P6-02-messages-list-threads-get-thread.md) | done |
-| [P6-03: Incidents, refunds and cancellations in orders](phase-6/P6-03-incidents-refunds-and-cancellations-in-orders.md) | todo |
-| [P6-04: Returns](phase-6/P6-04-returns.md) | todo |
-| [P6-05: Order documents and custom fields](phase-6/P6-05-order-documents-and-custom-fields.md) | todo |
+| [P6-03: Incidents, refunds and cancellations in orders](phase-6/P6-03-incidents-refunds-and-cancellations-in-orders.md) | done |
+| [P6-04: Returns](phase-6/P6-04-returns.md) | done |
+| [P6-05: Order documents and custom fields](phase-6/P6-05-order-documents-and-custom-fields.md) | done |
 | [P6-06: Offer imports and stock/price import status](phase-6/P6-06-offer-imports-and-stock-price-import-status.md) | todo |
 | [P6-07: Offer exports for one shop or the marketplace](phase-6/P6-07-offer-exports-for-one-shop-or-the.md) | todo |
 | [P6-08: Accounting documents (read-only)](phase-6/P6-08-accounting-documents-read-only.md) | todo |
