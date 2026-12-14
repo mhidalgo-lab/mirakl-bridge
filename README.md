@@ -62,6 +62,7 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 | `list_shipments` | Which shipments exist, in which state, with which carrier and tracking? |
 | `diagnose_order` | What is this order waiting for, and what is wrong with it? Check by check. |
 | `list_shops` | Which sellers exist, in which state, with what grade and approval rate? (operator) |
+| `get_shop` | How is one shop doing: state, KPIs, documents on file? |
 | `get_product_offers` | Who sells these products, at what price and stock; why is an offer inactive? |
 | `get_offer` | Everything about one offer. |
 | `list_hierarchies` | Which category codes exist? |
@@ -70,6 +71,7 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 | `list_reference_data` | What do reason, shipping type, carrier, offer state, channel and custom field codes mean? |
 | `list_product_imports` | Which product imports failed recently? |
 | `get_import_status` | Why did this product, offer, hierarchy, attribute or value-list import fail? |
+| `list_accounting_documents` | Which invoices and credit notes exist per shop and period? (off unless `MB_ACCOUNTING=true`) |
 
 Full arguments: [docs/reference/tools.md](docs/reference/tools.md). Prompts: `investigate-order`,
 `investigate-import`, `orders-needing-attention`. Resource: `mirakl-bridge://reference/orders`.

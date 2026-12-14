@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: Apache-2.0
+import { z } from 'zod';
+import { ErrorCode, MbError } from '../../errors.ts';
+import { callMirakl } from '../../mirakl/client.ts';
+import { arr, num, obj, str } from '../../mirakl/normalize.ts';
+import { ACCOUNT, SHOP_DOCUMENTS, SHOPS } from '../../mirakl/operations.ts';
+import { shapeResult } from '../../output/result.ts';
+import { defineTool, type ToolDefinition } from '../../tool.ts';
+import { connectionArg, formatArg, operatorOnly, resolveConnection, shopIdArg, where } from '../common.ts';
+
+const input = z.object({
+  connection: connectionArg,
+  shop_id: shopIdArg.describe(
+    'The shop (seller) id, e.g. 2001. Required with an operator credential; seller credentials always read their own shop.',
+  ),
+  include_documents: z
+    .boolean()
+    .default(true)
+    .describe('Also list the documents the shop uploaded (metadata only, never the files).'),
+  format: formatArg,
+});
+
+const hours = (seconds: number | undefined): number | undefined =>
+  seconds === undefined ? undefined : Math.round((seconds / 3600) * 10) / 10;
+
+/**
+ * The shop fields we show, picked one by one. A01 and S20 also return bank details, billing and contact information:
+ * nothing is copied wholesale, so none of it can reach the output.
+ */
+export function shopDetails(s: unknown): Record<string, string | number | boolean | undefined> {
+  const r = obj(s);
+  return {
+    shop_id: num(r['shop_id']),
+    shop_name: str(r['shop_name']),
+    state: str(r['shop_state']),
+    suspension_type: str(r['suspension_type']),
+    closed_from: str(r['closed_from']),
+    closed_to: str(r['closed_to']),
+    kyc_status: str(obj(r['kyc'])['status']),
+    premium: typeof r['premium'] === 'boolean' ? r['premium'] : undefined,
+    created: str(r['date_created']),
+    approval_rate: num(r['approval_rate']),
+    approval_delay_hours: hours(num(r['approval_delay'])),
+    message_response_delay_hours: hours(num(r['order_messages_response_delay'])),
+    grade: num(r['grade']),
+    evaluations_count: num(r['evaluations_count']),
+    offers_count: num(r['offers_count']),
+    orders_count: num(r['orders_count']),
+  };
+}
+
+const DOCUMENT_COLUMNS = ['document_id', 'type', 'file_name', 'uploaded'] as const;
+
+export const getShop: ToolDefinition = defineTool({
+  name: 'get_shop',
+  title: 'Get one shop (seller) profile',
+  description:
+    'Show one shop profile: state, closing dates, suspension type, identity-check status, performance indicators (approval rate and delay, message response time in hours, grade, evaluations, offers and orders counts) and the documents on file by type, name and upload date. Missing indicators show as unknown. Use list_shops to find ids. Not paged.',
+  kind: 'read',
+  group: 'shops',
+  roles: ['operator', 'seller'],
+  cost: 2,
+  inputSchema: input,
+  async handler(args, ctx) {
+    const conn = resolveConnection(ctx, args, ['operator', 'seller']);
+    operatorOnly(conn, args, ['shop_id']);
+    const requested = args.shop_id;
+    if (conn.role === 'operator' && requested === undefined) {
+      throw new MbError(ErrorCode.InputInvalid, 'shop_id is required with an operator credential.', {
+        hint: 'Pass the shop id; list_shops shows the ids.',
+      });
+    }
+    let raw: unknown;
+    if (conn.role === 'seller') {
+      raw = (await callMirakl(ctx, conn, ACCOUNT)).data;
+    } else {
+      const found = arr(
+        obj((await callMirakl(ctx, conn, SHOPS, { query: { shop_ids: [requested as number] } })).data)[
+          'shops'
+        ],
+      );
+      if (found.length === 0) {
+        throw new MbError(ErrorCode.NotFound, `No shop with id ${requested} on ${where(conn)}.`, {
+          hint: 'Check the id with list_shops.',
+        });
+      }
+      raw = found[0];
+    }
+    const shop = shopDetails(raw);
+    const shopId = typeof shop['shop_id'] === 'number' ? shop['shop_id'] : requested;
+    const documents = args.include_documents
+      ? arr(
+          obj(
+            (
+              await callMirakl(
+                ctx,
+                conn,
+                SHOP_DOCUMENTS,
+                conn.role === 'operator' && shopId !== undefined ? { query: { shop_ids: [shopId] } } : {},
+              )
+            ).data,
+          )['shop_documents'],
+        ).map((d) => {
+          const r = obj(d);
+          return {
+            document_id: str(r['id']),
+            type: str(r['type']),
+            file_name: str(r['file_name']),
+            uploaded: str(r['date_uploaded']),
+          };
+        })
+      : [];
+    const unknown = Object.entries(shop)
+      .filter(([k, v]) => v === undefined && ['approval_rate', 'grade', 'state'].includes(k))
+      .map(([k]) => k);
+    const rows = Object.entries(shop).map(([field, value]) => ({
+      field,
+      value: value === undefined ? 'unknown' : value,
+    }));
+    return shapeResult(ctx, {
+      summary: `Shop ${shopId ?? '(own shop)'} on ${where(conn)}${typeof shop['state'] === 'string' ? '' : ': state unknown'}${args.include_documents ? `; ${documents.length} document(s) on file` : ''}.`,
+      notes: [
+        ...(unknown.length > 0
+          ? [`Mirakl did not report: ${unknown.join(', ')}. Shown as unknown, not as zero.`]
+          : []),
+        'Documents are metadata only; bank, billing and contact details are never shown.',
+      ],
+      format: args.format,
+      blocks: [
+        { source: 'shop', rows, columns: ['field', 'value'] },
+        { source: 'shop documents', rows: documents, columns: DOCUMENT_COLUMNS },
+      ],
+      structured: {
+        connection: conn.name,
+        shop,
+        ...(args.include_documents ? { documents } : {}),
+      },
+    });
+  },
+});

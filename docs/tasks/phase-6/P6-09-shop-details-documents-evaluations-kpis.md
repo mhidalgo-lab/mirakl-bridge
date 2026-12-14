@@ -1,7 +1,7 @@
 ---
 id: P6-09
 title: Shop details: documents, evaluations, KPIs
-status: todo
+status: done
 priority: medium
 depends: [P6-01]
 adr: []
@@ -13,4 +13,4 @@ Extend `list_shops` / add `get_shop` with documents status, evaluations and the 
 
 ## Acceptance
 
-- [ ] Operator-only where the API is
+- [x] Operator-only where the API is

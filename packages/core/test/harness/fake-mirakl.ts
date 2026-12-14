@@ -31,6 +31,7 @@ import {
   RETURNS,
   SHIPMENTS,
   SHOP_DOCUMENTS,
+  SHOP_PRIVATE_FIELDS,
   SHOPS,
   STOCK_ERROR_REPORT,
   STOCK_IMPORTS,
@@ -172,13 +173,14 @@ export class FakeMirakl {
     const operatorOnly = () => json({ status: 403, message: 'Forbidden: operator API' }, 403);
     switch (path) {
       case '/account':
-        return operator
-          ? operatorOnly()
-          : json({ shop_id: 2001, shop_name: 'Pine & Pebble Outfitters', shop_state: 'OPEN' });
+        if (operator) return operatorOnly();
+        return json(this.#poison([{ ...SHOPS[0], ...SHOP_PRIVATE_FIELDS }])[0]);
       case '/shops': {
         if (!operator) return operatorOnly();
         const ids = csv(q.get('shop_ids'))?.map(Number);
-        const rows = this.#poison(SHOPS).filter((s) => ids === undefined || ids.includes(s.shop_id));
+        const rows = this.#poison(SHOPS.map((s) => ({ ...s, ...SHOP_PRIVATE_FIELDS }))).filter(
+          (s) => ids === undefined || ids.includes(s.shop_id),
+        );
         return json(this.#offsetPage('shops', rows, q));
       }
       case '/orders': {

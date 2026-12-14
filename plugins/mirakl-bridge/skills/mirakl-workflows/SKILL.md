@@ -15,6 +15,7 @@ description: How to answer questions about a Mirakl marketplace (orders and thei
 | "Why is order X stuck?" | `diagnose_order` |
 | "Where are the parcels? Which shipments lack tracking?" | `list_shipments` |
 | "Which sellers exist and how do they perform?" (operator) | `list_shops` |
+| "How is shop X doing? KPIs, documents on file?" | `get_shop` |
 | "Who sells product X, at what price and stock? Why is an offer inactive?" | `get_product_offers` |
 | "Show offer 3001" | `get_offer` |
 | "Which category codes exist?" | `list_hierarchies` |
@@ -23,6 +24,7 @@ description: How to answer questions about a Mirakl marketplace (orders and thei
 | "What does reason / carrier / channel code X mean?" | `list_reference_data` |
 | "Which product imports failed?" | `list_product_imports` |
 | "Why did import N fail?" | `get_import_status` |
+| "Which invoices / credit notes does shop X have?" (only when accounting is on) | `list_accounting_documents` |
 
 ## Ids
 

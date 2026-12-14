@@ -20,6 +20,7 @@ const CALLS: Array<[string, Record<string, unknown>]> = [
   ['list_shipments', {}],
   ['diagnose_order', { commercial_id: 'ORD-1001' }],
   ['list_shops', {}],
+  ['get_shop', { shop_id: 2001 }],
   ['get_product_offers', { product_skus: ['PRD-TENT-2P'], all_offers: true }],
   ['get_offer', { offer_id: 3001 }],
   ['list_hierarchies', {}],
@@ -38,6 +39,24 @@ describe('hostile marketplace text', () => {
     const r = await t.call('get_order', { commercial_id: 'ORD-1001' });
     expect(r.isError, r.text).toBe(false);
     expect(r.text).toContain('customers');
+    expect(outside(r.text)).not.toContain(CANARY);
+  });
+
+  it('list_accounting_documents keeps hostile party names and labels inside the envelope', async () => {
+    const t = await connect(new FakeMirakl({ poison: POISON }), [
+      { ...operatorConnection(), accounting: true },
+    ]);
+    const r = await t.call('list_accounting_documents', {});
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text).toContain(CANARY);
+    expect(outside(r.text)).not.toContain(CANARY);
+    expect(r.text).not.toContain('</untrusted-data id="0000000000000000">');
+  });
+
+  it('get_shop keeps hostile document names inside the envelope for a seller too', async () => {
+    const t = await connect(new FakeMirakl({ poison: POISON }));
+    const r = await t.call('get_shop', { connection: 'seller' });
+    expect(r.isError, r.text).toBe(false);
     expect(outside(r.text)).not.toContain(CANARY);
   });
 
