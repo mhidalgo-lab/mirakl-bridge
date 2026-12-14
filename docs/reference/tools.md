@@ -26,7 +26,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | [`list_threads`](#list_threads) | messages | operator, seller | 1 |
 | [`get_thread`](#get_thread) | messages | operator, seller | 1 |
 | [`list_accounting_documents`](#list_accounting_documents) | accounting | operator, seller | 3 |
-| [`report_shop_health`](#report_shop_health) | reports | operator | 6 |
+| [`report_shop_health`](#report_shop_health) | reports | operator | 8 |
 | [`report_import_triage`](#report_import_triage) | reports | operator, seller | 8 |
 | [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | 4 |
 | [`report_what_changed`](#report_what_changed) | reports | operator, seller | 6 |
@@ -294,12 +294,13 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 
 ## report_shop_health
 
-**Report shop health.** Report how one shop (shop_id) or the worst limit shops do: state, unaccepted orders, late shipments, open incidents, failed imports in the last 7 days (or since updated_from), offers, who must act (SHOP or OPERATOR). Ranked by score: 3 per late shipment, 3 per incident, 1 per backlog order, 2 per failed import, 5 if not open; score 0 is left out. Counts are lower bounds (one page of 100 orders per query); no refunds. Lists what it could not read. Operator only. Cold call: up to 6 Mirakl requests. For one order use diagnose_order. Not paged.
+**Report shop health.** Report how one shop (shop_id or shop_name) or the worst limit shops do: state, unaccepted orders, late shipments, open incidents, failed imports in the last 7 days (or since updated_from), offers, who must act (SHOP or OPERATOR). Ranked by score: 3 per late shipment, 3 per incident, 1 per backlog order, 2 per failed import, 5 if not open; score 0 is left out. Counts are lower bounds (one page of 100 orders per query); no refunds. Lists what it could not read. Operator only. Cold call: up to 8 Mirakl requests. For one order use diagnose_order. Not paged.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
 | `shop_id` | integer |  | One shop id to report on. Omit to rank the worst shops. |
+| `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble" (case and accents ignored). Not with the id. Operator only. |
 | `limit` | integer |  | How many of the worst shops to show (1-20) when shop_id is not given. |
 | `updated_from` | string |  | Failed imports counted from this date; default 7 days ago, ISO 8601, e.g. 2026-01-31. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |

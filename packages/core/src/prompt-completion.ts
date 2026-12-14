@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Argument completion for prompts (P6-15): connection names from the caller's own configuration, and shop names from
 // the shop list already cached for the connection. Completion never makes a request: a cold cache completes nothing.
-// Shop names are upstream text going to the client's UI, so they are cleaned and length-capped like any other.
+// Shop names are upstream text that a person may paste into a prompt argument, so they are reduced to a safe character
+// set and capped at 60 characters.
 import type { ToolContext } from './context.ts';
 import { cleanText } from './output/text.ts';
 import { normalizeName } from './tools/shops/resolve-shop.ts';
@@ -15,10 +16,26 @@ const shopCacheKey = (credentialId: string): string => `shop-names|${credentialI
 
 const tidy = (v: string): string => cleanText(v).replace(/\s+/g, ' ').trim().slice(0, COMPLETION_MAX_LENGTH);
 
-function finish(values: Iterable<string>): string[] {
+/** Longest shop-name completion value. */
+export const SHOP_COMPLETION_MAX_LENGTH = 60;
+/**
+ * A completed shop name can be pasted into a prompt argument and then lands, JSON-quoted, in a user message outside any
+ * envelope: only letters, digits, space and & ' . , - survive; everything else is dropped (not replaced).
+ */
+const UNSAFE_SHOP_CHARS = /[^\p{L}\p{N} &'.,-]/gu;
+export const safeShopName = (v: string): string =>
+  cleanText(v.slice(0, 400))
+    .replace(/\s+/g, ' ')
+    .replace(UNSAFE_SHOP_CHARS, '')
+    .replace(/ {2,}/g, ' ')
+    .trim()
+    .slice(0, SHOP_COMPLETION_MAX_LENGTH)
+    .trim();
+
+function finish(values: Iterable<string>, clean: (v: string) => string = tidy): string[] {
   const out = new Set<string>();
   for (const v of values) {
-    const t = tidy(v);
+    const t = clean(v);
     if (t !== '') out.add(t);
     if (out.size >= COMPLETION_MAX_VALUES) break;
   }
@@ -47,5 +64,5 @@ export function completeShop(ctx: ToolContext, typed: string, connection: string
   const names = hit.shops
     .map((s) => (typeof s.shop_name === 'string' ? s.shop_name : ''))
     .filter((n) => n !== '' && (t === '' || normalizeName(n).includes(t)));
-  return finish(names);
+  return finish(names, safeShopName);
 }
