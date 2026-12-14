@@ -4,6 +4,7 @@
 
 import type { TtlCache } from './cache.ts';
 import { ErrorCode, MbError } from './errors.ts';
+import type { ToolGrants } from './grants.ts';
 import type { LimiterPool } from './http/limiter.ts';
 import type { Logger } from './logger.ts';
 import type { ConnectionSet } from './mirakl/connection.ts';
@@ -123,6 +124,8 @@ export interface ToolContext {
   readonly services: SharedServices;
   /** Names of the tools this caller holds; a composite may only read through these (fails closed when empty). */
   readonly grantedTools: readonly string[];
+  /** The caller's composite tools and the tools the call budget hides, for `whoami` (P6-17). Absent: none known. */
+  readonly grants?: ToolGrants;
   /** Test-only upstream override (loopback only, checked by the host). */
   readonly endpointOverride?: string;
 }

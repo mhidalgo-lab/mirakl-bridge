@@ -2,6 +2,7 @@
 import { type CallToolResult, McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server';
 import { freezeContext, type ToolContext } from './context.ts';
 import { ERROR_META_KEY, ErrorCode, MbError, toProtocolError, toToolErrorResult } from './errors.ts';
+import { compositesOf, type ToolGrants } from './grants.ts';
 import { envelopeRenderer, newEnvelopeId } from './output/envelope.ts';
 import { availablePrompts } from './prompts.ts';
 import { RESOURCES } from './resources.ts';
@@ -33,6 +34,8 @@ export interface BuildServerOptions {
   readonly contextFor: () => ToolContext;
   readonly info?: ServerInfo;
   readonly onToolCall?: (event: ToolCallEvent) => void;
+  /** Granted tools the call budget hides, named by `whoami` (registry.hiddenByBudget). */
+  readonly hiddenByBudget?: readonly string[];
 }
 
 type JsonSchemaOptions = Parameters<StandardSchemaWithJSON['~standard']['jsonSchema']['input']>[0];
@@ -119,12 +122,17 @@ export function buildMcpServer({
   contextFor,
   info = DEFAULT_SERVER_INFO,
   onToolCall,
+  hiddenByBudget = [],
 }: BuildServerOptions): McpServer {
   const server = new McpServer(
     { name: info.name, version: info.version },
     { capabilities: { tools: { listChanged: false } }, instructions: SERVER_INSTRUCTIONS },
   );
   const granted = tools.map((t) => t.name);
+  const grants: ToolGrants = Object.freeze({
+    composites: compositesOf(tools),
+    hiddenByBudget: [...hiddenByBudget].sort(),
+  });
   for (const def of tools) {
     server.registerTool(
       def.name,
@@ -135,7 +143,7 @@ export function buildMcpServer({
         annotations: annotationsFor(def),
       },
       async (input: unknown): Promise<CallToolResult> => {
-        const ctx = freezeContext({ ...contextFor(), grantedTools: granted });
+        const ctx = freezeContext({ ...contextFor(), grantedTools: granted, grants });
         const logger = ctx.logger.child({ requestId: ctx.requestId, tool: def.name });
         const started = ctx.clock.now();
         const observe = (status: 'ok' | 'error', errorCode: string | null) => {

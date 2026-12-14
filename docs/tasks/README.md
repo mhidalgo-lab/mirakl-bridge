@@ -79,8 +79,8 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P6-13: Composite report: import triage](phase-6/P6-13-composite-report-import-triage.md) | todo |
 | [P6-14: Composite report: what changed](phase-6/P6-14-composite-report-what-changed.md) | todo |
 | [P6-15: MCP prompts (workflows)](phase-6/P6-15-mcp-prompts-workflows.md) | todo |
-| [P6-16: MCP resources](phase-6/P6-16-mcp-resources.md) | todo |
-| [P6-17: Cost accounting and composite grants](phase-6/P6-17-cost-accounting-and-composite-grants.md) | todo |
+| [P6-16: MCP resources](phase-6/P6-16-mcp-resources.md) | done |
+| [P6-17: Cost accounting and composite grants](phase-6/P6-17-cost-accounting-and-composite-grants.md) | done |
 | [P6-18: LLM tool evals and description tuning](phase-6/P6-18-llm-tool-evals-and-description-tuning.md) | todo |
 | [P6-19: Consistency pass](phase-6/P6-19-consistency-pass.md) | todo |
 | [P6-20: Phase 6 review and live verification](phase-6/P6-20-phase-6-review-and-live-verification.md) | todo |

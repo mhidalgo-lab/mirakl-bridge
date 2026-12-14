@@ -194,7 +194,7 @@ export const listProductImports: ToolDefinition = defineTool({
   },
 });
 
-interface ImportKind {
+export interface ImportKind {
   readonly status: Operation;
   readonly errors: Operation;
   /** The source-file report, for kinds whose status has `has_transformation_error_report` (products). */
@@ -240,6 +240,9 @@ const IMPORT_KINDS = {
   attributes: { status: ATTRIBUTE_IMPORT, errors: ATTRIBUTE_IMPORT_ERRORS, roles: ['operator'] },
   value_lists: { status: VALUE_LIST_IMPORT, errors: VALUE_LIST_IMPORT_ERRORS, roles: ['operator'] },
 } as const satisfies Record<string, ImportKind>;
+
+/** The import kinds, for the reference resources. */
+export const IMPORT_KIND_TABLE: Readonly<Record<string, ImportKind>> = IMPORT_KINDS;
 
 type ImportKindName = keyof typeof IMPORT_KINDS;
 const IMPORT_KIND_NAMES = Object.keys(IMPORT_KINDS) as [ImportKindName, ...ImportKindName[]];
