@@ -83,12 +83,18 @@ describe('catalogue', () => {
     for (const tool of list.tools) expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
   });
 
-  it('lists prompts and the orders resource', async () => {
+  it('lists prompts and the reference resources', async () => {
     const t = await connect();
     expect((await t.client.listPrompts()).prompts.map((p) => p.name).sort()).toEqual([
       'investigate-import',
       'investigate-order',
       'orders-needing-attention',
+    ]);
+    expect((await t.client.listResources()).resources.map((r) => r.uri).sort()).toEqual([
+      'mirakl-bridge://reference/api-codes',
+      'mirakl-bridge://reference/imports',
+      'mirakl-bridge://reference/orders',
+      'mirakl-bridge://reference/roles',
     ]);
     const res = await t.client.readResource({ uri: 'mirakl-bridge://reference/orders' });
     expect(JSON.stringify(res)).toContain('WAITING_ACCEPTANCE');

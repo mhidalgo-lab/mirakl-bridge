@@ -51,6 +51,11 @@ export const setupTool: ToolDefinition = defineTool({
 
 /** The tools this configuration serves; an unknown name in MB_TOOLS fails startup and lists the valid ones. */
 export function selectTools(config: ServerConfig): ToolDefinition[] {
+  return selectToolsAndHidden(config).tools;
+}
+
+/** The tools served, and the granted tools the call budget hides (named by `whoami`). */
+export function selectToolsAndHidden(config: ServerConfig): { tools: ToolDefinition[]; hidden: string[] } {
   const registry = new ToolRegistry();
   for (const tool of CORE_TOOLS) registry.register(tool);
   const valid = registry.list().map((t) => t.name);
@@ -60,12 +65,15 @@ export function selectTools(config: ServerConfig): ToolDefinition[] {
       `Unknown tool${unknown.length === 1 ? '' : 's'} in MB_TOOLS: ${unknown.join(', ')}. Valid tools: ${valid.join(', ')}.`,
     );
   }
-  return registry.select({
+  const base = {
     groups: config.groups,
     roles: new Set(config.connections.map((c) => c.role)),
-    maxCost: config.limits.callBudget,
     ...(config.tools === undefined ? {} : { allowed: config.tools }),
-  });
+  };
+  return {
+    tools: registry.select({ ...base, maxCost: config.limits.callBudget }),
+    hidden: registry.hiddenByBudget({ ...base, maxCost: config.limits.callBudget }).map((t) => t.name),
+  };
 }
 
 export interface Services {
@@ -138,7 +146,7 @@ export function startStdio(
     );
     return serveStdio(() => buildMcpServer({ tools: [setupTool], contextFor: ctx }));
   }
-  const tools = selectTools(config);
+  const { tools, hidden } = selectToolsAndHidden(config);
   if (config.endpointOverride !== undefined) {
     logger.warn('MB_TEST_ENDPOINT is set: every request goes to a local test endpoint, not to Mirakl');
   }
@@ -151,6 +159,7 @@ export function startStdio(
   return serveStdio(() =>
     buildMcpServer({
       tools,
+      hiddenByBudget: hidden,
       contextFor,
       onToolCall: (e) => logger.info('tool call', { ...e }),
     }),

@@ -78,7 +78,7 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 | `get_import_status` | Why did this product, offer, price, stock, hierarchy, attribute or value-list import fail? |
 
 Full arguments: [docs/reference/tools.md](docs/reference/tools.md). Prompts: `investigate-order`,
-`investigate-import`, `orders-needing-attention`. Resource: `mirakl-bridge://reference/orders`.
+`investigate-import`, `orders-needing-attention`. Resources: `mirakl-bridge://reference/orders`, `…/imports`, `…/api-codes`, `…/roles`.
 
 ## Status and roadmap
 
