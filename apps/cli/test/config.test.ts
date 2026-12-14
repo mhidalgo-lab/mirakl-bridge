@@ -53,6 +53,21 @@ describe('loadConfig (env)', () => {
     expect(() => loadConfig({ ...SELLER, MB_CUSTOMER_DATA: 'maybe' })).toThrow(/true or false/);
   });
 
+  it('keeps the accounting group off unless a connection turns it on (ADR-0017)', () => {
+    const off = ready(loadConfig(SELLER));
+    expect(off.connections[0]?.accounting).toBeUndefined();
+    expect(off.groups).not.toContain('accounting');
+    expect(off.groups).toContain('messages');
+    const on = ready(loadConfig({ ...SELLER, MB_ACCOUNTING: 'true' }));
+    expect(on.connections[0]?.accounting).toBe(true);
+    expect(on.groups).toContain('accounting');
+    expect(ready(loadConfig({ ...SELLER, MB_ACCOUNTING: 'true', MB_GROUPS: 'core,orders' })).groups).toEqual([
+      'core',
+      'orders',
+    ]);
+    expect(() => loadConfig({ ...SELLER, MB_GROUPS: 'core,accounting' })).toThrow(/no connection turns/);
+  });
+
   it('starts in setup mode without an instance', () => {
     expect(loadConfig({}).kind).toBe('setup');
   });

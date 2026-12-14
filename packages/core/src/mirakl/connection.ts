@@ -45,6 +45,11 @@ export interface Connection {
    * configuration turns it on for this connection (ADR-0013).
    */
   readonly customerData?: boolean;
+  /**
+   * Allow the accounting tools (invoices and credit notes, read only) on this connection. Off unless the configuration
+   * turns it on (ADR-0017).
+   */
+  readonly accounting?: boolean;
   /** Stable id for limiter and token-cache scoping (never the secret). */
   readonly credentialId: string;
 }
@@ -123,6 +128,7 @@ export function describeConnection(c: Connection): Record<string, string> {
     ...(c.shopId === undefined ? {} : { shopId: String(c.shopId) }),
     ...(c.locale === undefined ? {} : { locale: c.locale }),
     customerData: c.customerData === true ? 'shown' : 'hidden',
+    accounting: c.accounting === true ? 'on' : 'off',
   };
 }
 

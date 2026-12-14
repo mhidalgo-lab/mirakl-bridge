@@ -10,7 +10,10 @@ import type { Role } from './mirakl/connection.ts';
  */
 export type ToolKind = 'read' | 'write' | 'destructive';
 
-/** Catalogue groups. `writes` is reserved and empty in v1 (docs/ROADMAP.md). */
+/**
+ * Catalogue groups. `writes` is reserved and empty in v1 (docs/ROADMAP.md). `accounting` is off unless a connection
+ * opts in (ADR-0017); `reports` holds composite tools that read through other tools' operations.
+ */
 export const TOOL_GROUPS = [
   'core',
   'orders',
@@ -19,11 +22,17 @@ export const TOOL_GROUPS = [
   'catalog',
   'imports',
   'diagnostics',
+  'messages',
+  'reports',
+  'accounting',
   'writes',
 ] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
-/** Groups served unless configuration turns them off; `writes` is opt-in and reserved. */
+/**
+ * Groups served unless configuration turns them off. `writes` is reserved; `accounting` is added only when a
+ * connection opts in to accounting data (ADR-0017).
+ */
 export const DEFAULT_GROUPS: readonly ToolGroup[] = Object.freeze([
   'core',
   'orders',
@@ -32,6 +41,8 @@ export const DEFAULT_GROUPS: readonly ToolGroup[] = Object.freeze([
   'catalog',
   'imports',
   'diagnostics',
+  'messages',
+  'reports',
 ]);
 
 export type InputSchema = z.ZodObject<z.ZodRawShape>;

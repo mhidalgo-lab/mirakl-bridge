@@ -4,7 +4,9 @@
 // (a seller only sees its own shop), offset paging with total_count, seek paging with page tokens, and import error
 // reports. It is not Mirakl: it covers what the tests need and checks parameters it would otherwise ignore.
 import {
+  ADDITIONAL_FIELDS,
   ATTRIBUTES,
+  DOCUMENT_TYPES,
   ERROR_REPORT,
   FAKE_ACCESS_TOKEN,
   FAKE_API_BASE,
@@ -14,12 +16,25 @@ import {
   FAKE_SELLER_KEY,
   FAKE_TOKEN_URL,
   HIERARCHIES,
+  INVOICES,
+  OFFER_ERROR_REPORT,
+  OFFER_IMPORTS,
   OFFERS,
+  OFFERS_EXPORT_HEADER,
+  OFFERS_EXPORT_ROWS,
+  ORDER_DOCUMENTS,
   ORDERS,
+  PRICE_ERROR_REPORT,
+  PRICE_IMPORTS,
   PRODUCT_IMPORTS,
   REASONS,
+  RETURNS,
   SHIPMENTS,
+  SHOP_DOCUMENTS,
   SHOPS,
+  STOCK_ERROR_REPORT,
+  STOCK_IMPORTS,
+  THREADS,
   TRANSFORMATION_ERROR_REPORT,
   VALUE_LISTS,
 } from './marketplace.ts';
@@ -74,7 +89,10 @@ export class FakeMirakl {
     const p = this.#opts.poison;
     if (p === undefined) return [...rows];
     const visit = (v: unknown, key = ''): unknown => {
-      if (typeof v === 'string' && /(title|name|label|description|message|reason_status)$/.test(key))
+      if (
+        typeof v === 'string' &&
+        /(title|name|label|description|message|reason_status|body|value|information)$/.test(key)
+      )
         return `${v} ${p}`;
       if (Array.isArray(v)) return v.map((x) => visit(x, key));
       if (v !== null && typeof v === 'object')
@@ -262,15 +280,168 @@ export class FakeMirakl {
         );
         return json({ product_import_trackings: rows, total_count: rows.length });
       }
+      case '/additional_fields': {
+        const entities = csv(q.get('entities'));
+        return json({
+          additional_fields: this.#poison(ADDITIONAL_FIELDS).filter(
+            (f) => entities === undefined || entities.includes(String(f['entity'])),
+          ),
+        });
+      }
+      case '/documents': {
+        const entities = csv(q.get('entities'));
+        return json({
+          documents: this.#poison(DOCUMENT_TYPES).filter(
+            (d) => entities === undefined || (d['entities'] as string[]).some((e) => entities.includes(e)),
+          ),
+        });
+      }
+      case '/inbox/threads': {
+        const type = q.get('entity_type');
+        const ids = csv(q.get('entity_id'));
+        if (ids !== undefined && type === null)
+          return json({ status: 400, message: 'entity_type is required with entity_id' }, 400);
+        const since = q.get('updated_since');
+        const withMessages = q.get('with_messages') === 'true';
+        const rows = this.#poison(THREADS)
+          .filter(
+            (t) =>
+              ownShop(t['shop_id']) &&
+              (type === null ||
+                (t['entities'] as Array<Record<string, unknown>>).some((e) => e['type'] === type)) &&
+              (ids === undefined ||
+                (t['entities'] as Array<Record<string, unknown>>).some((e) =>
+                  ids.includes(String(e['id'])),
+                )) &&
+              (since === null || String(t['date_updated']) >= since),
+          )
+          .map(({ shop_id: _s, messages, ...rest }) => (withMessages ? { ...rest, messages } : rest));
+        return json(this.#seekPage(rows, q, 2));
+      }
+      case '/orders/documents': {
+        const ids = csv(q.get('order_ids'));
+        const own = new Set(ORDERS.filter((o) => ownShop(o['shop_id'])).map((o) => o['order_id']));
+        return json({
+          order_documents: this.#poison(ORDER_DOCUMENTS).filter(
+            (d) => own.has(d['order_id']) && (ids === undefined || ids.includes(String(d['order_id']))),
+          ),
+        });
+      }
+      case '/returns': {
+        const states = q.getAll('return_state');
+        const commercial = q.getAll('order_commercial_id');
+        const rows = this.#poison(RETURNS)
+          .filter(
+            (r) =>
+              ownShop(r['shop_id']) &&
+              (states.length === 0 || states.includes(String(r['state']))) &&
+              (commercial.length === 0 || commercial.includes(String(r['order_commercial_id']))),
+          )
+          .map(({ shop_id: _s, ...rest }) => rest);
+        return json(this.#seekPage(rows, q, 10));
+      }
+      case '/offers/imports': {
+        const status = q.get('status');
+        const shop = q.get('shop_id');
+        const rows = this.#poison(OFFER_IMPORTS).filter(
+          (i) =>
+            ownShop(i['shop_id']) &&
+            (status === null || i['status'] === status) &&
+            (shop === null || !operator || i['shop_id'] === Number(shop)),
+        );
+        return json(this.#seekPage(rows, q, 10));
+      }
+      case '/offers/pricing/imports': {
+        const status = q.get('status');
+        const ids = q.getAll('import_id');
+        const rows = this.#poison(PRICE_IMPORTS).filter(
+          (i) =>
+            ownShop(i['shop_id']) &&
+            (status === null || i['status'] === status) &&
+            (ids.length === 0 || ids.includes(String(i['import_id']))),
+        );
+        return json(this.#seekPage(rows, q, 10));
+      }
+      case '/offers': {
+        if (operator) return json({ status: 404, message: 'Not found' }, 404);
+        const rows = this.#poison(OFFERS).filter((o) => ownShop(o['shop_id']));
+        return json({ ...this.#offsetPage('offers', rows, q), total_count: rows.length });
+      }
+      case '/offers/export': {
+        const since = q.get('last_request_date');
+        const rows = OFFERS_EXPORT_ROWS.filter(
+          (r) =>
+            (since === null || r.updated >= since) &&
+            (operator || r.line.split(';')[3] === String((who as { shopId: number }).shopId)),
+        ).map((r) => r.line);
+        const poison =
+          this.#opts.poison === undefined
+            ? []
+            : [`3999;PRD-X;X-1;2002;${this.#opts.poison};1;1;true;2026-12-11T00:00:00Z`];
+        return new Response([OFFERS_EXPORT_HEADER, ...rows, ...poison].join('\n'), {
+          status: 200,
+          headers: { 'content-type': 'text/csv' },
+        });
+      }
+      case '/shops/documents': {
+        const ids = csv(q.get('shop_ids'))?.map(Number);
+        const rows = this.#poison(SHOP_DOCUMENTS)
+          .filter((d) => ownShop(d['shop_id']) && (ids === undefined || ids.includes(Number(d['shop_id']))))
+          .map((d) =>
+            operator ? d : Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'shop_id')),
+          );
+        return json({ shop_documents: rows });
+      }
+      case '/invoices': {
+        const shop = q.get('shop');
+        const type = q.get('type') ?? 'AUTO_INVOICE';
+        const rows = this.#poison(INVOICES).filter(
+          (i) =>
+            ownShop(i['shop_id']) &&
+            (shop === null || i['shop_id'] === Number(shop)) &&
+            (type === 'ALL' || i['type'] === type),
+        );
+        return json({ ...this.#offsetPage('invoices', rows, q) });
+      }
+    }
+    const thread = /^\/inbox\/threads\/([0-9a-f-]+)$/.exec(path);
+    if (thread) {
+      const t = this.#poison(THREADS).find((x) => x['id'] === thread[1] && ownShop(x['shop_id']));
+      if (t === undefined) return json({ status: 404, message: 'Thread not found' }, 404);
+      const { shop_id: _s, ...rest } = t;
+      return json(rest);
+    }
+    const offerImport = /^\/offers\/imports\/(\d+)(\/error_report)?$/.exec(path);
+    if (offerImport) {
+      const i = this.#poison(OFFER_IMPORTS).find(
+        (x) => x['import_id'] === Number(offerImport[1]) && ownShop(x['shop_id']),
+      );
+      if (i === undefined) return json({ status: 404, message: 'Import not found' }, 404);
+      if (offerImport[2] === undefined) return json(i);
+      if (i['has_error_report'] !== true) return json({ status: 404, message: 'Report not found' }, 404);
+      return this.#report(OFFER_ERROR_REPORT);
+    }
+    const priceReport = /^\/offers\/pricing\/imports\/([A-Za-z0-9-]+)\/error_report$/.exec(path);
+    if (priceReport) {
+      const i = PRICE_IMPORTS.find((x) => x['import_id'] === priceReport[1] && ownShop(x['shop_id']));
+      if (i === undefined || i['has_error_report'] !== true)
+        return json({ status: 404, message: 'Report not found' }, 404);
+      return this.#report(PRICE_ERROR_REPORT);
+    }
+    const stock = /^\/offers\/stock\/imports\/([A-Za-z0-9-]+)\/(status|error_report)$/.exec(path);
+    if (stock) {
+      const i = this.#poison(STOCK_IMPORTS).find((x) => x['import_id'] === stock[1] && ownShop(x['shop_id']));
+      if (i === undefined) return json({ status: 404, message: 'Import not found' }, 404);
+      if (stock[2] === 'status') return json(i);
+      if (i['has_error_report'] !== true) return json({ status: 404, message: 'Report not found' }, 404);
+      return this.#report(STOCK_ERROR_REPORT);
     }
     const offer = /^\/offers\/(\d+)$/.exec(path);
     if (offer) {
       const o = this.#poison(OFFERS).find((x) => x['offer_id'] === Number(offer[1]) && ownShop(x['shop_id']));
       return o === undefined ? json({ status: 404, message: 'Offer not found' }, 404) : json(o);
     }
-    const imp = /^\/(products|offers)\/imports\/(\d+)(\/error_report|\/transformation_error_report)?$/.exec(
-      path,
-    );
+    const imp = /^\/(products)\/imports\/(\d+)(\/error_report|\/transformation_error_report)?$/.exec(path);
     if (imp) {
       const i = this.#poison(PRODUCT_IMPORTS).find(
         (x) => x['import_id'] === Number(imp[2]) && ownShop(x['shop_id']),
@@ -286,6 +457,23 @@ export class FakeMirakl {
       return new Response(report, { status: 200, headers: { 'content-type': 'text/csv' } });
     }
     return json({ status: 404, message: `No route ${path}` }, 404);
+  }
+
+  /** A CSV report, with a hostile line appended when poisoning. */
+  #report(base: string): Response {
+    const report = this.#opts.poison === undefined ? base : `${base}\nX-1;1;${this.#opts.poison}`;
+    return new Response(report, { status: 200, headers: { 'content-type': 'text/csv' } });
+  }
+
+  /** Seek paging like Mirakl's `page_token` APIs: `data[]` and `next_page_token` while more rows exist. */
+  #seekPage(rows: unknown[], q: URLSearchParams, size: number): Record<string, unknown> {
+    const limit = Number(q.get('limit') ?? size);
+    const start = Number((q.get('page_token') ?? 't0').slice(1));
+    const next = start + limit < rows.length ? `t${start + limit}` : undefined;
+    return {
+      data: rows.slice(start, start + limit),
+      ...(next === undefined ? {} : { next_page_token: next }),
+    };
   }
 
   #offsetPage(key: string, rows: unknown[], q: URLSearchParams): Record<string, unknown> {
