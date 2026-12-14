@@ -148,7 +148,7 @@ Depends only on Phase 1, so it can run alongside Phases 2-5 and serve stdio user
 | P6-07 | [Offer exports for one shop or the marketplace](tasks/phase-6/P6-07-offer-exports-for-one-shop-or-the.md) | medium | P6-01 | done |
 | P6-08 | [Accounting documents (read-only)](tasks/phase-6/P6-08-accounting-documents-read-only.md) | low | P6-01 | done |
 | P6-09 | [Shop details: documents, evaluations, KPIs](tasks/phase-6/P6-09-shop-details-documents-evaluations-kpis.md) | medium | P6-01 | done |
-| P6-10 | [Shop name resolution with per-credential cache](tasks/phase-6/P6-10-shop-name-resolution-with-per-credential-cache.md) | high | P6-09 | todo |
+| P6-10 | [Shop name resolution with per-credential cache](tasks/phase-6/P6-10-shop-name-resolution-with-per-credential-cache.md) | high | P6-09 | done |
 | P6-11 | [Composite report: shop health](tasks/phase-6/P6-11-composite-report-shop-health.md) | high | P6-03, P6-06, P6-10 | todo |
 | P6-12 | [Composite report: orders at risk](tasks/phase-6/P6-12-composite-report-orders-at-risk.md) | high | P6-03 | todo |
 | P6-13 | [Composite report: import triage](tasks/phase-6/P6-13-composite-report-import-triage.md) | medium | P6-06 | todo |

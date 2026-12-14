@@ -16,8 +16,10 @@ import {
   operatorOnly,
   resolveConnection,
   shopIdArg,
+  shopNameArg,
   where,
 } from '../common.ts';
+import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
 
 /** IV01 document types. `ALL` is not a document type: it asks for every type at once. */
 const KINDS = ['ALL', 'AUTO_INVOICE', 'AUTO_INVOICE_V2', 'MANUAL_INVOICE', 'MANUAL_CREDIT'] as const;
@@ -25,6 +27,7 @@ const KINDS = ['ALL', 'AUTO_INVOICE', 'AUTO_INVOICE_V2', 'MANUAL_INVOICE', 'MANU
 const input = z.object({
   connection: connectionArg,
   shop_id: shopIdArg.describe('Only this shop (seller) id, e.g. 2001. Operator credentials only.'),
+  shop_name: shopNameArg,
   created_from: dateTimeArg('Documents created on or after'),
   created_to: dateTimeArg('Documents created on or before'),
   kind: z
@@ -80,11 +83,11 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
   name: 'list_accounting_documents',
   title: 'List invoices and credit notes',
   description:
-    'List accounting documents (invoices and credit notes) with type, state, issue and due dates, currency, totals excluding and including tax and payment state; filter by shop, creation period and kind. Listing only: no download, no payment actions. Use list_shops for shop ids. Off unless the connection turns accounting on (MB_ACCOUNTING=true). Paged: pass nextCursor back as cursor.',
+    'List accounting documents (invoices and credit notes) with type, state, issue and due dates, currency, totals excluding and including tax and payment state; filter by shop (id or name), creation period and kind. Listing only: no download, no payment actions. Use list_shops for shop ids. Off unless the connection turns accounting on (MB_ACCOUNTING=true). Paged: pass nextCursor back as cursor.',
   kind: 'read',
   group: 'accounting',
   roles: ['operator', 'seller'],
-  cost: 1,
+  cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: input,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
@@ -97,14 +100,16 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
         },
       );
     }
-    operatorOnly(conn, args, ['shop_id']);
+    operatorOnly(conn, args, ['shop_id', 'shop_name']);
+    const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
+    if (shops.kind === 'ambiguous') return shops.output;
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'list_accounting_documents', connection: conn.name, ...question });
     const page = cursor === undefined ? { page: 0, size: limit } : decodeCursor(cursor, binding);
     const offset = typeof page.page === 'number' ? page.page : 0;
     const { data } = await callMirakl(ctx, conn, ACCOUNTING_DOCUMENTS, {
       query: {
-        shop: args.shop_id,
+        shop: shops.ids?.[0],
         start_date: args.created_from,
         end_date: args.created_to,
         type: args.kind,

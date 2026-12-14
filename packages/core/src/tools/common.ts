@@ -61,6 +61,17 @@ export const shopIdArg: z.ZodOptional<z.ZodNumber> = z
   .optional()
   .describe('One shop (seller) id, e.g. 2001.');
 
+/** A shop (seller) name instead of an id; the tool resolves it against the shop list (operator credentials only). */
+export const shopNameArg: z.ZodOptional<z.ZodString> = z
+  .string()
+  .trim()
+  .min(2)
+  .max(100)
+  .optional()
+  .describe(
+    'Shop name instead of an id, e.g. "Pine & Pebble"; matched ignoring case and accents. Give shop_name or the id, not both. Operator credentials only.',
+  );
+
 export const productSkusArg: z.ZodOptional<z.ZodArray<z.ZodString>> = z
   .array(id('product SKU'))
   .min(1)

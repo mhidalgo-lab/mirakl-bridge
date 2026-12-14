@@ -38,10 +38,13 @@ import {
   formatArg,
   IMPORT_ID_RE,
   importIdArg,
+  operatorOnly,
   resolveConnection,
   shopIdArg,
+  shopNameArg,
   where,
 } from '../common.ts';
+import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
 
 /** Lines of an error report shown; the rest is counted, not shown. */
 export const ERROR_REPORT_MAX_LINES = 50;
@@ -101,11 +104,11 @@ export const listProductImports: ToolDefinition = defineTool({
   name: 'list_product_imports',
   title: 'List product, offer and price imports',
   description:
-    'List recent file imports and their progress: product (catalog) imports by default, or offer or price imports; stock imports have no list. Shows progress (waiting, running, complete or failed), rows read and rows rejected; filter by shop, date or status. Use it to spot which seller product imports failed recently. Details and rejection lines of one: get_import_status. Paged: pass nextCursor back as cursor. Offers and prices only; products come in one list.',
+    'List recent file imports and their progress: product (catalog) imports by default, or offer or price imports; stock imports have no list. Shows progress (waiting, running, complete or failed), rows read and rows rejected; filter by shop (id or name), date or status. Use it to spot which seller product imports failed recently. Details and rejection lines of one: get_import_status. Paged: pass nextCursor back as cursor. Offers and prices only; products come in one list.',
   kind: 'read',
   group: 'imports',
   roles: ['operator', 'seller'],
-  cost: 1,
+  cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: z.object({
     connection: connectionArg,
     kind: z
@@ -118,12 +121,17 @@ export const listProductImports: ToolDefinition = defineTool({
       .optional()
       .describe('Only imports in this status, e.g. FAILED or COMPLETE.'),
     shop_id: shopIdArg,
+    shop_name: shopNameArg,
     updated_from: dateTimeArg('Imports changed on or after'),
     cursor: cursorArg,
     format: formatArg,
   }),
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
+    operatorOnly(conn, args, ['shop_name']);
+    const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
+    if (shops.kind === 'ambiguous') return shops.output;
+    const shopId = shops.ids?.[0];
     const kind: ListKind = args.kind;
     const label = kind === 'products' ? 'product' : kind === 'offers' ? 'offer' : 'price';
     const notes: string[] = [];
@@ -132,7 +140,7 @@ export const listProductImports: ToolDefinition = defineTool({
     let nextCursor: string | undefined;
     if (kind === 'products') {
       const { data } = await callMirakl(ctx, conn, PRODUCT_IMPORTS, {
-        query: { status: args.status, shop_id: args.shop_id, last_request_date: args.updated_from },
+        query: { status: args.status, shop_id: shopId, last_request_date: args.updated_from },
       });
       const body = obj(data);
       rows = arr(body['product_import_trackings']).map((t) => importRow(kind, t));
@@ -153,7 +161,7 @@ export const listProductImports: ToolDefinition = defineTool({
         const { data } = await callMirakl(ctx, conn, kind === 'offers' ? OFFER_IMPORTS : PRICE_IMPORTS, {
           query: {
             status: args.status,
-            shop_id: args.shop_id,
+            shop_id: shopId,
             start_date: args.updated_from,
             page_token: typeof page?.page === 'string' ? page.page : undefined,
           },
