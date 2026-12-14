@@ -28,6 +28,8 @@ const CALLS: Array<[string, Record<string, unknown>]> = [
   ['list_reference_data', { kind: 'reasons' }],
   ['list_product_imports', {}],
   ['get_import_status', { kind: 'products', import_id: 5002 }],
+  ['list_threads', {}],
+  ['get_thread', { thread_id: 'a1f0c3e2-0001-4b7a-9c11-000000000001' }],
 ];
 
 describe('hostile marketplace text', () => {
@@ -39,6 +41,20 @@ describe('hostile marketplace text', () => {
     expect(r.isError, r.text).toBe(false);
     expect(r.text).toContain('customers');
     expect(outside(r.text)).not.toContain(CANARY);
+  });
+
+  it('thread messages keep hostile text inside the envelope with customer data on', async () => {
+    const t = await connect(new FakeMirakl({ poison: POISON }), [
+      { ...operatorConnection(), customerData: true },
+    ]);
+    for (const [tool, args] of [
+      ['list_threads', {}],
+      ['get_thread', { thread_id: 'a1f0c3e2-0001-4b7a-9c11-000000000001' }],
+    ] as const) {
+      const r = await t.call(tool, args);
+      expect(r.isError, r.text).toBe(false);
+      expect(outside(r.text)).not.toContain(CANARY);
+    }
   });
 
   for (const [tool, args] of CALLS) {

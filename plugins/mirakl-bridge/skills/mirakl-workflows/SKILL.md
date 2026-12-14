@@ -23,6 +23,8 @@ description: How to answer questions about a Mirakl marketplace (orders and thei
 | "What does reason / carrier / channel code X mean?" | `list_reference_data` |
 | "Which product imports failed?" | `list_product_imports` |
 | "Why did import N fail?" | `get_import_status` |
+| "Which threads wait for a shop reply?" / "Messages about order X" | `list_threads` (`needs_reply`, `order_id`) |
+| "What was said in this thread?" | `get_thread` |
 
 ## Ids
 

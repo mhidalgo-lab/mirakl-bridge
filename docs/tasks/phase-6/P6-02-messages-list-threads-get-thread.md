@@ -1,7 +1,7 @@
 ---
 id: P6-02
 title: Messages: list_threads, get_thread
-status: todo
+status: done
 priority: high
 depends: [P6-01]
 adr: [0008, 0013]
@@ -13,5 +13,5 @@ Customer, seller and operator conversations on orders and offers. Message bodies
 
 ## Acceptance
 
-- [ ] Hostile tests cover message bodies and attachment names
-- [ ] Attachments listed, never downloaded in this phase
+- [x] Hostile tests cover message bodies and attachment names
+- [x] Attachments listed, never downloaded in this phase
