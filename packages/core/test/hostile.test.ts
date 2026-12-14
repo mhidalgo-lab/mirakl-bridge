@@ -13,7 +13,9 @@ function outside(text: string): string {
   return text.replace(/<untrusted-data id="([0-9a-f]{16})"[^>]*>[\s\S]*?<\/untrusted-data id="\1">/g, '');
 }
 
-const CALLS: Array<[string, Record<string, unknown>]> = [
+/** A fixed "now" keeps date windows meaningful; calls without one use the real clock. */
+const NOW = Date.parse('2026-12-08T12:00:00Z');
+const CALLS: Array<[string, Record<string, unknown>, number?]> = [
   ['whoami', {}],
   ['search_orders', {}],
   ['get_order', { commercial_id: 'ORD-1001' }],
@@ -40,6 +42,10 @@ const CALLS: Array<[string, Record<string, unknown>]> = [
   ['get_import_status', { kind: 'stocks', import_id: 'sto-8001' }],
   ['list_offers', { updated_from: new Date(Date.now() - 86_400_000).toISOString() }],
   ['list_offers', { connection: 'seller' }],
+  ['report_orders_at_risk', {}, NOW],
+  ['report_orders_at_risk', { connection: 'seller' }, NOW],
+  ['report_what_changed', { updated_from: '2026-12-01T12:00:00Z' }, NOW],
+  ['report_what_changed', { updated_from: '2026-12-01T12:00:00Z', connection: 'seller' }, NOW],
 ];
 
 describe('hostile marketplace text', () => {
@@ -85,9 +91,13 @@ describe('hostile marketplace text', () => {
     expect(outside(r.text)).not.toContain(CANARY);
   });
 
-  for (const [tool, args] of CALLS) {
+  for (const [tool, args, now] of CALLS) {
     it(`${tool} keeps the canary inside the envelope`, async () => {
-      const t = await connect(new FakeMirakl({ poison: POISON }));
+      const t = await connect(
+        new FakeMirakl({ poison: POISON }),
+        undefined,
+        now === undefined ? {} : { now },
+      );
       const r = await t.call(tool, args);
       expect(r.isError, r.text).toBe(false);
       expect(outside(r.text)).not.toContain(CANARY);

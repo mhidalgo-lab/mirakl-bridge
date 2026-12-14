@@ -1,7 +1,7 @@
 ---
 id: P6-12
 title: Composite report: orders at risk
-status: todo
+status: done
 priority: high
 depends: [P6-03]
 adr: []
@@ -13,4 +13,4 @@ Orders close to or past acceptance and shipping deadlines, grouped by shop and r
 
 ## Acceptance
 
-- [ ] Server-side counts; paged detail
+- [x] Server-side counts; paged detail

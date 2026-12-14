@@ -1,7 +1,7 @@
 ---
 id: P6-14
 title: Composite report: what changed
-status: todo
+status: done
 priority: medium
 depends: [P6-03, P6-06]
 adr: []
@@ -13,4 +13,4 @@ Orders, offers, shops and imports updated since a time, for a daily operations s
 
 ## Acceptance
 
-- [ ] Bounded window; paged
+- [x] Bounded window; paged

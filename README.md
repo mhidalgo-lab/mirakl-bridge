@@ -72,6 +72,8 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 | `list_value_lists` | Which values does a list allow? |
 | `list_reference_data` | What do reason, shipping type, carrier, offer state, channel and custom field codes mean? |
 | `list_threads` | Which message threads are waiting for a shop reply? Which threads are about this order or offer? |
+| `report_orders_at_risk` | Which orders are late or about to be, by shop and reason, and who must act? |
+| `report_what_changed` | What changed on the marketplace since yesterday: orders, offers, shops, imports, threads? |
 | `get_thread` | What was said in this thread? Which files were attached? |
 | `list_accounting_documents` | Which invoices and credit notes exist per shop and period? (off unless `MB_ACCOUNTING=true`) |
 | `list_product_imports` | Which product, offer or price imports failed recently? |

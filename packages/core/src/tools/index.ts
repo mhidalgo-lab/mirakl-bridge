@@ -14,6 +14,8 @@ import { getOrder } from './orders/get-order.ts';
 import { listReturns } from './orders/list-returns.ts';
 import { listShipments } from './orders/list-shipments.ts';
 import { searchOrders } from './orders/search-orders.ts';
+import { reportOrdersAtRisk } from './reports/orders-at-risk.ts';
+import { reportWhatChanged } from './reports/what-changed.ts';
 import { getShop } from './shops/get-shop.ts';
 import { listShops } from './shops/list-shops.ts';
 
@@ -39,4 +41,6 @@ export const CORE_TOOLS: readonly ToolDefinition[] = Object.freeze([
   listThreads,
   getThread,
   listAccountingDocuments,
+  reportOrdersAtRisk,
+  reportWhatChanged,
 ] as unknown as ToolDefinition[]);

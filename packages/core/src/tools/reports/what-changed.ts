@@ -1,0 +1,384 @@
+// SPDX-License-Identifier: Apache-2.0
+// Composite report: what changed since a time, for a daily operations summary (P6-14). Orders, offers, shops, imports
+// and message threads updated inside a bounded window (at most 7 days back). Counts always come first; the detail rows
+// are one sorted list paged by cursor. Everything it forwards from other tools is a count, a code or an id; names stay
+// inside enveloped blocks.
+import { z } from 'zod';
+import { ErrorCode, isMbError, MbError } from '../../errors.ts';
+import { callMirakl } from '../../mirakl/client.ts';
+import { arr, num, obj, orderRow, shopRow, str } from '../../mirakl/normalize.ts';
+import {
+  OFFER_IMPORTS,
+  OFFERS_EXPORT,
+  ORDERS,
+  PRODUCT_IMPORTS,
+  SHOPS,
+  THREADS,
+} from '../../mirakl/operations.ts';
+import { shapeResult } from '../../output/result.ts';
+import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
+import { defineTool, type ToolDefinition } from '../../tool.ts';
+import {
+  connectionArg,
+  cursorArg,
+  dateTimeArg,
+  formatArg,
+  limitArg,
+  mayRead,
+  operatorOnly,
+  resolveConnection,
+  shopIdsArg,
+  where,
+} from '../common.ts';
+import { exportRows } from '../offers/list-offers.ts';
+
+const DAY_MS = 86_400_000;
+/** How far back `updated_from` may reach. */
+export const CHANGED_MAX_DAYS = 7;
+/** Rows read for one part; a bigger window is counted, not listed. */
+const READ_MAX = 100;
+
+type Status = 'read' | 'not granted' | 'unavailable' | 'partial' | 'skipped (budget)';
+interface CoverageRow {
+  readonly part: string;
+  readonly tool: string;
+  readonly status: Status;
+  readonly detail: string;
+}
+interface ChangeRow {
+  kind: string;
+  id: string | number | undefined;
+  shop_id: number | undefined;
+  shop_name: string | undefined;
+  state: string | undefined;
+  updated: string | undefined;
+}
+interface CountRow {
+  readonly part: string;
+  readonly changed: number;
+  readonly exact: boolean;
+}
+
+const CODE_RE = /^[A-Z][A-Z0-9_]{0,39}$/;
+const safeCode = (v: string | undefined): string | undefined =>
+  v !== undefined && CODE_RE.test(v) ? v : undefined;
+
+const input = z.object({
+  connection: connectionArg,
+  shop_ids: shopIdsArg.describe('Only these shops: orders, offers and shops (operator credentials only).'),
+  updated_from: dateTimeArg(`Changes on or after (required, at most ${CHANGED_MAX_DAYS} days back)`).unwrap(),
+  updated_to: dateTimeArg('Changes before (default: now)'),
+  limit: limitArg(100, 20),
+  cursor: cursorArg,
+  format: formatArg,
+});
+
+const inWindow = (iso: string | undefined, from: number, to: number | undefined): boolean => {
+  if (iso === undefined) return false;
+  const t = Date.parse(iso);
+  return !Number.isNaN(t) && t >= from && (to === undefined || t < to);
+};
+
+export const reportWhatChanged: ToolDefinition = defineTool({
+  name: 'report_what_changed',
+  title: 'Report: what changed',
+  description: `Daily operations summary since a time: counts and a newest-first list of everything updated (orders with counts by state, shops for operators, imports, threads, the delta export). Needs updated_from, at most ${CHANGED_MAX_DAYS} days back; updated_to optional. A coverage table says which parts were read, capped or unreadable. Go deeper with search_orders, list_offers or list_threads. Paged: pass nextCursor back as cursor. Cold call: up to 6 Mirakl requests.`,
+  kind: 'read',
+  group: 'reports',
+  roles: ['operator', 'seller'],
+  cost: 6,
+  reads: ['search_orders', 'list_offers', 'list_shops', 'list_product_imports', 'list_threads'],
+  inputSchema: input,
+  async handler(args, ctx) {
+    const conn = resolveConnection(ctx, args, ['operator', 'seller']);
+    operatorOnly(conn, args, ['shop_ids']);
+    const now = ctx.clock.now();
+    const from = Date.parse(args.updated_from);
+    const to = args.updated_to === undefined ? undefined : Date.parse(args.updated_to);
+    if (Number.isNaN(from) || (to !== undefined && Number.isNaN(to)))
+      throw new MbError(ErrorCode.InputInvalid, 'updated_from or updated_to is not a valid date.', {
+        hint: 'Use ISO 8601, e.g. 2026-01-31T00:00:00Z.',
+      });
+    if (from < now - CHANGED_MAX_DAYS * DAY_MS)
+      throw new MbError(
+        ErrorCode.InputInvalid,
+        `updated_from is more than ${CHANGED_MAX_DAYS} days back: the report covers a bounded window.`,
+        {
+          hint: `Use a date within the last ${CHANGED_MAX_DAYS} days, and run the report again for earlier days.`,
+        },
+      );
+    if (to !== undefined && to <= from)
+      throw new MbError(ErrorCode.InputInvalid, 'updated_to must be after updated_from.', {
+        hint: 'Swap the two dates or leave updated_to out.',
+      });
+    const { cursor, format, limit, ...question } = args;
+    const binding = bindingHash({ tool: 'report_what_changed', connection: conn.name, ...question, limit });
+    const offset = cursor === undefined ? 0 : Number(decodeCursor(cursor, binding).page);
+
+    const coverage: CoverageRow[] = [];
+    const counts: CountRow[] = [];
+    const rows: ChangeRow[] = [];
+    let ordersByState: Array<{ state: string; orders: number }> = [];
+
+    /** One part: granted, within budget, and degrading on a refusal. */
+    async function part(
+      name: string,
+      tool: string,
+      applies: boolean,
+      read: () => Promise<{ detail: string; partial: boolean }>,
+    ): Promise<void> {
+      if (!applies || !mayRead(ctx, tool)) {
+        coverage.push({
+          part: name,
+          tool,
+          status: 'not granted',
+          detail: applies ? `The caller does not hold ${tool}.` : 'Operator credentials only.',
+        });
+        return;
+      }
+      if (!ctx.budget.canSpend(1)) {
+        coverage.push({
+          part: name,
+          tool,
+          status: 'skipped (budget)',
+          detail: 'The call budget was spent before this part.',
+        });
+        return;
+      }
+      try {
+        const r = await read();
+        coverage.push({ part: name, tool, status: r.partial ? 'partial' : 'read', detail: r.detail });
+      } catch (error) {
+        if (!isMbError(error)) throw error;
+        if (error.code === ErrorCode.NotFound || error.code === ErrorCode.UpstreamForbidden)
+          coverage.push({
+            part: name,
+            tool,
+            status: 'unavailable',
+            detail: 'Mirakl refused the read (403 or 404).',
+          });
+        else if (error.code === ErrorCode.BudgetExhausted)
+          coverage.push({
+            part: name,
+            tool,
+            status: 'skipped (budget)',
+            detail: 'The call budget was spent during this part.',
+          });
+        else throw error;
+      }
+    }
+
+    await part('orders', 'search_orders', true, async () => {
+      const { data } = await callMirakl(ctx, conn, ORDERS, {
+        query: {
+          start_update_date: args.updated_from,
+          end_update_date: args.updated_to,
+          shop_ids: args.shop_ids,
+          max: READ_MAX,
+          offset: 0,
+        },
+      });
+      const body = obj(data);
+      const read = arr(body['orders']).map(orderRow);
+      const total = num(body['total_count']) ?? read.length;
+      const by = new Map<string, number>();
+      for (const o of read) {
+        const s = safeCode(o.state) ?? 'OTHER';
+        by.set(s, (by.get(s) ?? 0) + 1);
+      }
+      ordersByState = [...by]
+        .map(([state, orders]) => ({ state, orders }))
+        .sort((a, b) => b.orders - a.orders);
+      for (const o of read)
+        rows.push({
+          kind: 'order',
+          id: o.order_id,
+          shop_id: o.shop_id,
+          shop_name: o.shop_name,
+          state: safeCode(o.state),
+          updated: o.updated,
+        });
+      counts.push({ part: 'orders', changed: total, exact: true });
+      return {
+        partial: total > read.length,
+        detail:
+          total > read.length
+            ? `Read ${read.length} of ${total} order(s); the state counts cover those ${read.length}.`
+            : `Read ${read.length} order(s).`,
+      };
+    });
+
+    await part('offers', 'list_offers', true, async () => {
+      const { data } = await callMirakl<string>(ctx, conn, OFFERS_EXPORT, {
+        query: { last_request_date: args.updated_from },
+      });
+      const all = exportRows(typeof data === 'string' ? data : '');
+      if (all === undefined) throw new MbError(ErrorCode.NotFound, 'unrecognised export header');
+      const ids = args.shop_ids;
+      const matched = all.filter(
+        (r) =>
+          (ids === undefined || (typeof r['shop_id'] === 'number' && ids.includes(r['shop_id']))) &&
+          (to === undefined ||
+            inWindow(String(r['last_updated'] ?? ''), from, to) ||
+            r['last_updated'] === undefined),
+      );
+      for (const r of matched.slice(0, READ_MAX))
+        rows.push({
+          kind: 'offer',
+          id: typeof r['offer_id'] === 'number' ? r['offer_id'] : undefined,
+          shop_id: typeof r['shop_id'] === 'number' ? r['shop_id'] : undefined,
+          shop_name: typeof r['shop_name'] === 'string' ? r['shop_name'] : undefined,
+          state: r['active'] === true ? 'ACTIVE' : r['active'] === false ? 'INACTIVE' : undefined,
+          updated: typeof r['last_updated'] === 'string' ? r['last_updated'] : undefined,
+        });
+      counts.push({ part: 'offers', changed: matched.length, exact: true });
+      return {
+        partial: matched.length > READ_MAX,
+        detail: `Counted ${matched.length} changed offer(s) in ${all.length} export row(s)${matched.length > READ_MAX ? `; the first ${READ_MAX} are listed` : ''}.`,
+      };
+    });
+
+    await part('shops', 'list_shops', conn.role === 'operator', async () => {
+      const { data } = await callMirakl(ctx, conn, SHOPS, {
+        query: {
+          shop_ids: args.shop_ids,
+          updated_since: args.updated_from,
+          paginate: true,
+          max: READ_MAX,
+          offset: 0,
+        },
+      });
+      const body = obj(data);
+      const read = arr(body['shops'])
+        .map(shopRow)
+        .filter((s) => to === undefined || inWindow(s.last_updated, from, to));
+      const total = num(body['total_count']) ?? read.length;
+      for (const s of read)
+        rows.push({
+          kind: 'shop',
+          id: s.shop_id,
+          shop_id: s.shop_id,
+          shop_name: s.shop_name,
+          state: safeCode(s.state),
+          updated: s.last_updated,
+        });
+      const exact = to === undefined || total <= READ_MAX;
+      counts.push({ part: 'shops', changed: to === undefined ? total : read.length, exact });
+      return { partial: !exact, detail: `Read ${read.length} shop(s).` };
+    });
+
+    await part('product imports', 'list_product_imports', true, async () => {
+      const { data } = await callMirakl(ctx, conn, PRODUCT_IMPORTS, {
+        query: { last_request_date: args.updated_from },
+      });
+      const read = arr(obj(data)['product_import_trackings']).filter((t) =>
+        inWindow(str(obj(t)['date_created']), from, to),
+      );
+      for (const t of read) {
+        const r = obj(t);
+        rows.push({
+          kind: 'product_import',
+          id: num(r['import_id']),
+          shop_id: num(r['shop_id']),
+          shop_name: undefined,
+          state: safeCode(str(r['import_status'])),
+          updated: str(r['date_created']),
+        });
+      }
+      counts.push({ part: 'product imports', changed: read.length, exact: true });
+      return { partial: false, detail: `Read ${read.length} product import(s).` };
+    });
+
+    await part('offer imports', 'list_product_imports', true, async () => {
+      const { data } = await callMirakl(ctx, conn, OFFER_IMPORTS, {
+        query: { start_date: args.updated_from, end_date: args.updated_to },
+      });
+      const body = obj(data);
+      const read = arr(body['data']).filter((t) => inWindow(str(obj(t)['date_created']), from, to));
+      for (const t of read) {
+        const r = obj(t);
+        rows.push({
+          kind: 'offer_import',
+          id: num(r['import_id']),
+          shop_id: num(r['shop_id']),
+          shop_name: undefined,
+          state: safeCode(str(r['status'])),
+          updated: str(r['date_created']),
+        });
+      }
+      const more = str(body['next_page_token']) !== undefined;
+      counts.push({ part: 'offer imports', changed: read.length, exact: !more });
+      return { partial: more, detail: `Read ${read.length} offer import(s)${more ? '; more exist' : ''}.` };
+    });
+
+    await part('message threads', 'list_threads', true, async () => {
+      const { data } = await callMirakl(ctx, conn, THREADS, { query: { updated_since: args.updated_from } });
+      const body = obj(data);
+      const read = arr(body['data']).filter((t) => inWindow(str(obj(t)['date_updated']), from, to));
+      for (const t of read) {
+        const r = obj(t);
+        rows.push({
+          kind: 'thread',
+          id: str(r['id']),
+          shop_id: undefined,
+          shop_name: undefined,
+          state: undefined,
+          updated: str(r['date_updated']),
+        });
+      }
+      const more = str(body['next_page_token']) !== undefined;
+      counts.push({ part: 'message threads', changed: read.length, exact: !more });
+      return {
+        partial: more,
+        detail: `Read ${read.length} thread(s) from one page${more ? '; more exist' : ''}.`,
+      };
+    });
+
+    rows.sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''));
+    const page = rows.slice(offset, offset + limit);
+    const next = offset + page.length;
+    const nextCursor = next < rows.length && page.length > 0 ? encodeCursor(next, limit, binding) : undefined;
+    const gaps = coverage.filter((c) => c.status !== 'read');
+    const notes: string[] = [
+      `Window: ${args.updated_from} to ${args.updated_to ?? 'now'} (at most ${CHANGED_MAX_DAYS} days back).`,
+    ];
+    if (gaps.length > 0)
+      notes.push(
+        `${gaps.length} of ${coverage.length} part(s) were not fully read (${[...new Set(gaps.map((g) => g.status))].join(', ')}): see coverage.`,
+      );
+    if (counts.some((c) => !c.exact))
+      notes.push('Some counts are lower bounds because a part was capped; narrow the window.');
+    const sentence = counts.map((c) => `${c.part} ${c.changed}`).join(', ');
+    return shapeResult(ctx, {
+      summary: `Changes since ${args.updated_from} on ${where(conn)}: ${sentence === '' ? 'nothing could be read' : sentence}${nextCursor === undefined ? '' : '; more rows on the next page'}.`,
+      notes,
+      format,
+      blocks: [
+        {
+          source: 'coverage',
+          rows: coverage,
+          columns: ['part', 'tool', 'status', 'detail'],
+          format: 'table',
+        },
+        { source: 'counts', rows: counts, columns: ['part', 'changed', 'exact'], format: 'table' },
+        { source: 'orders by state', rows: ordersByState, columns: ['state', 'orders'], format: 'table' },
+        {
+          source: 'changes',
+          rows: page,
+          columns: ['kind', 'id', 'shop_id', 'shop_name', 'state', 'updated'],
+        },
+      ],
+      structured: {
+        connection: conn.name,
+        window: { from: args.updated_from, to: args.updated_to ?? null },
+        coverage,
+        counts,
+        ordersByState,
+        items: page,
+        totalRows: rows.length,
+        ...(nextCursor === undefined ? {} : { nextCursor }),
+      },
+      meta: { rows: page.length },
+    });
+  },
+});

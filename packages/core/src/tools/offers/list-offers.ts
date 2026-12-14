@@ -85,7 +85,7 @@ function number(value: string | undefined, decimalComma: boolean): number | unde
 }
 
 /** Offer rows from an OF51 export; undefined when the header has none of the columns we know. */
-function exportRows(text: string): Row[] | undefined {
+export function exportRows(text: string): Row[] | undefined {
   const { header, records, delimiter } = parseCsv(text);
   const index = new Map<string, number>();
   header.forEach((h, i) => {

@@ -26,6 +26,8 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | [`list_threads`](#list_threads) | messages | operator, seller | 1 |
 | [`get_thread`](#get_thread) | messages | operator, seller | 1 |
 | [`list_accounting_documents`](#list_accounting_documents) | accounting | operator, seller | 1 |
+| [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | 4 |
+| [`report_what_changed`](#report_what_changed) | reports | operator, seller | 6 |
 
 ## whoami
 
@@ -278,6 +280,32 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | `created_from` | string |  | Documents created on or after, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
 | `created_to` | string |  | Documents created on or before, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
 | `kind` | `ALL` \| `AUTO_INVOICE` \| `AUTO_INVOICE_V2` \| `MANUAL_INVOICE` \| `MANUAL_CREDIT` |  | Document type: ALL (default), AUTO_INVOICE, AUTO_INVOICE_V2, MANUAL_INVOICE or MANUAL_CREDIT (a credit note). |
+| `limit` | integer |  | Rows per page (1-100). |
+| `cursor` | string |  | nextCursor from the previous page. |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## report_orders_at_risk
+
+**Report: orders at risk.** Report the at-risk list by reason code, each with who must act: LATE_SHIPPING, DUE_SOON (within 24h), INCIDENT_OPEN, DEBIT_PENDING_LONG, and and a long-wait code (over 48h). Operator: marketplace-wide or shop_ids; seller: its own. Counts come from Mirakl totals; a coverage table says what was read. Use diagnose_order for one order. Paged: pass nextCursor back as cursor.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `shop_ids` | array |  | Only these shops (operator credentials only). Default: every shop. |
+| `limit` | integer |  | Rows per page (1-100). |
+| `cursor` | string |  | nextCursor from the previous page. |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## report_what_changed
+
+**Report: what changed.** Daily operations summary since a time: counts and a newest-first list of everything updated (orders with counts by state, shops for operators, imports, threads, the delta export). Needs updated_from, at most 7 days back; updated_to optional. A coverage table says which parts were read, capped or unreadable. Go deeper with search_orders, list_offers or list_threads. Paged: pass nextCursor back as cursor. Cold call: up to 6 Mirakl requests.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `shop_ids` | array |  | Only these shops: orders, offers and shops (operator credentials only). |
+| `updated_from` | string | yes |  |
+| `updated_to` | string |  | Changes before (default: now), ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
 | `limit` | integer |  | Rows per page (1-100). |
 | `cursor` | string |  | nextCursor from the previous page. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
