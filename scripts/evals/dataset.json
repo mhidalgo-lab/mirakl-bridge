@@ -90,6 +90,22 @@
       "tool": "list_shops"
     },
     {
+      "q": "How is shop 2001 doing? Show its approval rate, response time and documents on file",
+      "tool": "get_shop"
+    },
+    {
+      "q": "Show the profile and KPIs of my own shop",
+      "tool": "get_shop"
+    },
+    {
+      "q": "List the invoices and credit notes issued to shop 2001 in November",
+      "tool": "list_accounting_documents"
+    },
+    {
+      "q": "Which accounting documents are still unpaid?",
+      "tool": "list_accounting_documents"
+    },
+    {
       "q": "Which sellers sell product PRD-TENT-2P and at what price?",
       "tool": "get_product_offers"
     },
