@@ -69,6 +69,12 @@ export interface ToolDefinition<I extends InputSchema = InputSchema, O = unknown
   readonly roles: readonly Role[];
   /** Worst-case upstream requests per call, retries excluded (each retry spends the call budget too). */
   readonly cost: number;
+  /**
+   * Composite tools (group `reports`) only: the tools whose data they read. A composite reads a part only when the
+   * caller holds that tool (`ctx.grantedTools`, see `mayRead` in tools/common.ts); otherwise it skips the part and says
+   * so. It never forwards upstream text from those parts outside the envelope (P6-17).
+   */
+  readonly reads?: readonly string[];
   readonly inputSchema: I;
   /** Open output schema (extra properties allowed, ADR-0008). */
   readonly outputSchema?: z.ZodType<O>;

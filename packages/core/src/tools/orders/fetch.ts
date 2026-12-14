@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Reads shared by get_order and diagnose_order: the orders behind one order id or one commercial id (OR11), and
-// their shipments (ST11). Each function makes exactly one upstream request per page it reads.
+// their shipments (ST11), documents (OR72), custom field definitions (AF01) and returns (RT11). Each function makes exactly one upstream request per page it reads.
 import type { ToolContext } from '../../context.ts';
 import { ErrorCode, isMbError, MbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import type { Connection } from '../../mirakl/connection.ts';
 import { arr, obj, str } from '../../mirakl/normalize.ts';
-import { ORDERS, SHIPMENTS } from '../../mirakl/operations.ts';
+import { ADDITIONAL_FIELDS, ORDER_DOCUMENTS, ORDERS, RETURNS, SHIPMENTS } from '../../mirakl/operations.ts';
+import { type FieldDefinition, fieldDefinitionRow } from '../../mirakl/order-details.ts';
 import { operatorOnly } from '../common.ts';
 
 export interface OrderTarget {
@@ -89,4 +90,75 @@ export async function fetchShipments(
     }
     throw error;
   }
+}
+
+/** Instances without an optional API (or credentials not allowed to use it) answer 404 or 403: that is "unavailable". */
+async function optional<T>(read: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await read();
+  } catch (error) {
+    if (isMbError(error) && (error.code === ErrorCode.NotFound || error.code === ErrorCode.UpstreamForbidden))
+      return undefined;
+    throw error;
+  }
+}
+
+export interface DocumentsRead {
+  readonly documents: unknown[];
+  readonly unavailable: boolean;
+}
+
+/** Order documents (OR72), metadata only: one request for up to 100 orders. */
+export async function fetchOrderDocuments(
+  ctx: ToolContext,
+  conn: Connection,
+  orderIds: readonly string[],
+): Promise<DocumentsRead> {
+  if (orderIds.length === 0) return { documents: [], unavailable: false };
+  const data = await optional(
+    async () =>
+      (await callMirakl(ctx, conn, ORDER_DOCUMENTS, { query: { order_ids: orderIds.slice(0, 100) } })).data,
+  );
+  return data === undefined
+    ? { documents: [], unavailable: true }
+    : { documents: arr(obj(data)['order_documents']), unavailable: false };
+}
+
+export interface DefinitionsRead {
+  readonly definitions: readonly FieldDefinition[];
+  readonly unavailable: boolean;
+  readonly cached: boolean;
+}
+
+/**
+ * Custom field definitions (AF01), cached per credential in the same entry list_reference_data uses for
+ * `additional_fields`, so either tool warms the other.
+ */
+export async function fetchFieldDefinitions(ctx: ToolContext, conn: Connection): Promise<DefinitionsRead> {
+  const cacheKey = `reference|${conn.credentialId}|additional_fields|${conn.locale ?? ''}`;
+  const hit = ctx.services.metadataCache.get(cacheKey) as FieldDefinition[] | undefined;
+  if (hit !== undefined) return { definitions: hit, unavailable: false, cached: true };
+  const data = await optional(async () => (await callMirakl(ctx, conn, ADDITIONAL_FIELDS)).data);
+  if (data === undefined) return { definitions: [], unavailable: true, cached: false };
+  const rows = arr(obj(data)['additional_fields']).map((r) => fieldDefinitionRow(obj(r)));
+  ctx.services.metadataCache.set(cacheKey, rows);
+  return { definitions: rows, unavailable: false, cached: false };
+}
+
+export interface ReturnsRead {
+  readonly returns: unknown[];
+  readonly unavailable: boolean;
+  readonly nextToken: string | undefined;
+}
+
+/** One page of returns (RT11). `unavailable` when the instance has no returns API or the credential may not use it. */
+export async function fetchReturns(
+  ctx: ToolContext,
+  conn: Connection,
+  query: Record<string, string | readonly string[] | undefined>,
+): Promise<ReturnsRead> {
+  const data = await optional(async () => (await callMirakl(ctx, conn, RETURNS, { query })).data);
+  if (data === undefined) return { returns: [], unavailable: true, nextToken: undefined };
+  const body = obj(data);
+  return { returns: arr(body['data']), unavailable: false, nextToken: str(body['next_page_token']) };
 }

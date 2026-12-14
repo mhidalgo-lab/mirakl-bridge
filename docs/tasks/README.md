@@ -65,22 +65,22 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P5-08: Real-client compatibility matrix](phase-5/P5-08-real-client-compatibility-matrix.md) | todo |
 | [P5-09: OAuth documentation and Phase 5 review](phase-5/P5-09-oauth-documentation-and-phase-5-review.md) | todo |
 | [P6-01: Research and operation catalogue for the Phase 6 APIs](phase-6/P6-01-research-and-operation-catalogue-for-the-phase.md) | done |
-| [P6-02: Messages: list_threads, get_thread](phase-6/P6-02-messages-list-threads-get-thread.md) | todo |
-| [P6-03: Incidents, refunds and cancellations in orders](phase-6/P6-03-incidents-refunds-and-cancellations-in-orders.md) | todo |
-| [P6-04: Returns](phase-6/P6-04-returns.md) | todo |
-| [P6-05: Order documents and custom fields](phase-6/P6-05-order-documents-and-custom-fields.md) | todo |
-| [P6-06: Offer imports and stock/price import status](phase-6/P6-06-offer-imports-and-stock-price-import-status.md) | todo |
-| [P6-07: Offer exports for one shop or the marketplace](phase-6/P6-07-offer-exports-for-one-shop-or-the.md) | todo |
-| [P6-08: Accounting documents (read-only)](phase-6/P6-08-accounting-documents-read-only.md) | todo |
-| [P6-09: Shop details: documents, evaluations, KPIs](phase-6/P6-09-shop-details-documents-evaluations-kpis.md) | todo |
-| [P6-10: Shop name resolution with per-credential cache](phase-6/P6-10-shop-name-resolution-with-per-credential-cache.md) | todo |
-| [P6-11: Composite report: shop health](phase-6/P6-11-composite-report-shop-health.md) | todo |
-| [P6-12: Composite report: orders at risk](phase-6/P6-12-composite-report-orders-at-risk.md) | todo |
-| [P6-13: Composite report: import triage](phase-6/P6-13-composite-report-import-triage.md) | todo |
-| [P6-14: Composite report: what changed](phase-6/P6-14-composite-report-what-changed.md) | todo |
+| [P6-02: Messages: list_threads, get_thread](phase-6/P6-02-messages-list-threads-get-thread.md) | done |
+| [P6-03: Incidents, refunds and cancellations in orders](phase-6/P6-03-incidents-refunds-and-cancellations-in-orders.md) | done |
+| [P6-04: Returns](phase-6/P6-04-returns.md) | done |
+| [P6-05: Order documents and custom fields](phase-6/P6-05-order-documents-and-custom-fields.md) | done |
+| [P6-06: Offer imports and stock/price import status](phase-6/P6-06-offer-imports-and-stock-price-import-status.md) | done |
+| [P6-07: Offer exports for one shop or the marketplace](phase-6/P6-07-offer-exports-for-one-shop-or-the.md) | done |
+| [P6-08: Accounting documents (read-only)](phase-6/P6-08-accounting-documents-read-only.md) | done |
+| [P6-09: Shop details: documents, evaluations, KPIs](phase-6/P6-09-shop-details-documents-evaluations-kpis.md) | done |
+| [P6-10: Shop name resolution with per-credential cache](phase-6/P6-10-shop-name-resolution-with-per-credential-cache.md) | done |
+| [P6-11: Composite report: shop health](phase-6/P6-11-composite-report-shop-health.md) | done |
+| [P6-12: Composite report: orders at risk](phase-6/P6-12-composite-report-orders-at-risk.md) | done |
+| [P6-13: Composite report: import triage](phase-6/P6-13-composite-report-import-triage.md) | done |
+| [P6-14: Composite report: what changed](phase-6/P6-14-composite-report-what-changed.md) | done |
 | [P6-15: MCP prompts (workflows)](phase-6/P6-15-mcp-prompts-workflows.md) | todo |
-| [P6-16: MCP resources](phase-6/P6-16-mcp-resources.md) | todo |
-| [P6-17: Cost accounting and composite grants](phase-6/P6-17-cost-accounting-and-composite-grants.md) | todo |
+| [P6-16: MCP resources](phase-6/P6-16-mcp-resources.md) | done |
+| [P6-17: Cost accounting and composite grants](phase-6/P6-17-cost-accounting-and-composite-grants.md) | done |
 | [P6-18: LLM tool evals and description tuning](phase-6/P6-18-llm-tool-evals-and-description-tuning.md) | todo |
 | [P6-19: Consistency pass](phase-6/P6-19-consistency-pass.md) | todo |
 | [P6-20: Phase 6 review and live verification](phase-6/P6-20-phase-6-review-and-live-verification.md) | todo |

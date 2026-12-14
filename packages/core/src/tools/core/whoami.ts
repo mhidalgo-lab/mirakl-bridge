@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
 import { isMbError } from '../../errors.ts';
+import { compositeGaps, NO_GRANTS } from '../../grants.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import { describeConnection } from '../../mirakl/connection.ts';
 import { isMiraklHost } from '../../mirakl/endpoints.ts';
@@ -64,6 +65,18 @@ export const whoami: ToolDefinition = defineTool({
         if (isMbError(error) && error.hint) notes.push(error.hint);
       }
     }
+    const grants = ctx.grants ?? NO_GRANTS;
+    const gaps = compositeGaps(grants.composites, ctx.grantedTools);
+    for (const gap of gaps) {
+      notes.push(
+        `${gap.tool} reads through ${gap.missing.join(', ')}, which this server does not serve to you: those parts will be skipped and marked "not granted" in its answer. Add the tools (MB_TOOLS, MB_GROUPS) to get them.`,
+      );
+    }
+    if (grants.hiddenByBudget.length > 0) {
+      notes.push(
+        `Hidden by the call budget (${ctx.budget.limit} upstream requests per call): ${grants.hiddenByBudget.join(', ')}. Raise MB_CALL_BUDGET to serve them.`,
+      );
+    }
     const connections = ctx.connections.all().map((c) => ({
       name: c.name,
       instance: c.apiBase,
@@ -94,6 +107,8 @@ export const whoami: ToolDefinition = defineTool({
         check,
         tools: ctx.grantedTools,
         callBudget: ctx.budget.limit,
+        compositeGaps: gaps,
+        hiddenByBudget: [...grants.hiddenByBudget],
       },
     });
   },

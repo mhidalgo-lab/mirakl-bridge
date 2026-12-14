@@ -140,22 +140,22 @@ Depends only on Phase 1, so it can run alongside Phases 2-5 and serve stdio user
 | ID | Task | Priority | Depends on | Status |
 |---|---|---|---|---|
 | P6-01 | [Research and operation catalogue for the Phase 6 APIs](tasks/phase-6/P6-01-research-and-operation-catalogue-for-the-phase.md) | high | P1-06 | done |
-| P6-02 | [Messages: list_threads, get_thread](tasks/phase-6/P6-02-messages-list-threads-get-thread.md) | high | P6-01 | todo |
-| P6-03 | [Incidents, refunds and cancellations in orders](tasks/phase-6/P6-03-incidents-refunds-and-cancellations-in-orders.md) | high | P6-01 | todo |
-| P6-04 | [Returns](tasks/phase-6/P6-04-returns.md) | medium | P6-01 | todo |
-| P6-05 | [Order documents and custom fields](tasks/phase-6/P6-05-order-documents-and-custom-fields.md) | medium | P6-01 | todo |
-| P6-06 | [Offer imports and stock/price import status](tasks/phase-6/P6-06-offer-imports-and-stock-price-import-status.md) | high | P6-01 | todo |
-| P6-07 | [Offer exports for one shop or the marketplace](tasks/phase-6/P6-07-offer-exports-for-one-shop-or-the.md) | medium | P6-01 | todo |
-| P6-08 | [Accounting documents (read-only)](tasks/phase-6/P6-08-accounting-documents-read-only.md) | low | P6-01 | todo |
-| P6-09 | [Shop details: documents, evaluations, KPIs](tasks/phase-6/P6-09-shop-details-documents-evaluations-kpis.md) | medium | P6-01 | todo |
-| P6-10 | [Shop name resolution with per-credential cache](tasks/phase-6/P6-10-shop-name-resolution-with-per-credential-cache.md) | high | P6-09 | todo |
-| P6-11 | [Composite report: shop health](tasks/phase-6/P6-11-composite-report-shop-health.md) | high | P6-03, P6-06, P6-10 | todo |
-| P6-12 | [Composite report: orders at risk](tasks/phase-6/P6-12-composite-report-orders-at-risk.md) | high | P6-03 | todo |
-| P6-13 | [Composite report: import triage](tasks/phase-6/P6-13-composite-report-import-triage.md) | medium | P6-06 | todo |
-| P6-14 | [Composite report: what changed](tasks/phase-6/P6-14-composite-report-what-changed.md) | medium | P6-03, P6-06 | todo |
+| P6-02 | [Messages: list_threads, get_thread](tasks/phase-6/P6-02-messages-list-threads-get-thread.md) | high | P6-01 | done |
+| P6-03 | [Incidents, refunds and cancellations in orders](tasks/phase-6/P6-03-incidents-refunds-and-cancellations-in-orders.md) | high | P6-01 | done |
+| P6-04 | [Returns](tasks/phase-6/P6-04-returns.md) | medium | P6-01 | done |
+| P6-05 | [Order documents and custom fields](tasks/phase-6/P6-05-order-documents-and-custom-fields.md) | medium | P6-01 | done |
+| P6-06 | [Offer imports and stock/price import status](tasks/phase-6/P6-06-offer-imports-and-stock-price-import-status.md) | high | P6-01 | done |
+| P6-07 | [Offer exports for one shop or the marketplace](tasks/phase-6/P6-07-offer-exports-for-one-shop-or-the.md) | medium | P6-01 | done |
+| P6-08 | [Accounting documents (read-only)](tasks/phase-6/P6-08-accounting-documents-read-only.md) | low | P6-01 | done |
+| P6-09 | [Shop details: documents, evaluations, KPIs](tasks/phase-6/P6-09-shop-details-documents-evaluations-kpis.md) | medium | P6-01 | done |
+| P6-10 | [Shop name resolution with per-credential cache](tasks/phase-6/P6-10-shop-name-resolution-with-per-credential-cache.md) | high | P6-09 | done |
+| P6-11 | [Composite report: shop health](tasks/phase-6/P6-11-composite-report-shop-health.md) | high | P6-03, P6-06, P6-10 | done |
+| P6-12 | [Composite report: orders at risk](tasks/phase-6/P6-12-composite-report-orders-at-risk.md) | high | P6-03 | done |
+| P6-13 | [Composite report: import triage](tasks/phase-6/P6-13-composite-report-import-triage.md) | medium | P6-06 | done |
+| P6-14 | [Composite report: what changed](tasks/phase-6/P6-14-composite-report-what-changed.md) | medium | P6-03, P6-06 | done |
 | P6-15 | [MCP prompts (workflows)](tasks/phase-6/P6-15-mcp-prompts-workflows.md) | medium | P6-11, P6-12, P6-13 | todo |
-| P6-16 | [MCP resources](tasks/phase-6/P6-16-mcp-resources.md) | medium | P6-01 | todo |
-| P6-17 | [Cost accounting and composite grants](tasks/phase-6/P6-17-cost-accounting-and-composite-grants.md) | medium | P6-11 | todo |
+| P6-16 | [MCP resources](tasks/phase-6/P6-16-mcp-resources.md) | medium | P6-01 | done |
+| P6-17 | [Cost accounting and composite grants](tasks/phase-6/P6-17-cost-accounting-and-composite-grants.md) | medium | P6-11 | done |
 | P6-18 | [LLM tool evals and description tuning](tasks/phase-6/P6-18-llm-tool-evals-and-description-tuning.md) | high | P6-15 | todo |
 | P6-19 | [Consistency pass](tasks/phase-6/P6-19-consistency-pass.md) | high | P6-18 | todo |
 | P6-20 | [Phase 6 review and live verification](tasks/phase-6/P6-20-phase-6-review-and-live-verification.md) | high | P6-19 | todo |

@@ -61,6 +61,17 @@ export const shopIdArg: z.ZodOptional<z.ZodNumber> = z
   .optional()
   .describe('One shop (seller) id, e.g. 2001.');
 
+/** A shop (seller) name instead of an id; the tool resolves it against the shop list (operator credentials only). */
+export const shopNameArg: z.ZodOptional<z.ZodString> = z
+  .string()
+  .trim()
+  .min(2)
+  .max(100)
+  .optional()
+  .describe(
+    'Shop name instead of an id, e.g. "Pine & Pebble"; matched ignoring case and accents. Give shop_name or the id, not both. Operator credentials only.',
+  );
+
 export const productSkusArg: z.ZodOptional<z.ZodArray<z.ZodString>> = z
   .array(id('product SKU'))
   .min(1)
@@ -93,11 +104,14 @@ export const offerIdArg: z.ZodNumber = z
   .min(1)
   .describe('Mirakl offer id (a number), e.g. 3001.');
 
-export const importIdArg: z.ZodNumber = z
-  .number()
-  .int()
-  .min(1)
-  .describe('Import id (a number) returned when the file was sent.');
+/** Price and stock imports use string ids (e.g. "pri-7002"); product and offer imports use numbers. */
+export const IMPORT_ID_RE: RegExp = /^[A-Za-z0-9-]{1,64}$/;
+
+export const importIdArg: z.ZodUnion<readonly [z.ZodNumber, z.ZodString]> = z
+  .union([z.number().int().min(1), z.string().regex(IMPORT_ID_RE, 'import id: letters, digits and - only')])
+  .describe(
+    'Import id returned when the file was sent: a number for product and offer imports, a text id such as pri-7002 for prices and stocks.',
+  );
 
 export const containsArg: z.ZodOptional<z.ZodString> = z
   .string()
@@ -197,6 +211,14 @@ export function operatorOnly(
       },
     );
   }
+}
+
+/**
+ * Whether a composite may read through `tool` for this caller: only tools the caller holds (fails closed when the
+ * granted list is empty).
+ */
+export function mayRead(ctx: ToolContext, tool: string): boolean {
+  return ctx.grantedTools.includes(tool);
 }
 
 /** "connection X (operator, https://…)" for summaries: our configuration, never upstream text. */

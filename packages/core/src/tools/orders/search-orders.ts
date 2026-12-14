@@ -19,14 +19,17 @@ import {
   productSkusArg,
   resolveConnection,
   shopIdsArg,
+  shopNameArg,
   where,
 } from '../common.ts';
+import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
 
 const input = z.object({
   connection: connectionArg,
   order_ids: orderIdsArg,
   commercial_ids: commercialIdsArg,
   shop_ids: shopIdsArg,
+  shop_name: shopNameArg,
   product_skus: productSkusArg,
   states: orderStatesArg,
   created_from: dateTimeArg('Created on or after'),
@@ -50,11 +53,13 @@ export const searchOrders: ToolDefinition = defineTool({
   kind: 'read',
   group: 'orders',
   roles: ['operator', 'seller'],
-  cost: 1,
+  cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: input,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
-    operatorOnly(conn, args, ['commercial_ids', 'shop_ids', 'product_skus']);
+    operatorOnly(conn, args, ['commercial_ids', 'shop_ids', 'shop_name', 'product_skus']);
+    const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
+    if (shops.kind === 'ambiguous') return shops.output;
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'search_orders', connection: conn.name, ...question });
     const page = cursor === undefined ? { page: 0, size: limit } : decodeCursor(cursor, binding);
@@ -63,7 +68,7 @@ export const searchOrders: ToolDefinition = defineTool({
       query: {
         order_ids: args.order_ids,
         commercial_ids: args.commercial_ids,
-        shop_ids: args.shop_ids,
+        shop_ids: shops.ids,
         product_skus: args.product_skus,
         order_state_codes: args.states,
         start_date: args.created_from,

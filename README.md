@@ -58,21 +58,31 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 |---|---|
 | `whoami` | Which instance and credential am I using, operator or seller? Does it work? |
 | `search_orders` | Which orders match these states, shops, SKUs, dates or incidents? |
-| `get_order` | What is in this order (or every seller order of a purchase): lines, refunds, shipments? |
+| `get_order` | What is in this order (or every seller order of a purchase): lines, open incidents, refunds, cancellations, custom fields, shipments; optionally document metadata and returns? |
 | `list_shipments` | Which shipments exist, in which state, with which carrier and tracking? |
+| `list_returns` | Which customer returns exist, in which state and why? Says so when the instance has no returns feature. |
 | `diagnose_order` | What is this order waiting for, and what is wrong with it? Check by check. |
 | `list_shops` | Which sellers exist, in which state, with what grade and approval rate? (operator) |
+| `get_shop` | How is one shop doing: state, KPIs, documents on file? |
 | `get_product_offers` | Who sells these products, at what price and stock; why is an offer inactive? |
 | `get_offer` | Everything about one offer. |
+| `list_offers` | Which offers changed since a date (operator), or what does this shop sell (seller)? |
 | `list_hierarchies` | Which category codes exist? |
 | `list_product_attributes` | Which attributes are required in a category; which value list does one use? |
 | `list_value_lists` | Which values does a list allow? |
 | `list_reference_data` | What do reason, shipping type, carrier, offer state, channel and custom field codes mean? |
-| `list_product_imports` | Which product imports failed recently? |
-| `get_import_status` | Why did this product, offer, hierarchy, attribute or value-list import fail? |
+| `list_threads` | Which message threads are waiting for a shop reply? Which threads are about this order or offer? |
+| `report_orders_at_risk` | Which orders are late or about to be, by shop and reason, and who must act? |
+| `report_what_changed` | What changed on the marketplace since yesterday: orders, offers, shops, imports, threads? |
+| `get_thread` | What was said in this thread? Which files were attached? |
+| `list_accounting_documents` | Which invoices and credit notes exist per shop and period? (off unless `MB_ACCOUNTING=true`) |
+| `list_product_imports` | Which product, offer or price imports failed recently? |
+| `get_import_status` | Why did this product, offer, price, stock, hierarchy, attribute or value-list import fail? |
+| `report_shop_health` | How is this shop doing, or which shops are in the worst health (late shipments, incidents, failed imports, who must act)? |
+| `report_import_triage` | Which imports failed this week, why (error lines grouped by reason) and what to do next? |
 
 Full arguments: [docs/reference/tools.md](docs/reference/tools.md). Prompts: `investigate-order`,
-`investigate-import`, `orders-needing-attention`. Resource: `mirakl-bridge://reference/orders`.
+`investigate-import`, `orders-needing-attention`. Resources: `mirakl-bridge://reference/orders`, `…/imports`, `…/api-codes`, `…/roles`.
 
 ## Status and roadmap
 

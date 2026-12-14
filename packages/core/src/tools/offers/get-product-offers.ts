@@ -12,8 +12,10 @@ import {
   operatorOnly,
   resolveConnection,
   shopIdsArg,
+  shopNameArg,
   where,
 } from '../common.ts';
+import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
 
 const input = z.object({
   connection: connectionArg,
@@ -28,6 +30,7 @@ const input = z.object({
     .default(false)
     .describe('true also returns inactive offers (with their inactivity reasons).'),
   shop_ids: shopIdsArg,
+  shop_name: shopNameArg,
   format: formatArg,
 });
 
@@ -35,22 +38,24 @@ export const getProductOffers: ToolDefinition = defineTool({
   name: 'get_product_offers',
   title: 'Offers for products',
   description:
-    'List the seller offers for up to 100 products by product SKU: shop, price, stock quantity, state, lead time and channels, with inactive offers and their inactivity reasons on request. Use it to see which sellers sell a product, why an offer is not buyable, or price and stock per seller. Use get_offer for one offer by its id. Not paged.',
+    'List the seller offers for up to 100 products by product SKU: shop, price, stock quantity, state, lead time and channels, with inactive offers and their inactivity reasons on request. Use it to see which sellers sell a product, why an offer is not buyable, or price and stock per seller. Shops by id or name. Use get_offer for one offer by its id. Not paged.',
   kind: 'read',
   group: 'offers',
   roles: ['operator', 'seller'],
-  cost: 1,
+  cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: input,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
-    operatorOnly(conn, args, ['shop_ids']);
+    operatorOnly(conn, args, ['shop_ids', 'shop_name']);
+    const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
+    if (shops.kind === 'ambiguous') return shops.output;
     const { data } = await callMirakl(ctx, conn, PRODUCT_OFFERS, {
       query: {
         product_ids: args.product_skus,
         channel_codes: args.channel === undefined ? undefined : [args.channel],
         pricing_channel_code: args.channel,
         all_offers: args.all_offers,
-        shop_ids: args.shop_ids,
+        shop_ids: shops.ids,
       },
     });
     const products = arr(obj(data)['products']).map(obj);

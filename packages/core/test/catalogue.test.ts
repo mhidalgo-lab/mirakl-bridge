@@ -52,6 +52,21 @@ describe('catalogue', () => {
     }
   });
 
+  it('composites declare the tools they read; only composites do', () => {
+    const names = new Set(CORE_TOOLS.map((t) => t.name));
+    for (const t of CORE_TOOLS) {
+      if (t.group === 'reports') {
+        expect(t.reads?.length ?? 0, t.name).toBeGreaterThan(0);
+        for (const r of t.reads ?? []) {
+          expect(names.has(r), `${t.name} reads ${r}`).toBe(true);
+          expect(r, t.name).not.toBe(t.name);
+        }
+      } else {
+        expect(t.reads, t.name).toBeUndefined();
+      }
+    }
+  });
+
   it('uses only the shared argument vocabulary at the top level', () => {
     for (const t of CORE_TOOLS) {
       const props = Object.keys((inputJsonSchema(t)['properties'] ?? {}) as Record<string, unknown>);
@@ -68,12 +83,18 @@ describe('catalogue', () => {
     for (const tool of list.tools) expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
   });
 
-  it('lists prompts and the orders resource', async () => {
+  it('lists prompts and the reference resources', async () => {
     const t = await connect();
     expect((await t.client.listPrompts()).prompts.map((p) => p.name).sort()).toEqual([
       'investigate-import',
       'investigate-order',
       'orders-needing-attention',
+    ]);
+    expect((await t.client.listResources()).resources.map((r) => r.uri).sort()).toEqual([
+      'mirakl-bridge://reference/api-codes',
+      'mirakl-bridge://reference/imports',
+      'mirakl-bridge://reference/orders',
+      'mirakl-bridge://reference/roles',
     ]);
     const res = await t.client.readResource({ uri: 'mirakl-bridge://reference/orders' });
     expect(JSON.stringify(res)).toContain('WAITING_ACCEPTANCE');

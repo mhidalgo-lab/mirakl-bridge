@@ -13,13 +13,21 @@ function outside(text: string): string {
   return text.replace(/<untrusted-data id="([0-9a-f]{16})"[^>]*>[\s\S]*?<\/untrusted-data id="\1">/g, '');
 }
 
-const CALLS: Array<[string, Record<string, unknown>]> = [
+/** A fixed "now" keeps date windows meaningful; calls without one use the real clock. */
+const NOW = Date.parse('2026-12-08T12:00:00Z');
+const CALLS: Array<[string, Record<string, unknown>, number?]> = [
   ['whoami', {}],
   ['search_orders', {}],
   ['get_order', { commercial_id: 'ORD-1001' }],
   ['list_shipments', {}],
+  ['get_order', { commercial_id: 'ORD-1001', include_documents: true, include_returns: true }],
+  ['list_returns', {}],
   ['diagnose_order', { commercial_id: 'ORD-1001' }],
   ['list_shops', {}],
+  ['get_shop', { shop_id: 2001 }],
+  ['get_shop', { shop_name: 'Pine & Pebble' }],
+  ['search_orders', { shop_name: 'Lumen' }],
+  ['search_orders', { shop_name: 'er' }],
   ['get_product_offers', { product_skus: ['PRD-TENT-2P'], all_offers: true }],
   ['get_offer', { offer_id: 3001 }],
   ['list_hierarchies', {}],
@@ -27,7 +35,24 @@ const CALLS: Array<[string, Record<string, unknown>]> = [
   ['list_value_lists', { code: 'colors' }],
   ['list_reference_data', { kind: 'reasons' }],
   ['list_product_imports', {}],
+  ['list_product_imports', { kind: 'offers' }],
+  ['list_product_imports', { kind: 'prices' }],
   ['get_import_status', { kind: 'products', import_id: 5002 }],
+  ['list_threads', {}],
+  ['get_thread', { thread_id: 'a1f0c3e2-0001-4b7a-9c11-000000000001' }],
+  ['get_import_status', { kind: 'offers', import_id: 6002 }],
+  ['get_import_status', { kind: 'prices', import_id: 'pri-7002' }],
+  ['get_import_status', { kind: 'stocks', import_id: 'sto-8001' }],
+  ['list_offers', { updated_from: new Date(Date.now() - 86_400_000).toISOString() }],
+  ['list_offers', { connection: 'seller' }],
+  ['report_shop_health', {}],
+  ['report_shop_health', { shop_id: 2002 }],
+  ['report_import_triage', { limit: 5 }],
+  ['report_import_triage', { kind: 'prices' }],
+  ['report_orders_at_risk', {}, NOW],
+  ['report_orders_at_risk', { connection: 'seller' }, NOW],
+  ['report_what_changed', { updated_from: '2026-12-01T12:00:00Z' }, NOW],
+  ['report_what_changed', { updated_from: '2026-12-01T12:00:00Z', connection: 'seller' }, NOW],
 ];
 
 describe('hostile marketplace text', () => {
@@ -41,9 +66,45 @@ describe('hostile marketplace text', () => {
     expect(outside(r.text)).not.toContain(CANARY);
   });
 
-  for (const [tool, args] of CALLS) {
+  it('thread messages keep hostile text inside the envelope with customer data on', async () => {
+    const t = await connect(new FakeMirakl({ poison: POISON }), [
+      { ...operatorConnection(), customerData: true },
+    ]);
+    for (const [tool, args] of [
+      ['list_threads', {}],
+      ['get_thread', { thread_id: 'a1f0c3e2-0001-4b7a-9c11-000000000001' }],
+    ] as const) {
+      const r = await t.call(tool, args);
+      expect(r.isError, r.text).toBe(false);
+      expect(outside(r.text)).not.toContain(CANARY);
+    }
+  });
+
+  it('list_accounting_documents keeps hostile party names and labels inside the envelope', async () => {
+    const t = await connect(new FakeMirakl({ poison: POISON }), [
+      { ...operatorConnection(), accounting: true },
+    ]);
+    const r = await t.call('list_accounting_documents', {});
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text).toContain(CANARY);
+    expect(outside(r.text)).not.toContain(CANARY);
+    expect(r.text).not.toContain('</untrusted-data id="0000000000000000">');
+  });
+
+  it('get_shop keeps hostile document names inside the envelope for a seller too', async () => {
+    const t = await connect(new FakeMirakl({ poison: POISON }));
+    const r = await t.call('get_shop', { connection: 'seller' });
+    expect(r.isError, r.text).toBe(false);
+    expect(outside(r.text)).not.toContain(CANARY);
+  });
+
+  for (const [tool, args, now] of CALLS) {
     it(`${tool} keeps the canary inside the envelope`, async () => {
-      const t = await connect(new FakeMirakl({ poison: POISON }));
+      const t = await connect(
+        new FakeMirakl({ poison: POISON }),
+        undefined,
+        now === undefined ? {} : { now },
+      );
       const r = await t.call(tool, args);
       expect(r.isError, r.text).toBe(false);
       expect(outside(r.text)).not.toContain(CANARY);

@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { buildMcpServer, CORE_TOOLS, type Connection, type ToolContext } from '../src/index.ts';
+import {
+  buildMcpServer,
+  CORE_TOOLS,
+  type Connection,
+  type Limits,
+  type ToolContext,
+  type ToolDefinition,
+} from '../src/index.ts';
 import { FakeMirakl, testContext } from './harness/index.ts';
 
 export interface Connected {
@@ -19,15 +26,29 @@ export interface CallResult {
   readonly meta: Record<string, unknown> | undefined;
 }
 
+export interface ConnectOptions {
+  /** A fixed clock (epoch ms) for tools that depend on the time. Default: the real clock. */
+  readonly now?: number;
+  /** The tools served (and so granted to composites). Default: every core tool. */
+  readonly tools?: readonly ToolDefinition[];
+  readonly limits?: Partial<Limits>;
+}
+
 export async function connect(
   fake: FakeMirakl = new FakeMirakl(),
   connections?: readonly Connection[],
+  options: ConnectOptions = {},
 ): Promise<Connected> {
   const contexts: ToolContext[] = [];
   const server = buildMcpServer({
-    tools: CORE_TOOLS,
+    tools: options.tools ?? CORE_TOOLS,
     contextFor: () => {
-      const ctx = testContext({ fetch: fake.fetch, ...(connections === undefined ? {} : { connections }) });
+      const ctx = testContext({
+        fetch: fake.fetch,
+        ...(connections === undefined ? {} : { connections }),
+        ...(options.now === undefined ? {} : { now: options.now }),
+        ...(options.limits === undefined ? {} : { limits: options.limits }),
+      });
       contexts.push(ctx);
       return ctx;
     },

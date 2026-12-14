@@ -53,6 +53,24 @@ could not be made.
 Throw `MbError` with a code from `errors.ts`, a message that does not quote user input or upstream text, and a hint
 that names the next step (often another tool). Upstream text goes into `details` only.
 
+## Composite tools
+
+A composite answers one question by reading what several tools read (group `reports`, ADR-0009, P6-17).
+
+- Declare `reads`: the names of the tools whose data it uses. The registry and `catalogue`/`composites` tests check
+  they exist; `whoami` uses the list to warn.
+- Check the grant with `mayRead(ctx, tool)` before each part. A part the caller does not hold is skipped, never
+  attempted; do not widen what a caller can read by going through a composite.
+- Say what each part did with one of these coverage statuses: `read`, `not granted` (the caller lacks the tool),
+  `unavailable` (the instance or API refused or lacks the feature), `partial` (cut by a limit or paging), `skipped
+  (budget)` (the call budget ran out). A part that was not `read` is never reported as healthy.
+- `cost` is the most upstream requests the whole call can make and must be within the call budget
+  (`MB_CALL_BUDGET`, default in `DEFAULT_LIMITS`); a composite above the budget is hidden and `whoami` names it.
+- Forward facts from the parts as codes (state, reason, counts, ids checked against a strict pattern), never as
+  upstream text: no shop, product or message text in `summary`, `notes` or structured fields outside the envelope.
+  `packages/core/test/composites.test.ts` calls every `reports` tool against poisoned upstream data and fails when
+  the canary appears outside an envelope; add the tool's arguments to `COMPOSITE_ARGS` there if it needs any.
+
 ## Checklist for a new tool
 
 - [ ] operation(s) in `mirakl/operations.ts` with roles and parameters
@@ -63,3 +81,4 @@ that names the next step (often another tool). Upstream text goes into `details`
 - [ ] `pnpm docs:tools`
 - [ ] a line in the plugin's workflows skill and the README table
 - [ ] changeset
+- [ ] composite (group `reports`): `reads` declared, entry in `COMPOSITE_ARGS` of `composites.test.ts`

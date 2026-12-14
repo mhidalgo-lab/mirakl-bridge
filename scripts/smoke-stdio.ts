@@ -6,11 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { serveFake } from '../apps/cli/test/fake-server.ts';
-import { CORE_TOOLS } from '../packages/core/src/index.ts';
+import { CORE_TOOLS, DEFAULT_GROUPS } from '../packages/core/src/index.ts';
 import { FAKE_OPERATOR_KEY, FakeMirakl } from '../packages/core/test/harness/index.ts';
 
 const BIN = fileURLToPath(new URL('../apps/cli/dist/index.mjs', import.meta.url));
-const TOOLS_LIST_BUDGET_BYTES = 24_000;
+/** Same budget as catalogue.test.ts. */
+const TOOLS_LIST_BUDGET_BYTES = 40_000;
+/** An operator connection with default configuration: every tool of the default groups (accounting is opt-in). */
+const EXPECTED_TOOLS = CORE_TOOLS.filter((t) => (DEFAULT_GROUPS as readonly string[]).includes(t.group));
 
 if (!existsSync(BIN)) {
   console.error('smoke:stdio: apps/cli/dist/index.mjs is missing. Run pnpm build first.');
@@ -41,8 +44,8 @@ try {
   const list = await client.listTools();
   const size = JSON.stringify(list).length;
   check(
-    list.tools.length === CORE_TOOLS.length,
-    `tools/list has ${CORE_TOOLS.length} tools for an operator (${list.tools.length})`,
+    list.tools.length === EXPECTED_TOOLS.length,
+    `tools/list has ${EXPECTED_TOOLS.length} tools for an operator (${list.tools.length})`,
   );
   check(size <= TOOLS_LIST_BUDGET_BYTES, `tools/list is ${size} bytes (budget ${TOOLS_LIST_BUDGET_BYTES})`);
   const calls: Array<[string, Record<string, unknown>, RegExp]> = [

@@ -27,7 +27,24 @@ export interface FakeShop {
   readonly order_messages_response_delay?: number;
   readonly evaluations_count?: number;
   readonly orders_count?: number;
+  readonly suspension_type?: string;
+  readonly closed_from?: string;
+  readonly kyc?: { readonly status: string };
 }
+
+/**
+ * Fields the shop APIs (S20, A01) return that no tool may show: bank, billing and contact details. Invented values;
+ * tests assert they never reach an output.
+ */
+export const SHOP_PRIVATE_FIELDS: Readonly<Record<string, unknown>> = {
+  payment_details: { type: 'IBAN', iban: 'XX00HARBOR000000000042', bic: 'HARBXXAA', owner: 'Ledger Keeper' },
+  billing_information: { street: '9 Ledger Row', city: 'Lantern Bay', zip_code: '99042' },
+  contact_informations: {
+    email: 'ops.desk@pine-pebble.example',
+    phone: '+00 555 0142',
+    web_site: 'pine-pebble.example',
+  },
+};
 
 export const SHOPS: readonly FakeShop[] = [
   {
@@ -45,6 +62,7 @@ export const SHOPS: readonly FakeShop[] = [
     order_messages_response_delay: 7_200,
     evaluations_count: 42,
     orders_count: 310,
+    kyc: { status: 'APPROVED' },
   },
   {
     shop_id: 2002,
@@ -72,6 +90,9 @@ export const SHOPS: readonly FakeShop[] = [
     premium: false,
     channels: ['WEB'],
     last_updated_date: '2026-09-01T08:00:00Z',
+    suspension_type: 'MANUAL',
+    closed_from: '2026-08-31T22:00:00Z',
+    kyc: { status: 'REFUSED' },
   },
 ];
 

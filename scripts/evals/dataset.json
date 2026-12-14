@@ -62,12 +62,48 @@
       "tool": "list_shipments"
     },
     {
+      "q": "List the customer returns by return state",
+      "tool": "list_returns"
+    },
+    {
+      "q": "Show the returns of customer purchase ORD-1001",
+      "tool": "list_returns"
+    },
+    {
+      "q": "Why did customers return these items? Show reason codes",
+      "tool": "list_returns"
+    },
+    {
+      "q": "Show the open incident, refunds and cancellations of order ORD-1004-A",
+      "tool": "get_order"
+    },
+    {
+      "q": "What are the custom fields and documents of order ORD-1001-A?",
+      "tool": "get_order"
+    },
+    {
       "q": "Which sellers are suspended?",
       "tool": "list_shops"
     },
     {
       "q": "Show the shops with their approval rate and grade",
       "tool": "list_shops"
+    },
+    {
+      "q": "How is shop 2001 doing? Show its approval rate, response time and documents on file",
+      "tool": "get_shop"
+    },
+    {
+      "q": "Show the profile and KPIs of my own shop",
+      "tool": "get_shop"
+    },
+    {
+      "q": "List the invoices and credit notes issued to shop 2001 in November",
+      "tool": "list_accounting_documents"
+    },
+    {
+      "q": "Which accounting documents are still unpaid?",
+      "tool": "list_accounting_documents"
     },
     {
       "q": "Which sellers sell product PRD-TENT-2P and at what price?",
@@ -85,6 +121,30 @@
     {
       "q": "Show offer 3001 with its discount and quantity limits",
       "tool": "get_offer"
+    },
+    {
+      "q": "Which price imports failed this week?",
+      "tool": "list_product_imports"
+    },
+    {
+      "q": "List recent offer file uploads and how many rows were rejected",
+      "tool": "list_product_imports"
+    },
+    {
+      "q": "Why did price import pri-7002 fail? show the error report",
+      "tool": "get_import_status"
+    },
+    {
+      "q": "Check stock import sto-8001 and its rejected lines",
+      "tool": "get_import_status"
+    },
+    {
+      "q": "Which offers changed since yesterday across all sellers?",
+      "tool": "list_offers"
+    },
+    {
+      "q": "Export my shop offers with price and stock",
+      "tool": "list_offers"
     },
     {
       "q": "Which category codes exist in the catalog tree?",
@@ -141,6 +201,82 @@
     {
       "q": "Errors of the hierarchy import 12",
       "tool": "get_import_status"
+    },
+    {
+      "q": "Which message threads are waiting for a shop reply?",
+      "tool": "list_threads"
+    },
+    {
+      "q": "Which message threads are about order ORD-1004-A?",
+      "tool": "list_threads"
+    },
+    {
+      "q": "Any seller-operator conversations updated since December?",
+      "tool": "list_threads"
+    },
+    {
+      "q": "Show all messages in thread a1f0c3e2-0001-4b7a-9c11-000000000001",
+      "tool": "get_thread"
+    },
+    {
+      "q": "What did the customer write in that thread, and were files attached?",
+      "tool": "get_thread"
+    },
+    {
+      "q": "Orders of the shop named Lumen Home Goods",
+      "tool": "search_orders"
+    },
+    {
+      "q": "Profile of the shop named Quiet Fern Studio: state and approval rate",
+      "tool": "get_shop"
+    },
+    {
+      "q": "Report the health of shop 2001",
+      "tool": "report_shop_health"
+    },
+    {
+      "q": "Which shops are in the worst health right now?",
+      "tool": "report_shop_health"
+    },
+    {
+      "q": "Show the shop health report for the worst shops",
+      "tool": "report_shop_health"
+    },
+    {
+      "q": "Triage the imports that failed this week",
+      "tool": "report_import_triage"
+    },
+    {
+      "q": "Triage failed imports and group the error reasons",
+      "tool": "report_import_triage"
+    },
+    {
+      "q": "What are the most common errors in recent import error reports?",
+      "tool": "report_import_triage"
+    },
+    {
+      "q": "Give me a report of orders at risk of missing their deadlines, by shop",
+      "tool": "report_orders_at_risk"
+    },
+    {
+      "q": "Which shops have late shipping or orders due to ship within 24 hours?",
+      "tool": "report_orders_at_risk"
+    },
+    {
+      "q": "Orders at risk today: unaccepted too long, payment stuck, open incidents",
+      "tool": "report_orders_at_risk"
+    },
+    {
+      "q": "Daily operations summary: what changed on the marketplace since yesterday?",
+      "tool": "report_what_changed"
+    },
+    {
+      "q": "Report what changed in the last 24 hours: orders, offers, shops, imports and threads",
+      "tool": "report_what_changed"
+    },
+    {
+      "q": "What was updated since Monday morning across the marketplace?",
+      "tool": "report_what_changed"
     }
   ]
 }

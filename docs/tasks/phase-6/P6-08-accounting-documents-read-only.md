@@ -1,10 +1,10 @@
 ---
 id: P6-08
 title: Accounting documents (read-only)
-status: todo
+status: done
 priority: low
 depends: [P6-01]
-adr: []
+adr: [17]
 ---
 
 ## Scope
@@ -13,6 +13,6 @@ List invoices and credit notes per shop and period; no download, no payment oper
 
 ## Acceptance
 
-- [ ] ADR for the `accounting` group and its switch (stdio env, workspace, grant)
-- [ ] Off unless enabled at every level; `whoami` says whether it is on
-- [ ] Hostile tests cover document labels and party names
+- [x] ADR for the `accounting` group and its switch (stdio env, workspace, grant)
+- [x] Off unless enabled at every level; `whoami` says whether it is on
+- [x] Hostile tests cover document labels and party names

@@ -7,19 +7,29 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | Tool | Group | Roles | Cost |
 |---|---|---|---|
 | [`whoami`](#whoami) | core | operator, seller | 2 |
-| [`search_orders`](#search_orders) | orders | operator, seller | 1 |
-| [`get_order`](#get_order) | orders | operator, seller | 2 |
+| [`search_orders`](#search_orders) | orders | operator, seller | 3 |
+| [`get_order`](#get_order) | orders | operator, seller | 5 |
 | [`list_shipments`](#list_shipments) | orders | operator, seller | 1 |
+| [`list_returns`](#list_returns) | orders | operator, seller | 1 |
 | [`diagnose_order`](#diagnose_order) | diagnostics | operator, seller | 2 |
 | [`list_shops`](#list_shops) | shops | operator | 1 |
-| [`get_product_offers`](#get_product_offers) | offers | operator, seller | 1 |
+| [`get_shop`](#get_shop) | shops | operator, seller | 4 |
+| [`get_product_offers`](#get_product_offers) | offers | operator, seller | 3 |
 | [`get_offer`](#get_offer) | offers | operator, seller | 1 |
+| [`list_offers`](#list_offers) | offers | operator, seller | 3 |
 | [`list_hierarchies`](#list_hierarchies) | catalog | operator, seller | 1 |
 | [`list_product_attributes`](#list_product_attributes) | catalog | operator, seller | 1 |
 | [`list_value_lists`](#list_value_lists) | catalog | operator, seller | 1 |
 | [`list_reference_data`](#list_reference_data) | catalog | operator, seller | 1 |
-| [`list_product_imports`](#list_product_imports) | imports | operator, seller | 1 |
+| [`list_product_imports`](#list_product_imports) | imports | operator, seller | 3 |
 | [`get_import_status`](#get_import_status) | imports | operator, seller | 2 |
+| [`list_threads`](#list_threads) | messages | operator, seller | 1 |
+| [`get_thread`](#get_thread) | messages | operator, seller | 1 |
+| [`list_accounting_documents`](#list_accounting_documents) | accounting | operator, seller | 3 |
+| [`report_shop_health`](#report_shop_health) | reports | operator | 6 |
+| [`report_import_triage`](#report_import_triage) | reports | operator, seller | 8 |
+| [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | 4 |
+| [`report_what_changed`](#report_what_changed) | reports | operator, seller | 6 |
 
 ## whoami
 
@@ -40,6 +50,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | `order_ids` | array |  | Mirakl order ids (up to 100). |
 | `commercial_ids` | array |  | Commercial order ids (up to 100). Operator credentials only. |
 | `shop_ids` | array |  | Shop (seller) ids, e.g. [2001]. Operator credentials only. |
+| `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble"; matched ignoring case and accents. Give shop_name or the id, not both. Operator credentials only. |
 | `product_skus` | array |  | Product SKUs as known to the marketplace catalog (not the seller offer SKU), up to 100. |
 | `states` | array |  | Order states, e.g. ["WAITING_ACCEPTANCE", "SHIPPING"]. |
 | `created_from` | string |  | Created on or after, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
@@ -53,7 +64,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 
 ## get_order
 
-**Get an order with lines.** Get one order by order_id, or every seller order of a customer purchase by commercial_id, in full: each line with product and offer SKU, quantity, price, refunds and cancellations, plus shipments with carrier and tracking number. Use diagnose_order to explain what it waits for, search_orders to find ids. Not paged.
+**Get an order with lines.** Get one order by order_id, or every seller order of a customer purchase by commercial_id, in full: lines with product and offer SKU, quantity and price, open incidents, refunds and cancellations, custom fields decoded to labels, shipments with tracking; optionally document metadata and returns. Use diagnose_order to explain what it waits for, search_orders to find ids. Not paged. Cold call: up to 5 Mirakl requests.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -61,6 +72,8 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | `order_id` | string |  | Mirakl order id, one per seller, e.g. ORD-1001-A. |
 | `commercial_id` | string |  | Commercial order id: the customer's whole order, split into one Mirakl order per seller, e.g. ORD-1001. |
 | `include_shipments` | boolean |  | Also read the shipments of the order(s) (one more request). |
+| `include_documents` | boolean |  | Also list the documents attached to the order(s): metadata only, never the files (one more request). |
+| `include_returns` | boolean |  | Also read the returns of the order(s), where the instance has the returns API (one more request). |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
 
 ## list_shipments
@@ -75,6 +88,22 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | `updated_from` | string |  | Last updated on or after, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
 | `updated_to` | string |  | Last updated before, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
 | `limit` | integer |  | Rows per page (1-100). |
+| `cursor` | string |  | nextCursor from the previous page. |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## list_returns
+
+**List returns.** List customer returns (RMA requests) across purchases: which items come back and why, with RMA, return state, reason code, order and purchase ids. Filter by purchase, return state or dates. Where the instance lacks the returns feature the answer says so instead of failing. Use get_order with include_returns for a single order. Paged: pass nextCursor back as cursor.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `commercial_id` | string |  | Commercial order id: the customer's whole order, split into one Mirakl order per seller, e.g. ORD-1001. |
+| `states` | array |  | Return state codes, e.g. ["WAITING_ACCEPTANCE", "IN_PROGRESS"]. |
+| `created_from` | string |  | Created on or after, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `created_to` | string |  | Created before, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `updated_from` | string |  | Last updated on or after, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `updated_to` | string |  | Last updated before, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
 | `cursor` | string |  | nextCursor from the previous page. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
 
@@ -101,9 +130,21 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | `cursor` | string |  | nextCursor from the previous page. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
 
+## get_shop
+
+**Get one shop (seller) profile.** Show one shop profile: state, closing dates, suspension type, identity-check status, performance indicators (approval rate and delay, message response time in hours, grade, evaluations, offers and orders counts) and the documents on file by type, name and upload date. Missing indicators show as unknown. Give the shop id or its name; list_shops finds ids. Not paged.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `shop_id` | integer |  | The shop (seller) id, e.g. 2001. Required with an operator credential; seller credentials always read their own shop. |
+| `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble"; matched ignoring case and accents. Give shop_name or the id, not both. Operator credentials only. |
+| `include_documents` | boolean |  | Also list the documents the shop uploaded (metadata only, never the files). |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
 ## get_product_offers
 
-**Offers for products.** List the seller offers for up to 100 products by product SKU: shop, price, stock quantity, state, lead time and channels, with inactive offers and their inactivity reasons on request. Use it to see which sellers sell a product, why an offer is not buyable, or price and stock per seller. Use get_offer for one offer by its id. Not paged.
+**Offers for products.** List the seller offers for up to 100 products by product SKU: shop, price, stock quantity, state, lead time and channels, with inactive offers and their inactivity reasons on request. Use it to see which sellers sell a product, why an offer is not buyable, or price and stock per seller. Shops by id or name. Use get_offer for one offer by its id. Not paged.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -112,6 +153,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | `channel` | string |  | Sales channel code; only offers sellable on it are returned, priced for it. |
 | `all_offers` | boolean |  | true also returns inactive offers (with their inactivity reasons). |
 | `shop_ids` | array |  | Shop (seller) ids, e.g. [2001]. Operator credentials only. |
+| `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble"; matched ignoring case and accents. Give shop_name or the id, not both. Operator credentials only. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
 
 ## get_offer
@@ -123,6 +165,20 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
 | `offer_id` | integer | yes | Mirakl offer id (a number), e.g. 3001. |
 | `channel` | string |  | Sales channel code to price the offer for. |
+
+## list_offers
+
+**List or export offers in bulk.** List offers in bulk, as an export: for an operator every offer changed since a date (updated_from required, at most 30 days back; optional shop_ids filter), for a seller the shop's own offers. One row per offer with price, stock, state and shop; deleted and inactive offers appear in the delta. Use get_product_offers to compare sellers of given products, get_offer for one offer id. Paged: pass nextCursor back as cursor. Seller listing without updated_from only; the delta is capped by limit and says how many rows it read.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `shop_ids` | array |  | Shop (seller) ids, e.g. [2001]. Operator credentials only. |
+| `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble"; matched ignoring case and accents. Give shop_name or the id, not both. Operator credentials only. |
+| `updated_from` | string |  | Offers changed on or after (operator: required, at most 30 days back), ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `limit` | integer |  | Rows per page (1-100). |
+| `cursor` | string |  | nextCursor from the previous page. |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
 
 ## list_hierarchies
 
@@ -172,23 +228,117 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 
 ## list_product_imports
 
-**List product imports.** List recent catalog (product) file imports and their progress: waiting, running, sent, complete or failed, rows read and rows rejected; filter by shop, date or progress. Use it to spot which seller catalog uploads broke this week. Details and rejection lines of one: get_import_status. Not paged.
+**List product, offer and price imports.** List recent file imports and their progress: product (catalog) imports by default, or offer or price imports; stock imports have no list. Shows progress (waiting, running, complete or failed), rows read and rows rejected; filter by shop (id or name), date or status. Use it to spot which seller product imports failed recently. Details and rejection lines of one: get_import_status. Paged: pass nextCursor back as cursor. Offers and prices only; products come in one list.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
-| `status` | `CANCELLED` \| `WAITING` \| `RUNNING` \| `SENT` \| `COMPLETE` \| `FAILED` |  | Only imports in this status, e.g. FAILED. |
+| `kind` | `products` \| `offers` \| `prices` |  | Which imports: products (default), offers or prices. Stock imports: get_import_status. |
+| `status` | string |  | Only imports in this status, e.g. FAILED or COMPLETE. |
 | `shop_id` | integer |  | One shop (seller) id, e.g. 2001. |
+| `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble"; matched ignoring case and accents. Give shop_name or the id, not both. Operator credentials only. |
 | `updated_from` | string |  | Imports changed on or after, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `cursor` | string |  | nextCursor from the previous page. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
 
 ## get_import_status
 
-**Get an import status and errors.** Get the status of one import by kind and import id: products or offers (seller files), or the operator imports of hierarchies, attributes and value_lists. Returns status, reason and line counts, and the first lines of the error report when one exists. Use it when an import failed or lines were rejected. Use list_product_imports to find import ids. Not paged.
+**Get an import status and errors.** Get the status of one import by kind and import id: products, offers, prices or stocks (seller files), or the operator imports of hierarchies, attributes and value_lists. Returns status, reason and line counts, and the first lines of the error report when one exists. Use it when an import failed or lines were rejected. Use list_product_imports to find import ids (not for stocks: the id comes from the upload). Not paged.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
-| `kind` | `products` \| `offers` \| `hierarchies` \| `attributes` \| `value_lists` | yes | What was imported. |
-| `import_id` | integer | yes | Import id (a number) returned when the file was sent. |
+| `kind` | `products` \| `offers` \| `prices` \| `stocks` \| `hierarchies` \| `attributes` \| `value_lists` | yes | What was imported. |
+| `import_id` | object | yes | Import id returned when the file was sent: a number for product and offer imports, a text id such as pri-7002 for prices and stocks. |
 | `include_error_report` | boolean |  | Also read the error report when the status says there is one. |
+
+## list_threads
+
+**List message threads.** List message threads: customer messages on orders and offers, and seller-operator conversations. Returns one row per thread with topic, the order or offer it is about, last message date, who wrote last, since when a shop reply is awaited, and message count. Filter by order_id, offer_id, kind, or threads updated since a date; needs_reply keeps threads awaiting a shop reply. Messages of one thread: get_thread. Paged: pass nextCursor back as cursor.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `order_id` | string |  | Only threads about this Mirakl order id, e.g. ORD-1001-A. |
+| `offer_id` | integer |  | Only threads about this offer id (a number). |
+| `kind` | `orders` \| `offers` \| `operator` |  | Kind of conversation: orders, offers, or operator (seller-operator). Default: all. |
+| `updated_from` | string |  | Threads with a message on or after, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `needs_reply` | boolean |  | true: only threads where a shop reply is awaited. Applied to the page Mirakl returned. |
+| `cursor` | string |  | nextCursor from the previous page. |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## get_thread
+
+**Get a message thread.** Read one message thread by thread id: all the messages in the thread, each with date, sender, recipients and text, plus topic, what it is about and participants. Attachments are listed by name and size, never downloaded. Customer names show only when the connection allows customer data. Thread ids come from list_threads. Not paged.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `thread_id` | string | yes | Thread id as returned by list_threads. |
+
+## list_accounting_documents
+
+**List invoices and credit notes.** List accounting documents (invoices and credit notes) with type, state, issue and due dates, currency, totals excluding and including tax and payment state; filter by shop (id or name), creation period and kind. Listing only: no download, no payment actions. Use list_shops for shop ids. Off unless the connection turns accounting on (MB_ACCOUNTING=true). Paged: pass nextCursor back as cursor.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `shop_id` | integer |  | Only this shop (seller) id, e.g. 2001. Operator credentials only. |
+| `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble"; matched ignoring case and accents. Give shop_name or the id, not both. Operator credentials only. |
+| `created_from` | string |  | Documents created on or after, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `created_to` | string |  | Documents created on or before, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `kind` | `ALL` \| `AUTO_INVOICE` \| `AUTO_INVOICE_V2` \| `MANUAL_INVOICE` \| `MANUAL_CREDIT` |  | Document type: ALL (default), AUTO_INVOICE, AUTO_INVOICE_V2, MANUAL_INVOICE or MANUAL_CREDIT (a credit note). |
+| `limit` | integer |  | Rows per page (1-100). |
+| `cursor` | string |  | nextCursor from the previous page. |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## report_shop_health
+
+**Report shop health.** Report how one shop (shop_id) or the worst limit shops do: state, unaccepted orders, late shipments, open incidents, failed product and offer imports in the last 7 days (or since updated_from), offers and who must act (SHOP or OPERATOR). Worst shops rank by score: 3 per late shipment, 3 per incident, 1 per backlog order, 2 per failed import, 5 if not open; score 0 is left out. Counts come from one page of 100 orders per query (lower bounds, marked partial); no refunds. Lists what it could not read. Operator only. Cold call: up to 6 Mirakl requests. For one order use diagnose_order. Not paged.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `shop_id` | integer |  | One shop id to report on. Omit to rank the worst shops. |
+| `limit` | integer |  | How many of the worst shops to show (1-20) when shop_id is not given. |
+| `updated_from` | string |  | Failed imports counted from this date; default 7 days ago, ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## report_import_triage
+
+**Triage failed imports.** Triage recent imports that failed or had rejected lines: products and offers (kind picks one, or prices) changed in the last 7 days (or since updated_from, 30 days at most), optionally for one shop. Reads the error reports of the newest limit imports, groups lines by reason (error code, else the message with numbers and quoted values masked) and gives a next step and who must act per group. Lists what it could not read. Cold call: up to 8 Mirakl requests. For one import use get_import_status; to list imports use list_product_imports. Not paged.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `kind` | `products` \| `offers` \| `prices` |  | Only this kind of import. Default: products and offers; prices only when asked. |
+| `shop_id` | integer |  | Only this shop. Seller credentials always read their own shop. |
+| `updated_from` | string |  | Imports changed on or after (default 7 days ago, at most 30), ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `limit` | integer |  | How many of the newest failed imports to read the error report of (1-5). |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## report_orders_at_risk
+
+**Report: orders at risk.** Report the at-risk list by reason code, each with who must act: LATE_SHIPPING, DUE_SOON (within 24h), INCIDENT_OPEN, DEBIT_PENDING_LONG, and a long-wait code (over 48h). Operator: marketplace-wide or shop_ids; seller: its own. Counts come from Mirakl totals; a coverage table says what was read. Use diagnose_order for one order. Paged: pass nextCursor back as cursor.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `shop_ids` | array |  | Only these shops (operator credentials only). Default: every shop. |
+| `limit` | integer |  | Rows per page (1-100). |
+| `cursor` | string |  | nextCursor from the previous page. |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |
+
+## report_what_changed
+
+**Report: what changed.** Daily operations summary of what was updated in the marketplace since a time: counts and a newest-first list (orders with counts by state, shops for operators, imports, threads, the delta export). Needs updated_from, at most 7 days back; updated_to optional. A coverage table says which parts were read, capped or unreadable. Go deeper with search_orders, list_offers or list_threads. Paged: pass nextCursor back as cursor. Cold call: up to 6 Mirakl requests.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Configured connection name (instance and credential). Default: the default connection; whoami lists them. |
+| `shop_ids` | array |  | Only these shops: orders, offers and shops (operator credentials only). |
+| `updated_from` | string | yes |  |
+| `updated_to` | string |  | Changes before (default: now), ISO 8601 (e.g. 2026-01-31T00:00:00Z). |
+| `limit` | integer |  | Rows per page (1-100). |
+| `cursor` | string |  | nextCursor from the previous page. |
+| `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format. |

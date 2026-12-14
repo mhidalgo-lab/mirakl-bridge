@@ -86,6 +86,8 @@ and nothing related to payments is ever changed.
 |---|---|---|
 | Orders | all shops; filter by commercial id, shop, product SKU | own shop only |
 | `list_shops` | yes | not offered |
+| `get_shop` | any shop (`shop_id` required) | own shop |
+| `list_accounting_documents` (needs accounting on) | all shops; filter by shop | own documents |
 | Offers | all shops; filter by shop | own offers |
 | Catalog model, reference data | yes | yes |
 | Imports | all kinds, all shops | own product and offer imports |
