@@ -163,7 +163,9 @@ export class ConnectionSet {
     const key = name ?? this.defaultName;
     const c = this.#connections.get(key);
     if (c === undefined) {
-      throw new MbError(ErrorCode.ConnectionUnknown, `There is no connection named "${key.slice(0, 32)}".`, {
+      // A name that is not even well formed is never echoed: it may be arbitrary text.
+      const shown = NAME_RE.test(key) ? `named "${key}"` : 'with that name';
+      throw new MbError(ErrorCode.ConnectionUnknown, `There is no connection ${shown}.`, {
         hint: `Use one of: ${this.names().join(', ')}. Run whoami to see what each one points at.`,
       });
     }

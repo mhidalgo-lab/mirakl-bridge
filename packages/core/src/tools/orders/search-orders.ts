@@ -93,7 +93,7 @@ export const searchOrders: ToolDefinition = defineTool({
     const next = offset + rows.length;
     const more = total !== undefined ? next < total : rows.length === page.size;
     const nextCursor = more && rows.length > 0 ? encodeCursor(next, page.size, binding) : undefined;
-    const notes: string[] = [];
+    const notes: string[] = [...shops.notes];
     if (total === undefined) notes.push('Mirakl did not return a total count; more pages may exist.');
     if (rows.length === 0 && cursor === undefined)
       notes.push('No orders match. Dates are compared in UTC; widen the date range or remove a filter.');

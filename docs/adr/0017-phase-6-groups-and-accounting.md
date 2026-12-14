@@ -24,8 +24,9 @@ a team must decide deliberately to send them to an AI assistant (owner decision 
 - The team server (Phase 2) adds the same switch on workspaces and grants: on only when the connection, the
   workspace and the grant all allow it.
 - Accounting stays read only: no document download (IV02), no payment or pay-out operation.
-- Message bodies, participant names and attachment names are upstream text (ADR-0008). Customer names in threads
-  follow the customer-data switch (ADR-0013): hidden unless the connection shows customer data.
+- Message bodies, participant names and attachment names are upstream text (ADR-0008). Customer-authored text in
+  threads (names, ids, message bodies, topics) follows the customer-data switch (ADR-0013): hidden unless the
+  connection shows customer data; only shop and operator messages always show. Attachment names and counts stay.
 
 ## Consequences
 

@@ -21,23 +21,31 @@ import {
 } from '../common.ts';
 import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
 
-/** IV01 document types. `ALL` is not a document type: it asks for every type at once. */
-const KINDS = ['ALL', 'AUTO_INVOICE', 'AUTO_INVOICE_V2', 'MANUAL_INVOICE', 'MANUAL_CREDIT'] as const;
+/** IV01 document types. There is no "all types" value: leaving `type` out means AUTO_INVOICE (research: IV01). */
+const KINDS = ['AUTO_INVOICE', 'AUTO_INVOICE_V2', 'MANUAL_INVOICE', 'MANUAL_CREDIT'] as const;
 
 const input = z.object({
   connection: connectionArg,
   shop_id: shopIdArg.describe('Only this shop (seller) id, e.g. 2001. Operator only.'),
   shop_name: shopNameArg,
   created_from: dateTimeArg('Documents created on or after'),
-  created_to: dateTimeArg('Documents created on or before'),
+  created_to: dateTimeArg(
+    'Documents created on or before (a date alone covers that whole day, up to 23:59:59 UTC)',
+  ),
   kind: z
     .enum(KINDS)
-    .default('ALL')
-    .describe('Document type, e.g. MANUAL_CREDIT (a credit note). Default: ALL (every type).'),
+    .optional()
+    .describe(
+      'Document type, e.g. MANUAL_CREDIT (a credit note). Default: AUTO_INVOICE, Mirakl\'s own default; there is no "every type" value, so call once per type.',
+    ),
   limit: limitArg(100, 20),
   cursor: cursorArg,
   format: formatArg,
 });
+
+/** A date alone means the whole day: send its last second. A full date-time is sent as given. */
+export const endOfDay = (v: string | undefined): string | undefined =>
+  v !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T23:59:59Z` : v;
 
 export const ACCOUNTING_COLUMNS: readonly string[] = [
   'document_id',
@@ -72,8 +80,8 @@ export function accountingRow(d: unknown): Record<string, string | number | unde
     total_incl_tax: num(r['total_amount_incl_taxes']),
     payment_state: str(payment['state']),
     payment_date: str(payment['transaction_date']),
+    // Who issued it: the kind of issuer only. The issuer's own text (a person or team name) is not copied.
     issuer_type: str(issuer['type']),
-    issuer: str(issuer['information']),
   };
 }
 
@@ -109,7 +117,7 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
       query: {
         shop: shops.ids?.[0],
         start_date: args.created_from,
-        end_date: args.created_to,
+        end_date: endOfDay(args.created_to),
         type: args.kind,
         max: page.size,
         offset,
@@ -123,8 +131,12 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
     const nextCursor = more && rows.length > 0 ? encodeCursor(next, page.size, binding) : undefined;
     return shapeResult(ctx, {
       summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} accounting document(s) on ${where(conn)}${rows.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
-      notes:
-        rows.length === 0 && cursor === undefined ? ['No accounting documents match these filters.'] : [],
+      notes: [
+        ...shops.notes,
+        ...(rows.length === 0 && cursor === undefined
+          ? ['No accounting documents match these filters.']
+          : []),
+      ],
       format,
       blocks: [{ source: 'accounting documents', rows, columns: ACCOUNTING_COLUMNS }],
       structured: {

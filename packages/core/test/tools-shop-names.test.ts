@@ -80,7 +80,7 @@ describe('shop_name on operator tools', () => {
 
   it('reads the shop list once per credential', async () => {
     const fake = new FakeMirakl();
-    const ctx = testContext({ fetch: fake.fetch });
+    const ctx = testContext({ fetch: fake.fetch, grantedTools: ['list_shops'] });
     const tool = CORE_TOOLS.find((x) => x.name === 'search_orders');
     const run = (shop_name: string) =>
       tool?.handler(tool.inputSchema.parse({ shop_name }), { ...ctx, budget: createBudget(10) });

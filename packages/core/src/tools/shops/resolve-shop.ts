@@ -11,7 +11,7 @@ import { arr, num, obj, str } from '../../mirakl/normalize.ts';
 import { SHOPS } from '../../mirakl/operations.ts';
 import { shapeResult } from '../../output/result.ts';
 import type { ToolOutput } from '../../tool.ts';
-import { where } from '../common.ts';
+import { mayRead, where } from '../common.ts';
 
 const PAGE_SIZE = 100;
 /** Pages of the shop list read at most: 200 shops. Cold-cache resolution therefore costs at most this many requests. */
@@ -51,18 +51,33 @@ function overlap(query: string, name: string): number {
   return hit / q.length;
 }
 
-/** The shops whose name matches best, by the first tier that matches anything. */
-export function matchShops(shops: readonly ShopName[], name: string): ShopName[] {
+export type MatchTier = 'exact' | 'prefix' | 'contains' | 'fuzzy';
+
+/** The shops whose name matches best, by the first tier that matches anything, and which tier that was. */
+export function matchShopsTier(
+  shops: readonly ShopName[],
+  name: string,
+): { hits: ShopName[]; tier: MatchTier } {
   const q = normalizeName(name);
-  if (q === '') return [];
+  if (q === '') return { hits: [], tier: 'exact' };
   const named = shops.map((s) => ({ s, n: normalizeName(s.shop_name) }));
-  for (const test of [(n: string) => n === q, (n: string) => n.startsWith(q), (n: string) => n.includes(q)]) {
+  const tiers: Array<[MatchTier, (n: string) => boolean]> = [
+    ['exact', (n) => n === q],
+    ['prefix', (n) => n.startsWith(q)],
+    ['contains', (n) => n.includes(q)],
+  ];
+  for (const [tier, test] of tiers) {
     const hits = named.filter((x) => test(x.n));
-    if (hits.length > 0) return hits.map((x) => x.s);
+    if (hits.length > 0) return { hits: hits.map((x) => x.s), tier };
   }
   const scored = named.map((x) => ({ s: x.s, score: overlap(q, x.n) })).filter((x) => x.score >= 0.5);
   const best = Math.max(0, ...scored.map((x) => x.score));
-  return scored.filter((x) => x.score === best).map((x) => x.s);
+  return { hits: scored.filter((x) => x.score === best).map((x) => x.s), tier: 'fuzzy' };
+}
+
+/** The shops whose name matches best, by the first tier that matches anything. */
+export function matchShops(shops: readonly ShopName[], name: string): ShopName[] {
+  return matchShopsTier(shops, name).hits;
 }
 
 async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> {
@@ -93,13 +108,19 @@ async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> 
 }
 
 export type ShopFilter =
-  | { readonly kind: 'ids'; readonly ids: number[] | undefined }
+  | {
+      readonly kind: 'ids';
+      readonly ids: number[] | undefined;
+      /** Our own notes about how a name was resolved (no shop names): the tool adds them to its notes. */
+      readonly notes: readonly string[];
+    }
   | { readonly kind: 'ambiguous'; readonly output: ToolOutput<Record<string, unknown>> };
 
 /**
  * The shop ids a call filters by: the ids it was given, or the one shop its `shop_name` names. Refuses both together.
  * Several shops matching the name come back as a normal result (`kind: 'ambiguous'`) for the tool to return as is.
- * Seller refusal is the caller's `operatorOnly(conn, args, [..., 'shop_name'])`, run first.
+ * Seller refusal is the caller's `operatorOnly(conn, args, [..., 'shop_name'])`, run first. Resolving a name reads
+ * the shop list, so it needs `list_shops` among the caller's tools; without it the caller must pass shop ids.
  */
 export async function resolveShopFilter(
   ctx: ToolContext,
@@ -109,25 +130,47 @@ export async function resolveShopFilter(
   format?: 'auto' | 'table' | 'csv' | 'json',
 ): Promise<ShopFilter> {
   const ids = given.shop_ids ?? (given.shop_id === undefined ? undefined : [given.shop_id]);
-  if (args.shop_name === undefined) return { kind: 'ids', ids };
+  if (args.shop_name === undefined) return { kind: 'ids', ids, notes: [] };
   if (ids !== undefined)
     throw new MbError(ErrorCode.InputInvalid, 'Give shop_name or the shop id, not both.', {
       hint: 'Use shop_name alone, or the id alone (list_shops shows both).',
     });
+  if (!mayRead(ctx, 'list_shops'))
+    throw new MbError(
+      ErrorCode.ToolDisabled,
+      'shop_name needs the list_shops tool, which this caller does not hold.',
+      {
+        hint: 'Pass the shop id instead of shop_name.',
+      },
+    );
   const list = await readShops(ctx, conn);
-  const hits = matchShops(list.shops, args.shop_name);
+  const { hits, tier } = matchShopsTier(list.shops, args.shop_name);
   const [first] = hits;
   if (first === undefined)
     throw new MbError(ErrorCode.NotFound, `No shop on ${where(conn)} matches the name given.`, {
       hint: `Check the spelling or find the shop with list_shops.${list.truncated ? ` Only the first ${SHOP_PAGE_CAP * PAGE_SIZE} shops were searched.` : ''}`,
     });
-  if (hits.length === 1) return { kind: 'ids', ids: [first.shop_id] };
+  if (hits.length === 1) {
+    const notes: string[] = [];
+    if (tier !== 'exact')
+      notes.push(
+        'shop_name matched only part of a shop name (not an exact match): check it is the shop you mean, or use the shop id (list_shops shows both).',
+      );
+    if (list.truncated)
+      notes.push(
+        `shop_name was looked up in the first ${SHOP_PAGE_CAP * PAGE_SIZE} shops only; another shop with a similar name may exist. Use the shop id to be sure.`,
+      );
+    return { kind: 'ids', ids: [first.shop_id], notes };
+  }
   const rows = hits.slice(0, 20).map((s) => ({ shop_id: s.shop_id, shop_name: s.shop_name }));
   return {
     kind: 'ambiguous',
     output: shapeResult(ctx, {
       summary: `${hits.length} shops on ${where(conn)} match the name given; none was used. Repeat the call with the id of the one you mean.`,
-      notes: hits.length > rows.length ? [`Showing ${rows.length} of ${hits.length} candidates.`] : [],
+      notes: [
+        ...(hits.length > rows.length ? [`Showing ${rows.length} of ${hits.length} candidates.`] : []),
+        ...(list.truncated ? [`Only the first ${SHOP_PAGE_CAP * PAGE_SIZE} shops were searched.`] : []),
+      ],
       format: format ?? 'auto',
       blocks: [{ source: 'candidate shops', rows, columns: ['shop_id', 'shop_name'] }],
       structured: { connection: conn.name, ambiguous: true, items: rows },

@@ -10,6 +10,13 @@ export interface ParsedCsv {
   readonly header: readonly string[];
   /** Data records, each as an array of fields (a short record is padded by the caller, not here). */
   readonly records: readonly (readonly string[])[];
+  /** True when reading stopped at `maxRecords`: more records exist than are returned. */
+  readonly truncated: boolean;
+}
+
+export interface CsvOptions {
+  /** Most data records to read (default: no limit). Bounds memory for a large export. */
+  readonly maxRecords?: number;
 }
 
 const DELIMITERS = [';', ',', '\t', '|'] as const;
@@ -35,7 +42,9 @@ function detectDelimiter(text: string): string {
   return best;
 }
 
-export function parseCsv(input: string): ParsedCsv {
+export function parseCsv(input: string, options: CsvOptions = {}): ParsedCsv {
+  const maxRecords = options.maxRecords ?? Number.POSITIVE_INFINITY;
+  let truncated = false;
   const text = input.startsWith('﻿') ? input.slice(1) : input;
   const delimiter = detectDelimiter(text);
   const rows: string[][] = [];
@@ -43,18 +52,26 @@ export function parseCsv(input: string): ParsedCsv {
   let field = '';
   let quoted = false;
   let touched = false;
+  let quotedSeen = false;
   const endField = () => {
     row.push(field);
     field = '';
   };
   const endRow = () => {
     endField();
-    // A blank line is a row with one empty field: skip it.
-    if (!(row.length === 1 && row[0] === '' && !touched)) rows.push(row);
+    // A blank line, a whitespace-only line, or a line of bare delimiters has only empty fields and no quoted field: skip it.
+    const blank = !quotedSeen && row.every((f) => f.trim() === '');
+    if (!blank) rows.push(row);
     row = [];
     touched = false;
+    quotedSeen = false;
   };
   for (let i = 0; i < text.length; i++) {
+    // Header plus `maxRecords` records read: stop, and say there was more.
+    if (rows.length > maxRecords && row.length === 0 && field === '' && !touched) {
+      truncated = text.slice(i).trim() !== '';
+      break;
+    }
     const ch = text[i] as string;
     if (quoted) {
       if (ch === '"') {
@@ -65,6 +82,7 @@ export function parseCsv(input: string): ParsedCsv {
       } else field += ch;
     } else if (ch === '"' && field === '') {
       quoted = true;
+      quotedSeen = true;
       touched = true;
     } else if (ch === delimiter) {
       endField();
@@ -77,7 +95,7 @@ export function parseCsv(input: string): ParsedCsv {
       touched = true;
     }
   }
-  if (field !== '' || row.length > 0 || touched) endRow();
+  if (!truncated && rows.length <= maxRecords && (field !== '' || row.length > 0 || touched)) endRow();
   const [header = [], ...records] = rows;
-  return { delimiter, header: header.map((h) => h.trim()), records };
+  return { delimiter, header: header.map((h) => h.trim()), records, truncated };
 }

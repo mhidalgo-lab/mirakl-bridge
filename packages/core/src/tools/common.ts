@@ -10,14 +10,17 @@ import { ORDER_STATES } from '../mirakl/normalize.ts';
 /** Mirakl identifiers: order ids, commercial ids, SKUs, codes. No commas (lists are comma-joined), no spaces. */
 const ID_RE = /^[A-Za-z0-9_.:/-]{1,100}$/;
 const CODE_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
-const DATETIME_RE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]{5,18}(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+const DATETIME_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
 const id = (what: string) =>
   z.string().regex(ID_RE, `${what}: letters, digits, - _ . : / only, no commas or spaces`);
 
 export const connectionArg: z.ZodOptional<z.ZodString> = z
   .string()
-  .max(32)
+  .regex(
+    /^[a-z][a-z0-9_-]{0,31}$/,
+    'a connection name: lower-case letters, digits, - and _, up to 32 characters',
+  )
   .optional()
   .describe('Connection name, e.g. "prod". Default: the default connection; whoami lists them.');
 

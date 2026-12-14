@@ -8,6 +8,7 @@ import { callMirakl } from '../../mirakl/client.ts';
 import type { Connection } from '../../mirakl/connection.ts';
 import { arr, num, obj, str } from '../../mirakl/normalize.ts';
 import { THREAD, THREADS } from '../../mirakl/operations.ts';
+import { CUSTOMER_TEXT_HIDDEN, CUSTOMER_TEXT_NOTE } from '../../mirakl/order-details.ts';
 import { shapeResult } from '../../output/result.ts';
 import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
@@ -28,30 +29,49 @@ const ENTITY_TYPES = {
   operator: 'SELLER_OPERATOR',
 } as const;
 
-/** What we call a customer when the connection does not show customer data. */
-const CUSTOMER_WORD = 'customer';
+/** Participant types whose names, ids and words are not customer data. Anything else, or no type, counts as a customer. */
+const STAFF_TYPES: ReadonlySet<string> = new Set(['SHOP', 'OPERATOR']);
+const isStaff = (type: string | undefined): boolean =>
+  type !== undefined && STAFF_TYPES.has(type.toUpperCase());
 
 interface Party {
   readonly type: string | undefined;
   readonly id: string | undefined;
   readonly name: string | undefined;
+  /** Whether this party's identity and words may be shown on this connection. */
+  readonly visible: boolean;
 }
 
-/** A participant or sender; a customer is anonymous unless this connection turns customer data on. */
+/**
+ * A participant or sender. Unless this connection turns customer data on, only a known SHOP or OPERATOR shows its name
+ * and id; a customer, a missing type and an unknown type fail closed (ADR-0013).
+ */
 function party(value: unknown, conn: Connection): Party {
   const p = obj(value);
   const type = str(p['type']);
   const rawId = p['id'];
   const id = typeof rawId === 'string' || typeof rawId === 'number' ? String(rawId) : undefined;
-  if (type?.toUpperCase() === 'CUSTOMER' && conn.customerData !== true)
-    return { type, id: undefined, name: CUSTOMER_WORD };
-  return { type, id, name: str(p['display_name']) };
+  const visible = conn.customerData === true || isStaff(type);
+  if (!visible) return { type, id: undefined, name: CUSTOMER_TEXT_HIDDEN, visible };
+  return { type, id, name: str(p['display_name']), visible };
 }
 
 const partyText = (p: Party): string | undefined => {
   if (p.name === undefined && p.id === undefined) return undefined;
   return p.id === undefined ? p.name : `${p.name ?? ''} (${p.id})`.trim();
 };
+
+/** The topic is free text a customer may have typed: shown only when every participant is known staff. */
+function topicFor(
+  t: Record<string, unknown>,
+  conn: Connection,
+): { value: string | undefined; hidden: boolean } {
+  const topic = topicOf(t);
+  if (topic === undefined || conn.customerData === true) return { value: topic, hidden: false };
+  const people = arr(t['current_participants']).map((x) => party(x, conn));
+  const ok = people.length > 0 && people.every((x) => x.visible);
+  return ok ? { value: topic, hidden: false } : { value: CUSTOMER_TEXT_HIDDEN, hidden: true };
+}
 
 function firstEntity(t: Record<string, unknown>): { type?: string; id?: string; label?: string } {
   const e = obj(arr(t['entities'])[0]);
@@ -138,13 +158,16 @@ export const listThreads: ToolDefinition = defineTool({
       args.needs_reply === true
         ? page.filter((t) => hasText(obj(t['metadata'])['shop_reply_needed_since']))
         : page;
+    let hiddenAny = false;
     const rows = kept.map((t) => {
       const meta = obj(t['metadata']);
       const e = firstEntity(t);
       const sender = party(meta['last_sender'], conn);
+      const topic = topicFor(t, conn);
+      hiddenAny ||= topic.hidden;
       return {
         thread_id: str(t['id']),
-        topic: topicOf(t),
+        topic: topic.value,
         entity_type: e.type,
         entity_id: e.id,
         entity_label: e.label,
@@ -155,12 +178,16 @@ export const listThreads: ToolDefinition = defineTool({
       };
     });
     const next = str(body['next_page_token']);
-    const nextCursor = next === undefined ? undefined : encodeCursor(next, 1, binding);
+    const tokenOk = next !== undefined && next.length <= 512 && /^[\x21-\x7e]+$/.test(next);
+    const nextCursor = tokenOk ? encodeCursor(next, 1, binding) : undefined;
     const notes: string[] = [];
+    if (next !== undefined && !tokenOk)
+      notes.push('Mirakl sent a next-page token this tool cannot use; paging stops here.');
     if (args.needs_reply === true)
       notes.push(
         `needs_reply was applied to this page of ${page.length} thread(s) Mirakl returned; ${nextCursor === undefined ? 'there are no more pages' : 'follow nextCursor for more'}.`,
       );
+    if (hiddenAny) notes.push(CUSTOMER_TEXT_NOTE);
     if (rows.length === 0 && cursor === undefined && nextCursor === undefined)
       notes.push('No threads match. Widen updated_from or remove a filter.');
     return shapeResult(ctx, {
@@ -184,7 +211,7 @@ export const getThread: ToolDefinition = defineTool({
   name: 'get_thread',
   title: 'Get a message thread',
   description:
-    'Read one message thread by thread id: all the messages in the thread, each with date, sender, recipients and text, plus topic, what it is about and participants. Attachments are listed by name and size, never downloaded. Customer names show only when the connection allows customer data. Thread ids come from list_threads. Not paged.',
+    'Read one message thread by thread id: all the messages in the thread, each with date, sender, recipients and text, plus topic, what it is about and participants. Attachments are listed by name and size, never downloaded. Customer names, topics and message text show only when the connection allows customer data; shop and operator messages always show. Thread ids come from list_threads. Not paged.',
   kind: 'read',
   group: 'messages',
   roles: ['operator', 'seller'],
@@ -211,8 +238,10 @@ export const getThread: ToolDefinition = defineTool({
     const t = obj(data);
     const e = firstEntity(t);
     const meta = obj(t['metadata']);
+    let hiddenAny = false;
     const participants = arr(t['current_participants']).map((p) => {
       const x = party(p, conn);
+      hiddenAny ||= !x.visible;
       return { type: x.type, id: x.id, name: x.name };
     });
     const attachments: Array<{
@@ -224,6 +253,8 @@ export const getThread: ToolDefinition = defineTool({
       const r = obj(m);
       const from = party(r['from'], conn);
       const id = str(r['id']);
+      const rawBody = str(r['body']);
+      if (!from.visible) hiddenAny = true;
       for (const a of arr(r['attachments'])) {
         const att = obj(a);
         attachments.push({ message_id: id, name: str(att['name']), size: num(att['size']) });
@@ -234,11 +265,15 @@ export const getThread: ToolDefinition = defineTool({
         sender_type: from.type,
         sender: from.name,
         recipients: arr(r['to'])
-          .map((p) => partyText(party(p, conn)))
+          .map((p) => {
+            const x = party(p, conn);
+            hiddenAny ||= !x.visible;
+            return partyText(x);
+          })
           .filter((x): x is string => x !== undefined)
           .join('; '),
         attachments: arr(r['attachments']).length,
-        body: str(r['body']),
+        body: rawBody === undefined || from.visible ? rawBody : CUSTOMER_TEXT_HIDDEN,
       };
     });
     const total = num(meta['total_count']);
@@ -247,9 +282,12 @@ export const getThread: ToolDefinition = defineTool({
       notes.push(`Mirakl returned ${messages.length} of ${total} messages.`);
     if (attachments.length > 0)
       notes.push('Attachments are listed by name and size; this tool never downloads them.');
+    const topic = topicFor(t, conn);
+    if (topic.hidden) hiddenAny = true;
+    if (hiddenAny) notes.push(CUSTOMER_TEXT_NOTE);
     const details = [
       { field: 'thread_id', value: str(t['id']) },
-      { field: 'topic', value: topicOf(t) },
+      { field: 'topic', value: topic.value },
       { field: 'entity_type', value: e.type },
       { field: 'entity_id', value: e.id },
       { field: 'entity_label', value: e.label },

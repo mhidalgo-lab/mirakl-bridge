@@ -15,6 +15,8 @@ import {
 import {
   CANCELLATION_COLUMNS,
   CUSTOM_FIELD_COLUMNS,
+  CUSTOMER_TEXT_HIDDEN,
+  CUSTOMER_TEXT_NOTE,
   cancellationRows,
   customFieldRows,
   DOCUMENT_COLUMNS,
@@ -32,6 +34,7 @@ import {
   commercialIdArg,
   connectionArg,
   formatArg,
+  mayRead,
   notEnabledNote,
   orderIdArg,
   resolveConnection,
@@ -100,13 +103,16 @@ export const getOrder: ToolDefinition = defineTool({
     const commercialIds = [
       ...new Set(summaries.map((o) => o.commercial_id).filter((x): x is string => x !== undefined)),
     ];
+    // Returns are read through list_returns' API: only for a caller who holds that tool.
+    const returnsGranted = mayRead(ctx, 'list_returns');
     const returns =
-      args.include_returns && commercialIds.length > 0
+      args.include_returns && returnsGranted && commercialIds.length > 0
         ? await fetchReturns(ctx, conn, { order_commercial_id: commercialIds.slice(0, 20) })
         : undefined;
     const returnRows =
-      returns?.returns.map(returnRow).filter((r) => r.order_id === undefined || ids.includes(r.order_id)) ??
-      [];
+      returns?.returns
+        .map((x) => returnRow(x, conn.customerData === true))
+        .filter((r) => r.order_id === undefined || ids.includes(r.order_id)) ?? [];
     const incidents = orders.flatMap(incidentRows);
     const refunds = orders.flatMap(refundRows);
     const cancellations = orders.flatMap(cancellationRows);
@@ -120,7 +126,12 @@ export const getOrder: ToolDefinition = defineTool({
     if (documents?.unavailable) notes.push(notEnabledNote('Order documents'));
     if (definitions?.unavailable)
       notes.push(`${notEnabledNote('Custom field definitions')} Fields are shown by code, without labels.`);
+    if (args.include_returns && !returnsGranted)
+      notes.push('Returns were not read: this connection does not grant list_returns.');
+    else if (args.include_returns && commercialIds.length === 0)
+      notes.push('Returns were not looked up: no order carries a commercial id to search them by.');
     if (returns?.unavailable) notes.push(notEnabledNote('Returns'));
+    if (returnRows.some((r) => r.description === CUSTOMER_TEXT_HIDDEN)) notes.push(CUSTOMER_TEXT_NOTE);
     if (returns?.nextToken !== undefined)
       notes.push(
         'More returns exist than one page shows; use list_returns with commercial_id to page through them.',

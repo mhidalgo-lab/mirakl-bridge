@@ -128,9 +128,10 @@ describe('list_accounting_documents', () => {
     const t = await connect(new FakeMirakl(), [accountingOperator()]);
     const r = await t.call('list_accounting_documents');
     expect(r.isError, r.text).toBe(false);
-    expect(r.structured?.['totalCount']).toBe(INVOICES.length);
+    const autos = INVOICES.filter((i) => i['type'] === 'AUTO_INVOICE');
+    expect(r.structured?.['totalCount']).toBe(autos.length);
     const items = r.structured?.['items'] as Array<Record<string, unknown>>;
-    expect(items.map((i) => i['document_id'])).toEqual(INVOICES.map((i) => String(i['invoice_id'])));
+    expect(items.map((i) => i['document_id'])).toEqual(autos.map((i) => String(i['invoice_id'])));
     expect(items[0]).toMatchObject({
       type: 'AUTO_INVOICE',
       currency: 'USD',
@@ -139,7 +140,8 @@ describe('list_accounting_documents', () => {
       payment_state: 'PAID',
     });
     expect(t.fake.apiRequests).toHaveLength(1);
-    expect(t.fake.apiRequests[0]?.query.get('type')).toBe('ALL');
+    // No `type` is sent: Mirakl's own default (AUTO_INVOICE) applies; `ALL` is not a documented value.
+    expect(t.fake.apiRequests[0]?.query.has('type')).toBe(false);
     expect(t.fake.apiRequests.length).toBeLessThanOrEqual(cost('list_accounting_documents'));
   });
 
@@ -156,7 +158,7 @@ describe('list_accounting_documents', () => {
     expect(q?.get('shop')).toBe('2001');
     expect(q?.get('type')).toBe('MANUAL_CREDIT');
     expect(q?.get('start_date')).toBe('2026-12-01');
-    expect(q?.get('end_date')).toBe('2026-12-31');
+    expect(q?.get('end_date')).toBe('2026-12-31T23:59:59Z');
   });
 
   it('pages with an offset cursor', async () => {

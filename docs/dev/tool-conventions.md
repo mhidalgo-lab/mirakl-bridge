@@ -42,6 +42,11 @@ test fails when two descriptions share too many words. Run `pnpm eval:router` af
 
 - Resolve the connection with `resolveConnection(ctx, args, roles)`; refuse operator-only arguments with
   `operatorOnly`; name the connection in the summary (`where(conn)`).
+- `shop_name` resolves against the shop list (`resolveShopFilter`): it works only for a caller who holds
+  `list_shops` (otherwise pass the shop id), says in a note when the match was partial or the list was cut at the
+  page cap, and keys its cache on `conn.credentialId`. Customer-written text (thread topics and bodies, return
+  descriptions) is hidden unless `conn.customerData === true` (ADR-0013); composites reading orders' returns do so
+  only for a caller who holds `list_returns` (`mayRead`).
 - Every upstream request goes through `callMirakl` with an operation from `mirakl/operations.ts`.
 - Declare `cost` as the worst case; `tools.test.ts` measures it.
 - Degrade, do not fail, when an optional part is unavailable (an API not enabled): say so in a note and mark the

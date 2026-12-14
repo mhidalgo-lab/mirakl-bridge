@@ -78,7 +78,7 @@ describe('list_threads', () => {
 
 describe('get_thread', () => {
   it('returns messages and lists attachments without downloading', async () => {
-    const t = await connect();
+    const t = await connect(undefined, [{ ...operatorConnection(), customerData: true }]);
     const r = await t.call('get_thread', { thread_id: T1 });
     expect(r.isError, r.text).toBe(false);
     expect(r.structured?.['messages']).toHaveLength(2);

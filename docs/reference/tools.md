@@ -168,7 +168,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 
 ## list_offers
 
-**List or export offers in bulk.** List offers in bulk, as an export: for an operator every offer changed since a date (updated_from required, at most 30 days back; optional shop_ids filter), for a seller the shop's own offers. One row per offer with price, stock, state and shop; deleted and inactive offers show in the delta. Use get_product_offers to compare sellers of given products, get_offer for one offer id. Paged: pass nextCursor back as cursor. The delta is capped by limit and says how many rows it read.
+**List or export offers in bulk.** List offers in bulk, as an export: for an operator every offer changed since a date (updated_from required, at most 30 days back; optional shop_ids filter), for a seller the shop's own offers. One row per offer with price, stock, state and shop; deleted and inactive offers show in the delta. Use get_product_offers to compare sellers of given products, get_offer for one offer id. Paged: pass nextCursor back as cursor. The delta shows up to limit rows and says how many rows it read, which limit does not reduce.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -228,14 +228,14 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 
 ## list_product_imports
 
-**List product, offer and price imports.** List recent file imports and their progress: product (catalog) imports by default, or offer or price imports; stock imports have no list. Shows progress (waiting, running, complete, failed), rows read and rejected; filter by shop (id or name), date or status. Use it to spot failed imports. Details and rejection lines of one: get_import_status. Paged: pass nextCursor back as cursor. Offers and prices only; products come in one list.
+**List product, offer and price imports.** List recent file imports and their progress: product (catalog) imports by default, or offer or price imports; stock imports have no list. Shows progress (waiting, running, complete, failed), rows read and rejected; filter by date or status, and, with an operator credential, by shop (id or name). Use it to spot failed imports. Details and rejection lines of one: get_import_status. Paged: pass nextCursor back as cursor. Offers and prices only; products come in one list.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
 | `kind` | `products` \| `offers` \| `prices` |  | Which imports: products (default), offers or prices. Stock imports: get_import_status. |
 | `status` | string |  | Only imports in this status, e.g. FAILED or COMPLETE. |
-| `shop_id` | integer |  | One shop (seller) id, e.g. 2001. |
+| `shop_id` | integer |  | Only imports of this shop id, e.g. 2001. Operator only. |
 | `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble" (case and accents ignored). Not with the id. Operator only. |
 | `updated_from` | string |  | Imports changed on or after, ISO 8601, e.g. 2026-01-31. |
 | `cursor` | string |  | nextCursor from the previous page. |
@@ -269,7 +269,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 
 ## get_thread
 
-**Get a message thread.** Read one message thread by thread id: all the messages in the thread, each with date, sender, recipients and text, plus topic, what it is about and participants. Attachments are listed by name and size, never downloaded. Customer names show only when the connection allows customer data. Thread ids come from list_threads. Not paged.
+**Get a message thread.** Read one message thread by thread id: all the messages in the thread, each with date, sender, recipients and text, plus topic, what it is about and participants. Attachments are listed by name and size, never downloaded. Customer names, topics and message text show only when the connection allows customer data; shop and operator messages always show. Thread ids come from list_threads. Not paged.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -286,8 +286,8 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | `shop_id` | integer |  | Only this shop (seller) id, e.g. 2001. Operator only. |
 | `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble" (case and accents ignored). Not with the id. Operator only. |
 | `created_from` | string |  | Documents created on or after, ISO 8601, e.g. 2026-01-31. |
-| `created_to` | string |  | Documents created on or before, ISO 8601, e.g. 2026-01-31. |
-| `kind` | `ALL` \| `AUTO_INVOICE` \| `AUTO_INVOICE_V2` \| `MANUAL_INVOICE` \| `MANUAL_CREDIT` |  | Document type, e.g. MANUAL_CREDIT (a credit note). Default: ALL (every type). |
+| `created_to` | string |  | Documents created on or before (a date alone covers that whole day, up to 23:59:59 UTC), ISO 8601, e.g. 2026-01-31. |
+| `kind` | `AUTO_INVOICE` \| `AUTO_INVOICE_V2` \| `MANUAL_INVOICE` \| `MANUAL_CREDIT` |  | Document type, e.g. MANUAL_CREDIT (a credit note). Default: AUTO_INVOICE, Mirakl's own default; there is no "every type" value, so call once per type. |
 | `limit` | integer |  | Rows per page (1-100), e.g. 50. |
 | `cursor` | string |  | nextCursor from the previous page. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |

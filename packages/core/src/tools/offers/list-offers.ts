@@ -4,7 +4,7 @@
 // shop. The asynchronous export (OF52/OF53) starts with a POST and is out of reach in v1; MCP Tasks (P8-10) may carry
 // it later.
 import { z } from 'zod';
-import { ErrorCode, MbError } from '../../errors.ts';
+import { ErrorCode, isMbError, MbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import { parseCsv } from '../../mirakl/csv.ts';
 import { arr, obj, offerRow } from '../../mirakl/normalize.ts';
@@ -47,16 +47,24 @@ const COLUMNS = [
 /** Header names an export may use for each column (compared lower-case with `-` and spaces as `_`). */
 const ALIASES: Readonly<Record<(typeof COLUMNS)[number], readonly string[]>> = {
   offer_id: ['offer_id', 'offerid'],
-  product_sku: ['product_sku', 'product_id', 'product_sku_id'],
-  offer_sku: ['shop_sku', 'offer_sku', 'sku'],
+  product_sku: ['product_sku', 'productsku', 'product_id', 'productid', 'product_sku_id'],
+  offer_sku: ['shop_sku', 'shopsku', 'offer_sku', 'offersku', 'sku'],
   shop_id: ['shop_id', 'shopid'],
-  shop_name: ['shop_name'],
-  active: ['active', 'is_active'],
-  state: ['state', 'state_code'],
-  price: ['price', 'total_price'],
-  currency: ['currency', 'currency_iso_code'],
+  shop_name: ['shop_name', 'shopname'],
+  active: ['active', 'is_active', 'isactive'],
+  state: ['state', 'state_code', 'statecode'],
+  price: ['price', 'total_price', 'totalprice'],
+  currency: ['currency', 'currency_iso_code', 'currencyisocode'],
   quantity: ['quantity', 'qty', 'stock'],
-  updated: ['updated', 'last_updated', 'date_updated', 'last_modified'],
+  updated: [
+    'updated',
+    'last_updated',
+    'lastupdated',
+    'date_updated',
+    'dateupdated',
+    'last_modified',
+    'lastmodified',
+  ],
 };
 
 const input = z.object({
@@ -87,9 +95,30 @@ function number(value: string | undefined, decimalComma: boolean): number | unde
   return Number.isFinite(n) ? n : undefined;
 }
 
+/** Most records read from one export: bounds memory when the response is large but under the byte cap. */
+export const OFFER_EXPORT_MAX_RECORDS = 200_000;
+
+export interface OfferExport {
+  readonly rows: Row[];
+  /** Reading stopped at the record cap: the export had more records. */
+  readonly truncated: boolean;
+  /** Rows whose price text was present but is not a plain number (a thousands separator, a currency sign ...). */
+  readonly unparsedPrices: number;
+  /** The header has a column we recognise as the shop id (a shop filter needs it). */
+  readonly hasShopColumn: boolean;
+}
+
 /** Offer rows from an OF51 export; undefined when the header has none of the columns we know. */
 export function exportRows(text: string): Row[] | undefined {
-  const { header, records, delimiter } = parseCsv(text);
+  return readOfferExport(text)?.rows;
+}
+
+/**
+ * Offer rows from an OF51 export, with what could not be read. Prices are plain decimals: a `,` decimal mark is
+ * accepted only when the file is `;`-delimited, and a thousands separator or currency sign makes the price unparsed.
+ */
+export function readOfferExport(text: string): OfferExport | undefined {
+  const { header, records, delimiter, truncated } = parseCsv(text, { maxRecords: OFFER_EXPORT_MAX_RECORDS });
   const index = new Map<string, number>();
   header.forEach((h, i) => {
     const k = normHeader(h);
@@ -108,13 +137,17 @@ export function exportRows(text: string): Row[] | undefined {
   >;
   if (Object.values(at).every((i) => i === undefined)) return undefined;
   const comma = delimiter === ';';
-  return records.map((rec) => {
+  let unparsedPrices = 0;
+  const rows = records.map((rec) => {
     const get = (c: (typeof COLUMNS)[number]): string | undefined => {
       const i = at[c];
       const v = i === undefined ? undefined : rec[i];
       return v === undefined || v.trim() === '' ? undefined : v.trim();
     };
     const active = get('active')?.toLowerCase();
+    const priceText = get('price');
+    const price = number(priceText, comma);
+    if (priceText !== undefined && price === undefined) unparsedPrices++;
     return {
       offer_id: number(get('offer_id'), false),
       product_sku: get('product_sku'),
@@ -123,18 +156,19 @@ export function exportRows(text: string): Row[] | undefined {
       shop_name: get('shop_name'),
       active: active === 'true' ? true : active === 'false' ? false : undefined,
       state: get('state'),
-      price: number(get('price'), comma),
+      price,
       currency: get('currency'),
       quantity: number(get('quantity'), comma),
       updated: get('updated'),
     };
   });
+  return { rows, truncated, unparsedPrices, hasShopColumn: at.shop_id !== undefined };
 }
 
 export const listOffers: ToolDefinition = defineTool({
   name: 'list_offers',
   title: 'List or export offers in bulk',
-  description: `List offers in bulk, as an export: for an operator every offer changed since a date (updated_from required, at most ${OFFER_EXPORT_MAX_DAYS} days back; optional shop_ids filter), for a seller the shop's own offers. One row per offer with price, stock, state and shop; deleted and inactive offers show in the delta. Use get_product_offers to compare sellers of given products, get_offer for one offer id. Paged: pass nextCursor back as cursor. The delta is capped by limit and says how many rows it read.`,
+  description: `List offers in bulk, as an export: for an operator every offer changed since a date (updated_from required, at most ${OFFER_EXPORT_MAX_DAYS} days back; optional shop_ids filter), for a seller the shop's own offers. One row per offer with price, stock, state and shop; deleted and inactive offers show in the delta. Use get_product_offers to compare sellers of given products, get_offer for one offer id. Paged: pass nextCursor back as cursor. The delta shows up to limit rows and says how many rows it read, which limit does not reduce.`,
   kind: 'read',
   group: 'offers',
   roles: ['operator', 'seller'],
@@ -147,7 +181,7 @@ export const listOffers: ToolDefinition = defineTool({
     if (shops.kind === 'ambiguous') return shops.output;
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'list_offers', connection: conn.name, ...question, limit });
-    const notes: string[] = [];
+    const notes: string[] = [...shops.notes];
 
     if (args.updated_from === undefined && conn.role === 'operator')
       throw new MbError(
@@ -222,11 +256,25 @@ export const listOffers: ToolDefinition = defineTool({
           hint: `Use a date within the last ${OFFER_EXPORT_MAX_DAYS} days and move it forward in steps, or ask for one product with get_product_offers.`,
         },
       );
-    const { data } = await callMirakl<string>(ctx, conn, OFFERS_EXPORT, {
-      query: { last_request_date: args.updated_from },
-    });
-    const all = exportRows(typeof data === 'string' ? data : '');
-    if (all === undefined)
+    let data: string;
+    try {
+      ({ data } = await callMirakl<string>(ctx, conn, OFFERS_EXPORT, {
+        query: { last_request_date: args.updated_from },
+      }));
+    } catch (error) {
+      if (isMbError(error) && error.code === ErrorCode.LimitResponseTooLarge)
+        throw new MbError(
+          ErrorCode.LimitResponseTooLarge,
+          'The offer export since that date is larger than the response limit.',
+          {
+            hint: 'Move updated_from later (a shorter window) and read the delta in steps. limit does not help: it caps rows shown, not the export size.',
+          },
+        );
+      throw error;
+    }
+    const read = readOfferExport(typeof data === 'string' ? data : '');
+    const all = read?.rows;
+    if (read === undefined || all === undefined)
       throw new MbError(
         ErrorCode.UpstreamError,
         'The offer export has a header this tool does not recognise.',
@@ -235,6 +283,14 @@ export const listOffers: ToolDefinition = defineTool({
         },
       );
     const ids = shops.ids;
+    if (ids !== undefined && !read.hasShopColumn)
+      throw new MbError(
+        ErrorCode.UpstreamError,
+        'The offer export has no shop id column this tool recognises, so it cannot be filtered by shop.',
+        {
+          hint: 'Leave out shop_ids and shop_name, or read a shop with get_shop and its offers with get_product_offers.',
+        },
+      );
     const matched =
       ids === undefined
         ? all
@@ -248,6 +304,14 @@ export const listOffers: ToolDefinition = defineTool({
       notes.push(
         `Showing ${rows.length} of ${matched.length} changed offer(s). Raise limit (up to 100), narrow updated_from, or filter with shop_ids.`,
       );
+    if (read.truncated)
+      notes.push(
+        `The export was cut at ${OFFER_EXPORT_MAX_RECORDS} records: more changed offers exist. Move updated_from later to read the rest.`,
+      );
+    if (read.unparsedPrices > 0)
+      notes.push(
+        `${read.unparsedPrices} row(s) have a price this tool could not read as a plain number (shown empty). Prices accept a dot decimal mark, or a comma in a ;-delimited file, with no thousands separator.`,
+      );
     if (rows.length === 0) notes.push('No offers changed since that date.');
     return shapeResult(ctx, {
       summary: `${rows.length} of ${matched.length} offer(s) changed since ${args.updated_from} on ${where(conn)}; ${all.length} row(s) read.`,
@@ -260,6 +324,8 @@ export const listOffers: ToolDefinition = defineTool({
         rowsRead: all.length,
         rowsMatched: matched.length,
         rowsShown: rows.length,
+        exportTruncated: read.truncated,
+        unparsedPrices: read.unparsedPrices,
       },
       meta: { rows: rows.length },
     });
