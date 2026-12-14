@@ -40,6 +40,10 @@ const CALLS: Array<[string, Record<string, unknown>]> = [
   ['get_import_status', { kind: 'stocks', import_id: 'sto-8001' }],
   ['list_offers', { updated_from: new Date(Date.now() - 86_400_000).toISOString() }],
   ['list_offers', { connection: 'seller' }],
+  ['report_shop_health', {}],
+  ['report_shop_health', { shop_id: 2002 }],
+  ['report_import_triage', { limit: 5 }],
+  ['report_import_triage', { kind: 'prices' }],
 ];
 
 describe('hostile marketplace text', () => {

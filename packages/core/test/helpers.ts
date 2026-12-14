@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { buildMcpServer, CORE_TOOLS, type Connection, type ToolContext } from '../src/index.ts';
+import {
+  buildMcpServer,
+  CORE_TOOLS,
+  type Connection,
+  type Limits,
+  type ToolContext,
+  type ToolDefinition,
+} from '../src/index.ts';
 import { FakeMirakl, testContext } from './harness/index.ts';
 
 export interface Connected {
@@ -22,12 +29,17 @@ export interface CallResult {
 export async function connect(
   fake: FakeMirakl = new FakeMirakl(),
   connections?: readonly Connection[],
+  options: { tools?: readonly ToolDefinition[]; limits?: Partial<Limits> } = {},
 ): Promise<Connected> {
   const contexts: ToolContext[] = [];
   const server = buildMcpServer({
-    tools: CORE_TOOLS,
+    tools: options.tools ?? CORE_TOOLS,
     contextFor: () => {
-      const ctx = testContext({ fetch: fake.fetch, ...(connections === undefined ? {} : { connections }) });
+      const ctx = testContext({
+        fetch: fake.fetch,
+        ...(options.limits === undefined ? {} : { limits: options.limits }),
+        ...(connections === undefined ? {} : { connections }),
+      });
       contexts.push(ctx);
       return ctx;
     },

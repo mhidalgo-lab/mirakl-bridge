@@ -29,6 +29,8 @@ description: How to answer questions about a Mirakl marketplace (orders and thei
 | "Which invoices / credit notes does shop X have?" (only when accounting is on) | `list_accounting_documents` |
 | "Which product / offer / price imports failed?" | `list_product_imports` with `kind` |
 | "Why did import N fail?" (products, offers, prices, stocks) | `get_import_status` |
+| "How is shop X doing?" / "Which shops need attention?" (operator) | `report_shop_health` (`shop_id` or `limit`) |
+| "Which imports failed recently and why?" (grouped reasons, next step) | `report_import_triage` |
 
 ## Ids
 

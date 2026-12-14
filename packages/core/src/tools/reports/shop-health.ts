@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: Apache-2.0
+// Composite report: how one shop, or the shops that most need attention, are doing. Everything is counted from what
+// Mirakl returned (orders, imports, the shop list) in a fixed number of requests, whatever the number of shops: the
+// marketplace-wide queries are read once (one page each) and grouped by shop here, instead of asking per shop.
+// Summaries and notes carry counts and codes only; shop names stay inside the enveloped blocks (ADR-0008).
+import { z } from 'zod';
+import { ErrorCode, MbError } from '../../errors.ts';
+import { callMirakl } from '../../mirakl/client.ts';
+import { arr, num, obj, orderRow, str } from '../../mirakl/normalize.ts';
+import { OFFER_IMPORTS, ORDERS, PRODUCT_IMPORTS, SHOPS } from '../../mirakl/operations.ts';
+import { shapeResult } from '../../output/result.ts';
+import { defineTool, type ToolDefinition } from '../../tool.ts';
+import {
+  connectionArg,
+  dateTimeArg,
+  formatArg,
+  limitArg,
+  resolveConnection,
+  shopIdArg,
+  where,
+} from '../common.ts';
+import { COVERAGE_COLUMNS, type CoverageRow, readPart } from './read-part.ts';
+
+const DAY_MS = 86_400_000;
+/** Imports are read for this many days when `updated_from` is not given. */
+export const DEFAULT_WINDOW_DAYS = 7;
+const PAGE = 100;
+const FAILED_IMPORT = new Set(['FAILED', 'TRANSFORMATION_FAILED']);
+const CODE_RE = /^[A-Z][A-Z0-9_]{0,39}$/;
+
+/** The ranking score, documented in the tool description: late and incident weigh 3, failed imports 2, waiting 1. */
+export function healthScore(c: {
+  late: number;
+  incidents: number;
+  waiting: number;
+  failedImports: number;
+  notOpen: boolean;
+}): number {
+  return 3 * c.late + 3 * c.incidents + c.waiting + 2 * c.failedImports + (c.notOpen ? 5 : 0);
+}
+
+const COLUMNS = [
+  'shop_id',
+  'shop_name',
+  'state',
+  'waiting_acceptance',
+  'late_shipping',
+  'open_incidents',
+  'failed_imports',
+  'offers',
+  'score',
+  'issues',
+  'who_must_act',
+] as const;
+
+type CountMap = Map<number, number>;
+const bump = (m: CountMap, id: number | undefined) => {
+  if (id !== undefined) m.set(id, (m.get(id) ?? 0) + 1);
+};
+const unknownOr = (m: CountMap | undefined, id: number): number | 'unknown' =>
+  m === undefined ? 'unknown' : (m.get(id) ?? 0);
+
+export const reportShopHealth: ToolDefinition = defineTool({
+  name: 'report_shop_health',
+  title: 'Report shop health',
+  description:
+    'Report how one shop (shop_id) or the worst limit shops do: state, unaccepted orders, late shipments, open incidents, failed product and offer imports in the last 7 days (or since updated_from), offers and who must act (SHOP or OPERATOR). Worst shops rank by score: 3 per late shipment, 3 per incident, 1 per backlog order, 2 per failed import, 5 if not open; score 0 is left out. Counts come from one page of 100 orders per query (lower bounds, marked partial); no refunds. Lists what it could not read. Operator only. Cold call: up to 6 Mirakl requests. For one order use diagnose_order. Not paged.',
+  kind: 'read',
+  group: 'reports',
+  roles: ['operator'],
+  cost: 6,
+  reads: ['list_shops', 'search_orders', 'list_product_imports'],
+  inputSchema: z.object({
+    connection: connectionArg,
+    shop_id: shopIdArg.describe('One shop id to report on. Omit to rank the worst shops.'),
+    limit: limitArg(20, 5).describe('How many of the worst shops to show (1-20) when shop_id is not given.'),
+    updated_from: dateTimeArg('Failed imports counted from this date; default 7 days ago'),
+    format: formatArg,
+  }),
+  async handler(args, ctx) {
+    const conn = resolveConnection(ctx, args, ['operator']);
+    const now = ctx.clock.now();
+    const since = args.updated_from ?? new Date(now - DEFAULT_WINDOW_DAYS * DAY_MS).toISOString();
+    const single = args.shop_id !== undefined;
+    const shopFilter = single ? { shop_ids: [args.shop_id as number] } : {};
+    const coverage: CoverageRow[] = [];
+
+    // 1. The shop list: state, name and offer count.
+    const shops = await readPart(ctx, coverage, 'shops (state, offer count)', 'list_shops', async () => {
+      const { data } = await callMirakl(ctx, conn, SHOPS, {
+        query: { ...shopFilter, paginate: true, max: PAGE, offset: 0 },
+      });
+      const body = obj(data);
+      const rows = arr(body['shops']).map(obj);
+      const total = num(body['total_count']);
+      return {
+        value: rows,
+        partial:
+          total !== undefined && total > rows.length
+            ? `${rows.length} of ${total} shops read; shops beyond the first ${rows.length} show without state or name.`
+            : undefined,
+      };
+    });
+    if (single && shops !== undefined && shops.length === 0)
+      throw new MbError(ErrorCode.NotFound, `No shop with id ${args.shop_id} on ${where(conn)}.`, {
+        hint: 'Check the id with list_shops.',
+      });
+
+    // 2. Orders: three marketplace-wide queries, grouped by shop.
+    const orderPart = async (
+      part: string,
+      query: Record<string, string | boolean | number | readonly string[] | readonly number[]>,
+      measure: (rows: ReturnType<typeof orderRow>[]) => ReturnType<typeof orderRow>[],
+      exactFromTotal: boolean,
+    ): Promise<CountMap | undefined> =>
+      readPart(ctx, coverage, part, 'search_orders', async () => {
+        const { data } = await callMirakl(ctx, conn, ORDERS, {
+          query: { ...query, ...shopFilter, max: PAGE },
+        });
+        const body = obj(data);
+        const rows = arr(body['orders']).map(orderRow);
+        const total = num(body['total_count']);
+        const counts: CountMap = new Map();
+        for (const o of measure(rows)) bump(counts, o.shop_id);
+        const more = total !== undefined && total > rows.length;
+        // One shop's own total is exact; across shops only the page is grouped.
+        if (single && exactFromTotal && total !== undefined && args.shop_id !== undefined)
+          counts.set(args.shop_id, total);
+        return {
+          value: counts,
+          partial:
+            more && !(single && exactFromTotal)
+              ? `${rows.length} of ${total} orders read; counts are lower bounds.`
+              : undefined,
+        };
+      });
+    const waiting = await orderPart(
+      'orders waiting for acceptance',
+      { order_state_codes: ['WAITING_ACCEPTANCE'] },
+      (r) => r,
+      true,
+    );
+    const late = await orderPart(
+      'orders in shipping past the deadline',
+      { order_state_codes: ['SHIPPING'] },
+      (r) =>
+        r.filter((o) => {
+          const t = o.shipping_deadline === undefined ? Number.NaN : Date.parse(o.shipping_deadline);
+          return !Number.isNaN(t) && t < now;
+        }),
+      false,
+    );
+    const incidents = await orderPart('orders with an open incident', { has_incident: true }, (r) => r, true);
+
+    // 3. Failed imports in the window.
+    const failedProducts = await readPart(
+      ctx,
+      coverage,
+      'product imports',
+      'list_product_imports',
+      async () => {
+        const { data } = await callMirakl(ctx, conn, PRODUCT_IMPORTS, {
+          query: { last_request_date: since, ...(single ? { shop_id: args.shop_id } : {}) },
+        });
+        const counts: CountMap = new Map();
+        for (const t of arr(obj(data)['product_import_trackings']).map(obj))
+          if (FAILED_IMPORT.has(str(t['import_status']) ?? '')) bump(counts, num(t['shop_id']));
+        return { value: counts };
+      },
+    );
+    const failedOffers = await readPart(ctx, coverage, 'offer imports', 'list_product_imports', async () => {
+      const { data } = await callMirakl(ctx, conn, OFFER_IMPORTS, {
+        query: { start_date: since, ...(single ? { shop_id: args.shop_id } : {}) },
+      });
+      const body = obj(data);
+      const counts: CountMap = new Map();
+      for (const t of arr(body['data']).map(obj))
+        if (FAILED_IMPORT.has(str(t['status']) ?? '')) bump(counts, num(t['shop_id']));
+      return {
+        value: counts,
+        partial:
+          str(body['next_page_token']) === undefined
+            ? undefined
+            : 'Only the first page of offer imports was read.',
+      };
+    });
+    const importsRead = failedProducts !== undefined || failedOffers !== undefined;
+    const failedFor = (id: number): number | 'unknown' =>
+      importsRead ? (failedProducts?.get(id) ?? 0) + (failedOffers?.get(id) ?? 0) : 'unknown';
+
+    // 4. One row per shop, with the score and who must act.
+    const known = new Map<number, Record<string, unknown>>();
+    for (const s of shops ?? []) {
+      const id = num(s['shop_id']);
+      if (id !== undefined) known.set(id, s);
+    }
+    const ids = new Set<number>(single ? [args.shop_id as number] : []);
+    if (!single) {
+      for (const m of [waiting, late, incidents, failedProducts, failedOffers])
+        for (const id of m?.keys() ?? []) ids.add(id);
+      for (const [id, s] of known) {
+        const state = str(s['shop_state']);
+        if (state !== undefined && state !== 'OPEN') ids.add(id);
+      }
+    }
+    const rows = [...ids].map((id) => {
+      const s = known.get(id);
+      const rawState = s === undefined ? undefined : str(s['shop_state']);
+      const state = rawState !== undefined && CODE_RE.test(rawState) ? rawState : 'unknown';
+      const n = (m: CountMap | undefined) => (m === undefined ? 0 : (m.get(id) ?? 0));
+      const failed = (failedProducts?.get(id) ?? 0) + (failedOffers?.get(id) ?? 0);
+      const notOpen = state !== 'OPEN' && state !== 'unknown';
+      const issues: string[] = [];
+      if (n(late) > 0) issues.push('LATE_SHIPPING');
+      if (n(incidents) > 0) issues.push('OPEN_INCIDENT');
+      if (n(waiting) > 0) issues.push('WAITING_ACCEPTANCE');
+      if (failed > 0) issues.push('FAILED_IMPORTS');
+      if (notOpen) issues.push('SHOP_NOT_OPEN');
+      const who = [
+        ...(issues.some((i) => i !== 'SHOP_NOT_OPEN') ? ['SHOP'] : []),
+        ...(notOpen ? ['OPERATOR'] : []),
+      ];
+      const offers = s === undefined ? undefined : num(s['offers_count']);
+      return {
+        shop_id: id,
+        shop_name: s === undefined ? 'unknown' : (str(s['shop_name']) ?? 'unknown'),
+        state,
+        waiting_acceptance: unknownOr(waiting, id),
+        late_shipping: unknownOr(late, id),
+        open_incidents: unknownOr(incidents, id),
+        failed_imports: failedFor(id),
+        offers: offers ?? 'unknown',
+        score: healthScore({
+          late: n(late),
+          incidents: n(incidents),
+          waiting: n(waiting),
+          failedImports: failed,
+          notOpen,
+        }),
+        issues: issues.length > 0 ? issues.join(',') : 'NONE',
+        who_must_act: who.length > 0 ? who.join(',') : 'NONE',
+      };
+    });
+    rows.sort((a, b) => b.score - a.score || a.shop_id - b.shop_id);
+    const shown = single ? rows : rows.filter((r) => r.score > 0).slice(0, args.limit);
+
+    const notes = [
+      'Who must act: SHOP answers orders, ships, resolves incidents and fixes imports; OPERATOR reviews a shop that is suspended or closed, and arbitrates an incident the shop and customer cannot settle.',
+      'Refunds are not included: Mirakl reports them per order line, not as a count.',
+      ...(single ? [] : ['Shops scoring 0 are left out; the score is documented in the tool description.']),
+      ...(coverage.some((c) => c.status !== 'read')
+        ? ['Some parts were not read in full: see coverage; those columns show unknown or lower bounds.']
+        : []),
+    ];
+    const readCount = coverage.filter((c) => c.status === 'read').length;
+    return shapeResult(ctx, {
+      summary: `Shop health on ${where(conn)}: ${shown.length} shop(s) shown${single ? '' : ` of ${rows.length} with something to act on`}; ${readCount} of ${coverage.length} parts read in full (${ctx.budget.used} Mirakl requests).`,
+      notes,
+      format: args.format,
+      blocks: [
+        { source: 'shop health', rows: shown, columns: COLUMNS },
+        { source: 'coverage', rows: coverage, columns: COVERAGE_COLUMNS, format: 'table' },
+      ],
+      structured: {
+        connection: conn.name,
+        window: { importsSince: since },
+        items: shown,
+        coverage,
+        ...(single ? {} : { shopsWithIssues: rows.length }),
+      },
+      meta: { rows: shown.length },
+    });
+  },
+});
