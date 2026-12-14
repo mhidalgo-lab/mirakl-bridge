@@ -4,9 +4,16 @@
 import { arr, type Json, label, num, obj, str } from './normalize.ts';
 
 /** A reason code is quoted outside an envelope block only when it passes this strict pattern. */
-export const REASON_CODE_RE: RegExp = /^[A-Z_]{1,40}$/;
+export const REASON_CODE_RE: RegExp = /^[A-Z0-9_-]{1,40}$/;
 export const safeReasonCode = (v: string | undefined): string | undefined =>
   v !== undefined && REASON_CODE_RE.test(v) ? v : undefined;
+
+/** What stands in for customer-written text when the connection does not show customer data (ADR-0013). */
+export const CUSTOMER_TEXT_HIDDEN = '(hidden: customer data off)';
+
+/** The note that says why text is hidden and how to show it. */
+export const CUSTOMER_TEXT_NOTE =
+  'Customer-written text and names are hidden because customer data is off for this connection. To show them, set MB_CUSTOMER_DATA=true (environment mode) or customerData: true on the connection in MB_CONFIG, if your organisation allows it.';
 
 const clip = (v: string | undefined, max = 200): string | undefined =>
   v === undefined ? undefined : v.length > max ? `${v.slice(0, max)}...` : v;
@@ -265,7 +272,11 @@ export interface ReturnRow {
   readonly tracking_number: string | undefined;
 }
 
-export function returnRow(x: unknown): ReturnRow {
+/**
+ * One return as a row. The description is written by the customer, so it is shown only when `showCustomerText` is
+ * true (the connection turned customer data on); otherwise it is replaced by a marker. Fails closed.
+ */
+export function returnRow(x: unknown, showCustomerText = false): ReturnRow {
   const r = obj(x);
   const lines = arr(r['return_lines']);
   const tracking = obj(r['tracking']);
@@ -277,7 +288,12 @@ export function returnRow(x: unknown): ReturnRow {
     commercial_id: str(r['order_commercial_id']),
     reason_code: str(r['reason_code']),
     rejection_reason_code: str(r['rejection_reason_code']),
-    description: clip(str(r['description'])),
+    description:
+      str(r['description']) === undefined
+        ? undefined
+        : showCustomerText
+          ? clip(str(r['description']))
+          : CUSTOMER_TEXT_HIDDEN,
     created: str(r['date_created']),
     updated: str(r['last_updated']),
     lines: lines.length,

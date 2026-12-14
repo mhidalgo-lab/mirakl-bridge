@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
-import { REASON_CODE_RE, RETURN_COLUMNS, returnRow } from '../../mirakl/order-details.ts';
+import {
+  CUSTOMER_TEXT_HIDDEN,
+  CUSTOMER_TEXT_NOTE,
+  REASON_CODE_RE,
+  RETURN_COLUMNS,
+  returnRow,
+} from '../../mirakl/order-details.ts';
 import { shapeResult } from '../../output/result.ts';
 import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
@@ -60,7 +66,7 @@ export const listReturns: ToolDefinition = defineTool({
       return_last_updated_to: args.updated_to,
       page_token: typeof page.page === 'string' ? page.page : undefined,
     });
-    const rows = read.returns.map(returnRow);
+    const rows = read.returns.map((x) => returnRow(x, conn.customerData === true));
     const token = read.nextToken;
     const nextCursor =
       token !== undefined && token.length <= 512 && /^[\x21-\x7e]+$/.test(token)
@@ -70,6 +76,7 @@ export const listReturns: ToolDefinition = defineTool({
     if (read.unavailable) notes.push(notEnabledNote('Returns'));
     else if (rows.length === 0 && cursor === undefined)
       notes.push('No returns match. Widen the dates or remove a state or purchase filter.');
+    if (rows.some((r) => r.description === CUSTOMER_TEXT_HIDDEN)) notes.push(CUSTOMER_TEXT_NOTE);
     return shapeResult(ctx, {
       summary: read.unavailable
         ? `Returns are unavailable on ${where(conn)}.`

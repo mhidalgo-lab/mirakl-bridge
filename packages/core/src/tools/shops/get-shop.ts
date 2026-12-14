@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
-import { ErrorCode, MbError } from '../../errors.ts';
+import { ErrorCode, isMbError, MbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import { arr, num, obj, str } from '../../mirakl/normalize.ts';
 import { ACCOUNT, SHOP_DOCUMENTS, SHOPS } from '../../mirakl/operations.ts';
@@ -9,6 +9,7 @@ import { defineTool, type ToolDefinition } from '../../tool.ts';
 import {
   connectionArg,
   formatArg,
+  notEnabledNote,
   operatorOnly,
   resolveConnection,
   shopIdArg,
@@ -104,28 +105,40 @@ export const getShop: ToolDefinition = defineTool({
     }
     const shop = shopDetails(raw);
     const shopId = typeof shop['shop_id'] === 'number' ? shop['shop_id'] : requested;
-    const documents = args.include_documents
-      ? arr(
-          obj(
-            (
-              await callMirakl(
-                ctx,
-                conn,
-                SHOP_DOCUMENTS,
-                conn.role === 'operator' && shopId !== undefined ? { query: { shop_ids: [shopId] } } : {},
-              )
-            ).data,
-          )['shop_documents'],
-        ).map((d) => {
-          const r = obj(d);
-          return {
-            document_id: str(r['id']),
-            type: str(r['type']),
-            file_name: str(r['file_name']),
-            uploaded: str(r['date_uploaded']),
-          };
-        })
-      : [];
+    // S30 may be absent on an instance or refused for a credential: the profile still answers (as get_order does).
+    let documentsUnavailable = false;
+    let documentsData: unknown;
+    if (args.include_documents) {
+      try {
+        documentsData = (
+          await callMirakl(
+            ctx,
+            conn,
+            SHOP_DOCUMENTS,
+            conn.role === 'operator' && shopId !== undefined ? { query: { shop_ids: [shopId] } } : {},
+          )
+        ).data;
+      } catch (error) {
+        if (
+          !isMbError(error) ||
+          (error.code !== ErrorCode.NotFound && error.code !== ErrorCode.UpstreamForbidden)
+        )
+          throw error;
+        documentsUnavailable = true;
+      }
+    }
+    const documents =
+      args.include_documents && !documentsUnavailable
+        ? arr(obj(documentsData)['shop_documents']).map((d) => {
+            const r = obj(d);
+            return {
+              document_id: str(r['id']),
+              type: str(r['type']),
+              file_name: str(r['file_name']),
+              uploaded: str(r['date_uploaded']),
+            };
+          })
+        : [];
     const unknown = Object.entries(shop)
       .filter(([k, v]) => v === undefined && ['approval_rate', 'grade', 'state'].includes(k))
       .map(([k]) => k);
@@ -134,11 +147,13 @@ export const getShop: ToolDefinition = defineTool({
       value: value === undefined ? 'unknown' : value,
     }));
     return shapeResult(ctx, {
-      summary: `Shop ${shopId ?? '(own shop)'} on ${where(conn)}${typeof shop['state'] === 'string' ? '' : ': state unknown'}${args.include_documents ? `; ${documents.length} document(s) on file` : ''}.`,
+      summary: `Shop ${shopId ?? '(own shop)'} on ${where(conn)}${typeof shop['state'] === 'string' ? '' : ': state unknown'}${args.include_documents && !documentsUnavailable ? `; ${documents.length} document(s) on file` : ''}.`,
       notes: [
+        ...shops.notes,
         ...(unknown.length > 0
           ? [`Mirakl did not report: ${unknown.join(', ')}. Shown as unknown, not as zero.`]
           : []),
+        ...(documentsUnavailable ? [notEnabledNote('Shop documents')] : []),
         'Documents are metadata only; bank, billing and contact details are never shown.',
       ],
       format: args.format,
@@ -149,7 +164,11 @@ export const getShop: ToolDefinition = defineTool({
       structured: {
         connection: conn.name,
         shop,
-        ...(args.include_documents ? { documents } : {}),
+        ...(args.include_documents
+          ? documentsUnavailable
+            ? { documents: [], documentsAvailable: false }
+            : { documents, documentsAvailable: true }
+          : {}),
       },
     });
   },
