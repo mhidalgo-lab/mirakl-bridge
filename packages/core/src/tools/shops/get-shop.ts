@@ -6,13 +6,23 @@ import { arr, num, obj, str } from '../../mirakl/normalize.ts';
 import { ACCOUNT, SHOP_DOCUMENTS, SHOPS } from '../../mirakl/operations.ts';
 import { shapeResult } from '../../output/result.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
-import { connectionArg, formatArg, operatorOnly, resolveConnection, shopIdArg, where } from '../common.ts';
+import {
+  connectionArg,
+  formatArg,
+  operatorOnly,
+  resolveConnection,
+  shopIdArg,
+  shopNameArg,
+  where,
+} from '../common.ts';
+import { resolveShopFilter, SHOP_RESOLVE_COST } from './resolve-shop.ts';
 
 const input = z.object({
   connection: connectionArg,
   shop_id: shopIdArg.describe(
     'The shop (seller) id, e.g. 2001. Required with an operator credential; seller credentials always read their own shop.',
   ),
+  shop_name: shopNameArg,
   include_documents: z
     .boolean()
     .default(true)
@@ -55,20 +65,26 @@ export const getShop: ToolDefinition = defineTool({
   name: 'get_shop',
   title: 'Get one shop (seller) profile',
   description:
-    'Show one shop profile: state, closing dates, suspension type, identity-check status, performance indicators (approval rate and delay, message response time in hours, grade, evaluations, offers and orders counts) and the documents on file by type, name and upload date. Missing indicators show as unknown. Use list_shops to find ids. Not paged.',
+    'Show one shop profile: state, closing dates, suspension type, identity-check status, performance indicators (approval rate and delay, message response time in hours, grade, evaluations, offers and orders counts) and the documents on file by type, name and upload date. Missing indicators show as unknown. Give the shop id or its name; list_shops finds ids. Not paged.',
   kind: 'read',
   group: 'shops',
   roles: ['operator', 'seller'],
-  cost: 2,
+  cost: 2 + SHOP_RESOLVE_COST,
   inputSchema: input,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
-    operatorOnly(conn, args, ['shop_id']);
-    const requested = args.shop_id;
+    operatorOnly(conn, args, ['shop_id', 'shop_name']);
+    const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
+    if (shops.kind === 'ambiguous') return shops.output;
+    const requested = shops.ids?.[0];
     if (conn.role === 'operator' && requested === undefined) {
-      throw new MbError(ErrorCode.InputInvalid, 'shop_id is required with an operator credential.', {
-        hint: 'Pass the shop id; list_shops shows the ids.',
-      });
+      throw new MbError(
+        ErrorCode.InputInvalid,
+        'shop_id or shop_name is required with an operator credential.',
+        {
+          hint: 'Pass the shop id or its name; list_shops shows both.',
+        },
+      );
     }
     let raw: unknown;
     if (conn.role === 'seller') {

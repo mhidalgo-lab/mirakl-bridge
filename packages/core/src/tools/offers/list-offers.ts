@@ -21,8 +21,10 @@ import {
   operatorOnly,
   resolveConnection,
   shopIdsArg,
+  shopNameArg,
   where,
 } from '../common.ts';
+import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
 
 /** How far back a delta export may start. */
 export const OFFER_EXPORT_MAX_DAYS = 30;
@@ -60,6 +62,7 @@ const ALIASES: Readonly<Record<(typeof COLUMNS)[number], readonly string[]>> = {
 const input = z.object({
   connection: connectionArg,
   shop_ids: shopIdsArg,
+  shop_name: shopNameArg,
   updated_from: dateTimeArg(
     `Offers changed on or after (operator: required, at most ${OFFER_EXPORT_MAX_DAYS} days back)`,
   ),
@@ -135,11 +138,13 @@ export const listOffers: ToolDefinition = defineTool({
   kind: 'read',
   group: 'offers',
   roles: ['operator', 'seller'],
-  cost: 1,
+  cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: input,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
-    operatorOnly(conn, args, ['shop_ids']);
+    operatorOnly(conn, args, ['shop_ids', 'shop_name']);
+    const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
+    if (shops.kind === 'ambiguous') return shops.output;
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'list_offers', connection: conn.name, ...question, limit });
     const notes: string[] = [];
@@ -229,7 +234,7 @@ export const listOffers: ToolDefinition = defineTool({
           hint: 'Read single offers with get_offer or get_product_offers instead.',
         },
       );
-    const ids = args.shop_ids;
+    const ids = shops.ids;
     const matched =
       ids === undefined
         ? all
