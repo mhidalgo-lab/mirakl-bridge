@@ -152,6 +152,13 @@ export const ARGUMENT_VOCABULARY: readonly string[] = Object.freeze([
   'cursor',
   'format',
   'probe',
+  // Reserved for Phase 6 (docs/ROADMAP.md): one name per concept across the new tools.
+  'thread_id',
+  'needs_reply',
+  'include_messages',
+  'include_documents',
+  'include_returns',
+  'shop_name',
 ]);
 
 /** The connection a call runs in, refusing one whose role the tool does not support. */

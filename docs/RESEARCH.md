@@ -124,6 +124,107 @@ for the operator and seller APIs and the authentication guides, <https://develop
   paths `…/imports/{import}` and `…/imports/{import}/error_report`. **To-verify:** an instance whose catalog is set
   up once and rarely changed may have no such imports to read.
 
+## Phase 6 APIs
+
+Read in the operator, front and seller API references on the developer portal (the reference pages now ask for a
+portal sign-in; the facts below are documented behaviour). Pages:
+`https://developer.mirakl.com/content/product/mmp/rest/<seller|operator|front>/openapi3/<group>/<code>`.
+**Verified** below means documented; nothing in this section has been observed on a real instance yet (P6-20).
+
+### Messages (M10, M11)
+
+- `GET /inbox/threads` (M11): threads on orders (`entity_type=MMP_ORDER`), offers (`MMP_OFFER`) and seller-operator
+  conversations (`SELLER_OPERATOR`); filters `entity_type`, `entity_id` (comma list, needs `entity_type`, otherwise
+  400), `updated_since`, `with_messages` (last 100 messages per thread), `channel_codes`; seller `shop_id`. Seek
+  paging: `page_token`, response `data[]`, `next_page_token` absent on the last page. No page-size parameter is
+  documented. **Verified.** The front API also filters by `customer_id`; not used (ADR-0013).
+- `GET /inbox/threads/{thread_id}` (M10): one thread with `messages[]` (`id`, `body`, `date_created`, `from`
+  (`type`, `display_name`), `to[]`, `attachments[]` (`id`, `name`, `size`)), `entities[]` (`type`, `id`, `label`),
+  `topic` (`type`, `value`), `current_participants[]`, `authorized_participants[]`, `metadata`
+  (`last_message_date`, `last_sender`, `shop_reply_needed_since`, `total_count`). **Verified.**
+- Participant types include customer, shop and operator; an operator participant has no id. Attachments download
+  through M13, which we never call. **Verified.** The old order-message API (M01, `GET /messages`) is deprecated.
+- **To-verify:** thread ids are opaque strings (UUID-like); the exact participant type codes.
+
+### Orders: incidents, refunds, cancellations, documents, custom fields (OR11, OR72, AF01, DO01)
+
+- OR11 orders carry `has_incident`, `has_customer_message`, `has_invoice`, `fully_refunded`, `can_cancel`,
+  `acceptance_decision_date`, `order_state_reason_label` and `order_additional_fields[]` (`code`, `type`, value).
+  Lines carry `order_line_state_reason_code` and `_label`, `can_refund`, `refunds[]` (`id`, `amount`,
+  `shipping_amount`, `quantity`, `reason_code`, `state`, `created_date`, `transaction_date`), `cancelations[]` (`id`,
+  `amount`, `quantity`, `reason_code`, `created_date`) and `order_line_additional_fields[]`. **Verified.**
+- An open incident is a line in state `INCIDENT_OPEN`, its reason in `order_line_state_reason_code`; reason codes
+  and labels come from RE01 (`type` `INCIDENT_OPEN`). Incidents are opened by the customer or the operator and
+  resolved by the shop or the operator. **Verified.** **To-verify:** whether a closed incident leaves a trace on the
+  line.
+- `GET /orders/documents` (OR72): `order_documents[]` with `id`, `order_id`, `type`, `file_name`, `file_size`,
+  `date_uploaded`; filter `order_ids` (comma list). Files download through OR73, which we never call. Document type
+  codes and labels: `GET /documents` (DO01, `entities=ORDER,SHOP`). **Verified.**
+- Custom field definitions: `GET /additional_fields` (AF01, `entities=ORDER,ORDER_LINE,OFFER,SHOP`). The value of a
+  custom field on an order is typed by `type`. **To-verify:** the value key per type (assumed `value`).
+
+### Returns (RT11)
+
+- `GET /returns` (RT11): returns with `id`, `rma`, `state`, `order_id`, `order_commercial_id`, `reason_code`,
+  `rejection_reason_code`, `date_created`, `last_updated`, `return_lines[]` (`order_line_id`, `quantity`),
+  `tracking` and `documents[]`; filters as repeated parameters: `return_id`, `return_state`, `order_commercial_id`,
+  `order_line_id`, `return_rma`, plus `return_creation_date_from`/`_to` and `return_last_updated_from`/`_to`. Seek
+  paging (`page_token`, `data[]`, `next_page_token`). **Verified.**
+- **To-verify:** an instance without the returns feature answers 403 or 404 (handled as "not enabled"); the state
+  codes (documented examples: `WAITING_ACCEPTANCE`, `IN_PROGRESS`).
+
+### Offer, price and stock imports (OF02, OF04, PRI02, PRI03, STO02, STO03)
+
+- `GET /offers/imports` (OF04): offer import trackings in `data[]` with `import_id`, `shop_id`, `status`,
+  `reason_status`, `mode`, `origin`, `date_created`, `lines_read`, `lines_in_success`, `lines_in_error`,
+  `lines_in_pending`, `offer_inserted`, `offer_updated`, `offer_deleted`, `has_error_report`; filters `start_date`,
+  `end_date`, `status`, `mode`, `origins` (repeated); seek paging. **Verified** in the seller API; operator access
+  **to-verify**.
+- `GET /offers/pricing/imports` (PRI02): price import trackings in `data[]` (`import_id` is a string here,
+  `status`, `reason_status`, `origin`, `lines_in_success`, `lines_in_error`, `offers_updated`, `offers_in_error`,
+  `has_error_report`); filters `import_id` (list), dates, `status`, `origins`; seek paging. Error report: PRI03
+  `…/{import_id}/error_report`, CSV. Mirakl recommends polling a running import no more than every five minutes.
+  **Verified** (seller); operator access **to-verify**.
+- `GET /offers/stock/imports/{import_id}/status` (STO02) for one stock import (`status`, `lines_in_success`,
+  `lines_in_error`, `has_error_report`); error report STO03, CSV. No list of stock imports is documented.
+  **Verified** (seller).
+- **To-verify:** whether `import_id` in PRI02 is sent as a repeated parameter or a comma list.
+
+### Offer exports (OF21, OF51, OF52/OF53)
+
+- Seller: `GET /offers` (OF21) lists the shop's own offers, offset paging (`max`, `offset`, `total_count`), filters
+  `offer_state_codes`, `sku`, `product_id`. **Verified.**
+- `GET /offers/export` (OF51) returns offers as CSV. With `last_request_date` it returns offers changed since then,
+  deleted and inactive ones included; without it, every active offer (the whole marketplace for an operator).
+  Filters `channel_codes`, `include_inactive_offers`. **Verified.** We always send a date and cap the rows read.
+- The asynchronous export starts with a `POST` (OF52) and is polled with OF53: out of reach while v1 is GET-only
+  (ADR-0010); revisited with MCP Tasks (P8-10).
+
+### Shops: documents and KPIs (S20, A01, S30)
+
+- `GET /shops/documents` (S30): `shop_documents[]` with `id`, `type`, `file_name`, `date_uploaded` (the operator
+  API adds `shop_id`); operator filters `shop_ids`, `include_deleted`, `updated_since` (at most 90 days back). Files
+  download through S31, which we never call. **Verified.**
+- Shop KPIs are fields of the shop (S20 for the operator, A01 for the seller): `approval_rate`, `approval_delay`
+  (seconds), `order_messages_response_delay` (seconds), `grade`, `evaluations_count`, `offers_count`,
+  `orders_count`, `shop_state`, `closed_from`/`closed_to`, `suspension_type`, `kyc.status`. **Verified.**
+  **Observed** (Phase 0): `grade` and `approval_rate` can be absent. A01 also returns bank and billing details,
+  which no tool shows.
+- No public list of shop evaluations (per-order evaluations exist: OR51) is used; KPIs come from the shop fields.
+
+### Accounting documents (IV01)
+
+- `GET /invoices` (IV01): accounting documents with `invoice_id` (or `id` for a draft), `type`, `state`,
+  `date_created`, `issue_date`, `due_date`, `shop_id`, `shop_name`, `currency_iso_code`, `total_amount_excl_taxes`,
+  `total_amount_incl_taxes`, `payment` (`state`, `transaction_date`), `issuing_user` (`type`); filters `start_date`,
+  `end_date`, `type` (default `AUTO_INVOICE`), `states`, `payment_status`, `currency`, operator `shop` (one shop
+  id); offset paging. **Verified.** Download (IV02) and payments are out of scope (ADR-0017).
+
+### Promotions (PR01)
+
+- `GET /promotions` (PR01) exists for operators and sellers (states, types, dates, offset paging). **Verified.** Not
+  used in Phase 6.
+
 ## Open questions for the spike
 
 1. Which credential kinds each instance accepts for operator calls. Bearer tokens and OAuth client credentials:
@@ -134,3 +235,5 @@ for the operator and seller APIs and the authentication guides, <https://develop
    purpose.
 4. Reading a product error report (P44 or P47) on a real instance, and the operator synchronisation import paths
    (H02/H03, PM02/PM03, VL02/VL03). Open.
+5. Phase 6 APIs: operator access to OF04, PRI02 and STO02; the answer of RT11 on an instance without returns; the
+   custom-field value key; the `import_id` encoding in PRI02. Open (P6-20).

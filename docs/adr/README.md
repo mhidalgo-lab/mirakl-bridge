@@ -20,3 +20,4 @@ See ADR-0001 for when an ADR is needed.
 | [0014](0014-denylist-in-ci.md) | The private-terms check runs in CI when its secret exists |
 | [0015](0015-verification-on-client-instances.md) | Verifying API facts on an instance we may read but must not publish from |
 | [0016](0016-phase-order.md) | Phase order for the team platform and tool breadth |
+| [0017](0017-phase-6-groups-and-accounting.md) | Tool groups for Phase 6; accounting data is opt-in per connection |

@@ -139,7 +139,7 @@ Depends only on Phase 1, so it can run alongside Phases 2-5 and serve stdio user
 
 | ID | Task | Priority | Depends on | Status |
 |---|---|---|---|---|
-| P6-01 | [Research and operation catalogue for the Phase 6 APIs](tasks/phase-6/P6-01-research-and-operation-catalogue-for-the-phase.md) | high | P1-06 | todo |
+| P6-01 | [Research and operation catalogue for the Phase 6 APIs](tasks/phase-6/P6-01-research-and-operation-catalogue-for-the-phase.md) | high | P1-06 | done |
 | P6-02 | [Messages: list_threads, get_thread](tasks/phase-6/P6-02-messages-list-threads-get-thread.md) | high | P6-01 | todo |
 | P6-03 | [Incidents, refunds and cancellations in orders](tasks/phase-6/P6-03-incidents-refunds-and-cancellations-in-orders.md) | high | P6-01 | todo |
 | P6-04 | [Returns](tasks/phase-6/P6-04-returns.md) | medium | P6-01 | todo |

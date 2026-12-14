@@ -22,6 +22,11 @@ export interface FakeShop {
   readonly premium: boolean;
   readonly channels: readonly string[];
   readonly last_updated_date: string;
+  /** KPIs (documented shop fields): seconds, counts. */
+  readonly approval_delay?: number;
+  readonly order_messages_response_delay?: number;
+  readonly evaluations_count?: number;
+  readonly orders_count?: number;
 }
 
 export const SHOPS: readonly FakeShop[] = [
@@ -36,6 +41,10 @@ export const SHOPS: readonly FakeShop[] = [
     premium: true,
     channels: ['WEB', 'APP'],
     last_updated_date: '2026-11-02T09:00:00Z',
+    approval_delay: 3_600,
+    order_messages_response_delay: 7_200,
+    evaluations_count: 42,
+    orders_count: 310,
   },
   {
     shop_id: 2002,
@@ -48,6 +57,10 @@ export const SHOPS: readonly FakeShop[] = [
     premium: false,
     channels: ['WEB'],
     last_updated_date: '2026-10-20T15:30:00Z',
+    approval_delay: 21_600,
+    order_messages_response_delay: 86_400,
+    evaluations_count: 12,
+    orders_count: 95,
   },
   {
     shop_id: 2003,
@@ -116,12 +129,30 @@ export const ORDERS: readonly Record<string, unknown>[] = [
     total_price: 189.9,
     currency_iso_code: 'USD',
     has_incident: false,
+    has_invoice: true,
+    order_additional_fields: [
+      { code: 'gift_wrap', type: 'BOOLEAN', value: true },
+      { code: 'delivery_note', type: 'STRING', value: 'Leave at the blue door' },
+    ],
     order_lines: [
       line('ORD-1001-A-1', 'SHIPPED', 'PRD-TENT-2P', 3001, 'Two-person trail tent', 1, 159.9, {
         shipped_date: '2026-11-22T12:00:00Z',
+        order_line_additional_fields: [{ code: 'engraving', type: 'STRING', value: 'Trail ready' }],
       }),
       line('ORD-1001-A-2', 'SHIPPED', 'PRD-STAKE-8', 3002, 'Aluminium tent stakes (8)', 1, 30, {
         shipped_date: '2026-11-22T12:00:00Z',
+        refunds: [
+          {
+            id: 'rf-0001',
+            amount: 30,
+            shipping_amount: 0,
+            quantity: 1,
+            reason_code: 'CUSTOMER_REQUEST',
+            state: 'REFUNDED',
+            created_date: '2026-11-24T09:00:00Z',
+            transaction_date: '2026-11-24T10:00:00Z',
+          },
+        ],
       }),
     ],
   },
@@ -260,10 +291,13 @@ export const ORDERS: readonly Record<string, unknown>[] = [
     total_price: 159.9,
     currency_iso_code: 'USD',
     has_incident: true,
+    has_customer_message: true,
     order_lines: [
       line('ORD-1004-A-1', 'INCIDENT_OPEN', 'PRD-TENT-2P', 3001, 'Two-person trail tent', 1, 159.9, {
         shipped_date: '2026-11-03T10:00:00Z',
         received_date: '2026-11-06T10:00:00Z',
+        order_line_state_reason_code: 'DAMAGED',
+        order_line_state_reason_label: 'Item arrived damaged',
       }),
     ],
   },
@@ -295,7 +329,19 @@ export const ORDERS: readonly Record<string, unknown>[] = [
     total_price: 45,
     currency_iso_code: 'USD',
     has_incident: false,
-    order_lines: [line('ORD-1005-B-1', 'REFUSED', 'PRD-LAMP-01', 3101, 'Ceramic table lamp', 1, 45)],
+    order_lines: [
+      line('ORD-1005-B-1', 'REFUSED', 'PRD-LAMP-01', 3101, 'Ceramic table lamp', 1, 45, {
+        cancelations: [
+          {
+            id: 'cn-0001',
+            amount: 45,
+            quantity: 1,
+            reason_code: 'OUT_OF_STOCK',
+            created_date: '2026-10-12T10:00:00Z',
+          },
+        ],
+      }),
+    ],
   },
 ];
 
@@ -491,3 +537,371 @@ export const ERROR_REPORT: string = [
   'LH-LAMP-03;1001;The value violet is not in the list colors',
   'LH-LAMP-04;1000;The attribute title is required',
 ].join('\n');
+
+// ---- Phase 6 data ---------------------------------------------------------------------------------------------------
+
+/** Message threads (M10/M11). `shop_id` is the fake's own bookkeeping for seller visibility, not an API field. */
+export const THREADS: readonly Record<string, unknown>[] = [
+  {
+    id: 'a1f0c3e2-0001-4b7a-9c11-000000000001',
+    shop_id: 2001,
+    topic: { type: 'FREE_TEXT', value: 'Tent arrived with a torn rainfly' },
+    entities: [{ type: 'MMP_ORDER', id: 'ORD-1004-A', label: 'ORD-1004-A' }],
+    date_created: '2026-11-06T11:00:00Z',
+    date_updated: '2026-11-08T09:00:00Z',
+    current_participants: [
+      { type: 'CUSTOMER', id: 'C-501', display_name: 'Robin Quill' },
+      { type: 'SHOP', id: '2001', display_name: 'Pine & Pebble Outfitters' },
+    ],
+    metadata: {
+      last_message_date: '2026-11-08T09:00:00Z',
+      last_sender: { type: 'CUSTOMER', display_name: 'Robin Quill' },
+      shop_reply_needed_since: '2026-11-08T09:00:00Z',
+      total_count: 2,
+    },
+    messages: [
+      {
+        id: 'msg-0001',
+        date_created: '2026-11-06T11:00:00Z',
+        from: { type: 'CUSTOMER', display_name: 'Robin Quill' },
+        to: [{ type: 'SHOP', id: '2001', display_name: 'Pine & Pebble Outfitters' }],
+        body: 'The rainfly has a tear along the seam. Photo attached.',
+        attachments: [{ id: 'att-0001', name: 'rainfly-tear.jpg', size: 482113 }],
+      },
+      {
+        id: 'msg-0002',
+        date_created: '2026-11-08T09:00:00Z',
+        from: { type: 'CUSTOMER', display_name: 'Robin Quill' },
+        to: [{ type: 'SHOP', id: '2001', display_name: 'Pine & Pebble Outfitters' }],
+        body: 'Any news on a replacement?',
+        attachments: [],
+      },
+    ],
+  },
+  {
+    id: 'a1f0c3e2-0002-4b7a-9c11-000000000002',
+    shop_id: 2002,
+    topic: { type: 'FREE_TEXT', value: 'Is the lamp shade included?' },
+    entities: [{ type: 'MMP_OFFER', id: '3101', label: 'Ceramic table lamp' }],
+    date_created: '2026-12-01T15:00:00Z',
+    date_updated: '2026-12-01T17:00:00Z',
+    current_participants: [
+      { type: 'CUSTOMER', id: 'C-503', display_name: 'Ada Pennywhistle' },
+      { type: 'SHOP', id: '2002', display_name: 'Lumen Home Goods' },
+    ],
+    metadata: {
+      last_message_date: '2026-12-01T17:00:00Z',
+      last_sender: { type: 'SHOP', display_name: 'Lumen Home Goods' },
+      total_count: 2,
+    },
+    messages: [
+      {
+        id: 'msg-0003',
+        date_created: '2026-12-01T15:00:00Z',
+        from: { type: 'CUSTOMER', display_name: 'Ada Pennywhistle' },
+        to: [{ type: 'SHOP', id: '2002', display_name: 'Lumen Home Goods' }],
+        body: 'Does the lamp come with its shade?',
+        attachments: [],
+      },
+      {
+        id: 'msg-0004',
+        date_created: '2026-12-01T17:00:00Z',
+        from: { type: 'SHOP', display_name: 'Lumen Home Goods' },
+        to: [{ type: 'CUSTOMER', id: 'C-503', display_name: 'Ada Pennywhistle' }],
+        body: 'Yes, a linen shade is included.',
+        attachments: [],
+      },
+    ],
+  },
+  {
+    id: 'a1f0c3e2-0003-4b7a-9c11-000000000003',
+    shop_id: 2002,
+    topic: { type: 'FREE_TEXT', value: 'Missing company registration document' },
+    entities: [{ type: 'SELLER_OPERATOR', id: '2002', label: 'Lumen Home Goods' }],
+    date_created: '2026-12-03T08:00:00Z',
+    date_updated: '2026-12-03T08:00:00Z',
+    current_participants: [
+      { type: 'OPERATOR', display_name: 'Harbor Lane Market' },
+      { type: 'SHOP', id: '2002', display_name: 'Lumen Home Goods' },
+    ],
+    metadata: {
+      last_message_date: '2026-12-03T08:00:00Z',
+      last_sender: { type: 'OPERATOR', display_name: 'Harbor Lane Market' },
+      shop_reply_needed_since: '2026-12-03T08:00:00Z',
+      total_count: 1,
+    },
+    messages: [
+      {
+        id: 'msg-0005',
+        date_created: '2026-12-03T08:00:00Z',
+        from: { type: 'OPERATOR', display_name: 'Harbor Lane Market' },
+        to: [{ type: 'SHOP', id: '2002', display_name: 'Lumen Home Goods' }],
+        body: 'Please upload your company registration document.',
+        attachments: [],
+      },
+    ],
+  },
+];
+
+/** Order documents (OR72): metadata only. */
+export const ORDER_DOCUMENTS: readonly Record<string, unknown>[] = [
+  {
+    id: 9001,
+    order_id: 'ORD-1001-A',
+    type: 'CUSTOMER_INVOICE',
+    file_name: 'invoice-ORD-1001-A.pdf',
+    file_size: 48211,
+    date_uploaded: '2026-11-22T12:30:00Z',
+  },
+  {
+    id: 9002,
+    order_id: 'ORD-1001-A',
+    type: 'SHIPPING_LABEL',
+    file_name: 'label-ORD-1001-A.pdf',
+    file_size: 20110,
+    date_uploaded: '2026-11-22T11:30:00Z',
+  },
+  {
+    id: 9003,
+    order_id: 'ORD-1002-A',
+    type: 'SHIPPING_LABEL',
+    file_name: 'label-ORD-1002-A.pdf',
+    file_size: 19876,
+    date_uploaded: '2026-11-25T09:00:00Z',
+  },
+];
+
+/** Document types (DO01). */
+export const DOCUMENT_TYPES: readonly Record<string, unknown>[] = [
+  { code: 'CUSTOMER_INVOICE', label: 'Customer invoice', entities: ['ORDER'] },
+  { code: 'SHIPPING_LABEL', label: 'Shipping label', entities: ['ORDER'] },
+  { code: 'COMPANY_REGISTRATION', label: 'Company registration', entities: ['SHOP'] },
+  { code: 'ID_DOCUMENT', label: 'Identity document', entities: ['SHOP'] },
+];
+
+/** Custom field definitions (AF01). */
+export const ADDITIONAL_FIELDS: readonly Record<string, unknown>[] = [
+  { code: 'gift_wrap', label: 'Gift wrap', type: 'BOOLEAN', entity: 'ORDER', required: false },
+  { code: 'delivery_note', label: 'Delivery note', type: 'STRING', entity: 'ORDER', required: false },
+  { code: 'engraving', label: 'Engraving text', type: 'STRING', entity: 'ORDER_LINE', required: false },
+];
+
+/** Returns (RT11). `shop_id` is the fake's bookkeeping. */
+export const RETURNS: readonly Record<string, unknown>[] = [
+  {
+    id: 'ret-0001',
+    shop_id: 2001,
+    rma: 'RMA-1001',
+    state: 'WAITING_ACCEPTANCE',
+    order_id: 'ORD-1001-A',
+    order_commercial_id: 'ORD-1001',
+    reason_code: 'CUSTOMER_REQUEST',
+    description: 'Ordered too many stakes',
+    date_created: '2026-11-25T10:00:00Z',
+    last_updated: '2026-11-25T10:00:00Z',
+    return_lines: [{ order_line_id: 'ORD-1001-A-2', quantity: 1 }],
+  },
+  {
+    id: 'ret-0002',
+    shop_id: 2002,
+    rma: 'RMA-1005',
+    state: 'CLOSED',
+    order_id: 'ORD-1005-B',
+    order_commercial_id: 'ORD-1005',
+    reason_code: 'DAMAGED',
+    date_created: '2026-10-15T10:00:00Z',
+    last_updated: '2026-10-20T10:00:00Z',
+    return_lines: [{ order_line_id: 'ORD-1005-B-1', quantity: 1 }],
+    tracking: { carrier_code: 'NORTHWIND', carrier_name: 'Northwind Parcel', tracking_number: 'NWR555' },
+  },
+];
+
+/** Offer imports (OF02/OF04). */
+export const OFFER_IMPORTS: readonly Record<string, unknown>[] = [
+  {
+    import_id: 6001,
+    shop_id: 2001,
+    status: 'COMPLETE',
+    mode: 'NORMAL',
+    origin: 'API',
+    date_created: '2026-12-02T09:00:00Z',
+    lines_read: 3,
+    lines_in_success: 3,
+    lines_in_error: 0,
+    lines_in_pending: 0,
+    offer_inserted: 1,
+    offer_updated: 2,
+    offer_deleted: 0,
+    has_error_report: false,
+  },
+  {
+    import_id: 6002,
+    shop_id: 2002,
+    status: 'COMPLETE',
+    mode: 'NORMAL',
+    origin: 'FTP',
+    date_created: '2026-12-06T09:00:00Z',
+    lines_read: 4,
+    lines_in_success: 2,
+    lines_in_error: 2,
+    lines_in_pending: 0,
+    offer_inserted: 0,
+    offer_updated: 2,
+    offer_deleted: 0,
+    has_error_report: true,
+    reason_status: 'Some lines were rejected',
+  },
+];
+
+export const OFFER_ERROR_REPORT: string = [
+  'sku;product-id;error-message',
+  'LH-LAMP-02;PRD-LAMP-02;The product does not exist',
+  'LH-SHADE-01;PRD-SHADE-01;The price must be greater than zero',
+].join('\n');
+
+/** Price imports (PRI02): import ids are strings. */
+export const PRICE_IMPORTS: readonly Record<string, unknown>[] = [
+  {
+    import_id: 'pri-7001',
+    shop_id: 2001,
+    status: 'COMPLETE',
+    origin: 'API',
+    date_created: '2026-12-08T09:00:00Z',
+    lines_in_success: 2,
+    lines_in_error: 0,
+    offers_updated: 2,
+    offers_in_error: 0,
+    has_error_report: false,
+  },
+  {
+    import_id: 'pri-7002',
+    shop_id: 2002,
+    status: 'FAILED',
+    origin: 'API',
+    date_created: '2026-12-09T09:00:00Z',
+    lines_in_success: 0,
+    lines_in_error: 1,
+    offers_updated: 0,
+    offers_in_error: 1,
+    has_error_report: true,
+    reason_status: 'All lines were rejected',
+  },
+];
+
+export const PRICE_ERROR_REPORT: string = [
+  'offer-sku;price;error-message',
+  'LH-LAMP-01;-5;The price must be greater than zero',
+].join('\n');
+
+/** Stock imports (STO02): one status per id, no list. */
+export const STOCK_IMPORTS: readonly Record<string, unknown>[] = [
+  {
+    import_id: 'sto-8001',
+    shop_id: 2002,
+    status: 'COMPLETE',
+    date_created: '2026-12-10T09:00:00Z',
+    lines_in_success: 1,
+    lines_in_error: 1,
+    has_error_report: true,
+  },
+];
+
+export const STOCK_ERROR_REPORT: string = [
+  'offer-sku;quantity;error-message',
+  'LH-TENT-2P;-1;The quantity must be zero or more',
+].join('\n');
+
+/** Offers changed since a date, as the OF51 CSV export (semicolon-separated). */
+export const OFFERS_EXPORT_HEADER =
+  'offer-id;product-sku;shop-sku;shop-id;shop-name;price;quantity;active;last-updated';
+export const OFFERS_EXPORT_ROWS: readonly { readonly updated: string; readonly line: string }[] = [
+  {
+    updated: '2026-12-02T09:00:00Z',
+    line: '3001;PRD-TENT-2P;PP-TENT-2P;2001;Pine & Pebble Outfitters;159.90;12;true;2026-12-02T09:00:00Z',
+  },
+  {
+    updated: '2026-12-02T09:00:00Z',
+    line: '3002;PRD-STAKE-8;PP-STAKE-8;2001;Pine & Pebble Outfitters;30.00;40;true;2026-12-02T09:00:00Z',
+  },
+  {
+    updated: '2026-12-06T09:00:00Z',
+    line: '3101;PRD-LAMP-01;LH-LAMP-01;2002;Lumen Home Goods;45.00;5;true;2026-12-06T09:00:00Z',
+  },
+  {
+    updated: '2026-12-10T09:00:00Z',
+    line: '3102;PRD-TENT-2P;LH-TENT-2P;2002;Lumen Home Goods;149.00;0;false;2026-12-10T09:00:00Z',
+  },
+];
+
+/** Shop documents (S30): metadata only. Quiet Fern Studio has none. */
+export const SHOP_DOCUMENTS: readonly Record<string, unknown>[] = [
+  {
+    id: 9501,
+    shop_id: 2001,
+    type: 'COMPANY_REGISTRATION',
+    file_name: 'registration.pdf',
+    date_uploaded: '2025-03-14T10:00:00Z',
+  },
+  {
+    id: 9502,
+    shop_id: 2001,
+    type: 'ID_DOCUMENT',
+    file_name: 'id.pdf',
+    date_uploaded: '2025-03-14T10:05:00Z',
+  },
+  {
+    id: 9503,
+    shop_id: 2002,
+    type: 'ID_DOCUMENT',
+    file_name: 'id-scan.pdf',
+    date_uploaded: '2025-06-02T10:00:00Z',
+  },
+];
+
+/** Accounting documents (IV01). */
+export const INVOICES: readonly Record<string, unknown>[] = [
+  {
+    invoice_id: 11001,
+    type: 'AUTO_INVOICE',
+    state: 'COMPLETE',
+    shop_id: 2001,
+    shop_name: 'Pine & Pebble Outfitters',
+    date_created: '2026-11-30T23:00:00Z',
+    issue_date: '2026-11-30T23:00:00Z',
+    due_date: '2026-12-15T00:00:00Z',
+    currency_iso_code: 'USD',
+    total_amount_excl_taxes: 41.5,
+    total_amount_incl_taxes: 49.8,
+    payment: { state: 'PAID', transaction_date: '2026-12-02T10:00:00Z' },
+    issuing_user: { type: 'BATCH', information: 'Automatic action' },
+  },
+  {
+    invoice_id: 11002,
+    type: 'AUTO_INVOICE',
+    state: 'COMPLETE',
+    shop_id: 2002,
+    shop_name: 'Lumen Home Goods',
+    date_created: '2026-11-30T23:00:00Z',
+    issue_date: '2026-11-30T23:00:00Z',
+    due_date: '2026-12-15T00:00:00Z',
+    currency_iso_code: 'USD',
+    total_amount_excl_taxes: 12.75,
+    total_amount_incl_taxes: 15.3,
+    payment: { state: 'PENDING' },
+    issuing_user: { type: 'BATCH', information: 'Automatic action' },
+  },
+  {
+    invoice_id: 11003,
+    type: 'MANUAL_CREDIT',
+    state: 'COMPLETE',
+    shop_id: 2001,
+    shop_name: 'Pine & Pebble Outfitters',
+    date_created: '2026-12-05T10:00:00Z',
+    issue_date: '2026-12-05T10:00:00Z',
+    currency_iso_code: 'USD',
+    total_amount_excl_taxes: 5,
+    total_amount_incl_taxes: 6,
+    payment: { state: 'PENDING' },
+    issuing_user: { type: 'OPERATOR', information: 'Harbor Lane finance' },
+  },
+];

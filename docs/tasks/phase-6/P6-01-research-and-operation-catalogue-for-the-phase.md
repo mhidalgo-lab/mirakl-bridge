@@ -1,7 +1,7 @@
 ---
 id: P6-01
 title: Research and operation catalogue for the Phase 6 APIs
-status: todo
+status: done
 priority: high
 depends: [P1-06]
 adr: [0007, 0015]
@@ -13,5 +13,5 @@ Public API reference reading and a spike for messages, incidents/refunds, return
 
 ## Acceptance
 
-- [ ] RESEARCH.md sections with public sources; to-verify marked
-- [ ] Fake instance extended with Harbor Lane Market data for each
+- [x] RESEARCH.md sections with public sources; to-verify marked
+- [x] Fake instance extended with Harbor Lane Market data for each

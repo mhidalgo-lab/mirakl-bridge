@@ -11,8 +11,9 @@ import {
 import { connect } from './helpers.ts';
 
 const MAX_DESCRIPTION_CHARS = 600;
-/** tools/list in bytes: a budget, so adding text is a decision (clients pay for it on every turn). */
-const TOOLS_LIST_BUDGET_BYTES = 24_000;
+/** tools/list in bytes: a budget, so adding text is a decision (clients pay for it on every turn). Raised from
+ * 24 KB for the Phase 6 tools (owner decision, 2026-12-14). */
+const TOOLS_LIST_BUDGET_BYTES = 40_000;
 
 describe('catalogue', () => {
   it('registers cleanly', () => {

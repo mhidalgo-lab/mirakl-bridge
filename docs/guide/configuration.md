@@ -16,8 +16,9 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_SHOP_ID` | | Seller users with several shops: the shop every call acts for. |
 | `MB_LOCALE` | | Locale for labels, e.g. `en_US`, on APIs that accept one. |
 | `MB_CUSTOMER_DATA` | `false` | `true` shows customer personal data (name, notification email, shipping address and phone) in `get_order` and `search_orders`. See below. |
+| `MB_ACCOUNTING` | `false` | `true` allows the accounting tools (invoices and credit notes, read only) on this connection. See below. |
 | `MB_TOOLS` | all | Comma-separated tool names to offer. |
-| `MB_GROUPS` | `core,orders,offers,shops,catalog,imports,diagnostics` | Comma-separated tool groups to offer. |
+| `MB_GROUPS` | `core,orders,offers,shops,catalog,imports,diagnostics,messages,reports` (plus `accounting` when a connection turns it on) | Comma-separated tool groups to offer. |
 | `MB_CALL_BUDGET` | `20` | Most Mirakl requests one tool call may make (max 100). Tools that need more are hidden. |
 | `MB_CONCURRENCY` | `3` | Parallel requests per credential (max 25). Keep it low: Mirakl limits call frequency per API. |
 | `MB_LIMITS_DEFAULT_ROWS` / `MB_LIMITS_MAX_ROWS` | `20` / `100` | Rows per call when `limit` is not given / at most. |
@@ -49,6 +50,7 @@ connections:
     apiKey: ${LUMEN_SHOP_KEY}
     locale: en_US
     customerData: true   # this connection shows customer personal data
+    accounting: true     # this connection may read invoices and credit notes
 defaultConnection: operator
 # optional
 tools: [whoami, search_orders, get_order, diagnose_order]
@@ -69,6 +71,14 @@ connection in the YAML file (the environment variable is refused with `MB_CONFIG
 `hidden`.
 
 Turn it on only where your organisation allows customer data to be sent to the AI assistant you use.
+
+## Accounting documents
+
+Invoices and credit notes carry the amounts charged to shops, their payment state and billing identities. The
+`accounting` tool group is off unless a connection turns it on (ADR-0017): `MB_ACCOUNTING=true` in environment
+mode, `accounting: true` on a connection in the YAML file. The group is then offered, and its tools work only on
+connections that turned it on. `whoami` shows `accounting: on` or `off`. Documents are listed, never downloaded,
+and nothing related to payments is ever changed.
 
 ## Roles
 

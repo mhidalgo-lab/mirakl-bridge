@@ -144,7 +144,7 @@ export const ADDITIONAL_FIELDS: Operation = defineOperation({
   method: 'GET',
   path: '/additional_fields',
   roles: BOTH,
-  params: { locale: LOCALE, shop_id: SHOP_ID },
+  params: { entities: { type: 'csv' }, locale: LOCALE, shop_id: SHOP_ID },
 });
 
 // ---- Shops ---------------------------------------------------------------------------------------------------------
@@ -373,4 +373,206 @@ export const VALUE_LIST_IMPORT_ERRORS: Operation = defineOperation({
   roles: OPERATOR,
   params: {},
   response: 'text',
+});
+
+// ---- Phase 6: messages, order documents, returns, offer imports and exports, shop documents, accounting ----------
+// Sources and to-verify status: docs/RESEARCH.md, "Phase 6 APIs". Operator access to the seller-documented import
+// statuses (OF04, PRI02, STO02) is to-verify: tools degrade to a note when the operator API answers 403 or 404.
+
+/** M11: message threads on orders, offers and seller-operator conversations; seek-paginated (`page_token`). */
+export const THREADS: Operation = defineOperation({
+  code: 'M11',
+  method: 'GET',
+  path: '/inbox/threads',
+  roles: BOTH,
+  params: {
+    entity_type: { type: 'string' },
+    entity_id: { type: 'csv' },
+    updated_since: { type: 'datetime' },
+    with_messages: { type: 'bool' },
+    channel_codes: { type: 'csv' },
+    page_token: { type: 'string' },
+    shop_id: SHOP_ID,
+  },
+});
+
+/** M10: one thread with its messages and attachment names (attachments are never downloaded). */
+export const THREAD: Operation = defineOperation({
+  code: 'M10',
+  method: 'GET',
+  path: '/inbox/threads/{thread}',
+  roles: BOTH,
+  params: { shop_id: SHOP_ID },
+});
+
+/** OR72: documents attached to orders (invoices, labels, delivery notes): metadata only, never the files (OR73). */
+export const ORDER_DOCUMENTS: Operation = defineOperation({
+  code: 'OR72',
+  method: 'GET',
+  path: '/orders/documents',
+  roles: BOTH,
+  params: { order_ids: { type: 'csv' }, shop_id: SHOP_ID },
+});
+
+/** RT11: returns, seek-paginated; list filters are repeated parameters. Instances without returns answer 403/404. */
+export const RETURNS: Operation = defineOperation({
+  code: 'RT11',
+  method: 'GET',
+  path: '/returns',
+  roles: BOTH,
+  params: {
+    return_id: { type: 'multi' },
+    return_state: { type: 'multi' },
+    return_creation_date_from: { type: 'datetime' },
+    return_creation_date_to: { type: 'datetime' },
+    return_last_updated_from: { type: 'datetime' },
+    return_last_updated_to: { type: 'datetime' },
+    order_commercial_id: { type: 'multi' },
+    order_line_id: { type: 'multi' },
+    page_token: { type: 'string' },
+    shop_id: SHOP_ID,
+  },
+});
+
+/** DO01: document types (codes and labels) for order and shop documents. */
+export const DOCUMENT_TYPES: Operation = defineOperation({
+  code: 'DO01',
+  method: 'GET',
+  path: '/documents',
+  roles: BOTH,
+  params: { entities: { type: 'csv' }, locale: LOCALE },
+});
+
+/** OF04: offer import trackings, seek-paginated. Documented for sellers; operator access to-verify. */
+export const OFFER_IMPORTS: Operation = defineOperation({
+  code: 'OF04',
+  method: 'GET',
+  path: '/offers/imports',
+  roles: BOTH,
+  params: {
+    start_date: { type: 'datetime' },
+    end_date: { type: 'datetime' },
+    status: { type: 'string' },
+    mode: { type: 'string' },
+    origins: { type: 'multi' },
+    page_token: { type: 'string' },
+    shop_id: { type: 'int' },
+  },
+});
+
+/** PRI02: price import trackings, seek-paginated. Import ids are strings here. */
+export const PRICE_IMPORTS: Operation = defineOperation({
+  code: 'PRI02',
+  method: 'GET',
+  path: '/offers/pricing/imports',
+  roles: BOTH,
+  params: {
+    import_id: { type: 'multi' },
+    start_date: { type: 'datetime' },
+    end_date: { type: 'datetime' },
+    status: { type: 'string' },
+    origins: { type: 'multi' },
+    page_token: { type: 'string' },
+    shop_id: { type: 'int' },
+  },
+});
+
+export const PRICE_IMPORT_ERRORS: Operation = defineOperation({
+  code: 'PRI03',
+  method: 'GET',
+  path: '/offers/pricing/imports/{import}/error_report',
+  roles: BOTH,
+  params: { shop_id: SHOP_ID },
+  response: 'text',
+});
+
+/** STO02: one stock import's status. There is no documented list of stock imports. */
+export const STOCK_IMPORT: Operation = defineOperation({
+  code: 'STO02',
+  method: 'GET',
+  path: '/offers/stock/imports/{import}/status',
+  roles: BOTH,
+  params: { shop_id: SHOP_ID },
+});
+
+export const STOCK_IMPORT_ERRORS: Operation = defineOperation({
+  code: 'STO03',
+  method: 'GET',
+  path: '/offers/stock/imports/{import}/error_report',
+  roles: BOTH,
+  params: { shop_id: SHOP_ID },
+  response: 'text',
+});
+
+/** OF21: the seller's own offers, offset-paginated (`max` up to 100). */
+export const SHOP_OFFERS: Operation = defineOperation({
+  code: 'OF21',
+  method: 'GET',
+  path: '/offers',
+  roles: SELLER,
+  params: {
+    offer_state_codes: { type: 'csv' },
+    sku: { type: 'string' },
+    product_id: { type: 'string' },
+    max: { type: 'int' },
+    offset: { type: 'int' },
+    locale: LOCALE,
+    shop_id: SHOP_ID,
+  },
+});
+
+/**
+ * OF51: offers as a CSV file. With `last_request_date` it returns offers changed since then (deleted and inactive
+ * ones included); without it every active offer of the marketplace, which can be large: tools always send a date.
+ * The asynchronous export (OF52) starts with a POST and stays out of reach in v1 (ADR-0010).
+ */
+export const OFFERS_EXPORT: Operation = defineOperation({
+  code: 'OF51',
+  method: 'GET',
+  path: '/offers/export',
+  roles: BOTH,
+  params: {
+    last_request_date: { type: 'datetime' },
+    channel_codes: { type: 'csv' },
+    include_inactive_offers: { type: 'bool' },
+    shop_id: SHOP_ID,
+  },
+  response: 'text',
+});
+
+/** S30: documents shops uploaded (identity, company registration …): metadata only, never the files (S31). */
+export const SHOP_DOCUMENTS: Operation = defineOperation({
+  code: 'S30',
+  method: 'GET',
+  path: '/shops/documents',
+  roles: BOTH,
+  params: {
+    shop_ids: { type: 'csv', roles: OPERATOR },
+    include_deleted: { type: 'bool', roles: OPERATOR },
+    updated_since: { type: 'datetime', roles: OPERATOR },
+    shop_id: SHOP_ID,
+  },
+});
+
+/**
+ * IV01: accounting documents (invoices and credit notes), offset-paginated. Read only: the download (IV02) and every
+ * payment operation stay out of scope. The operator filters one shop with `shop` (not `shop_ids`).
+ */
+export const ACCOUNTING_DOCUMENTS: Operation = defineOperation({
+  code: 'IV01',
+  method: 'GET',
+  path: '/invoices',
+  roles: BOTH,
+  params: {
+    start_date: { type: 'datetime' },
+    end_date: { type: 'datetime' },
+    type: { type: 'string' },
+    states: { type: 'csv' },
+    payment_status: { type: 'string' },
+    currency: { type: 'string' },
+    shop: { type: 'int', roles: OPERATOR },
+    max: { type: 'int' },
+    offset: { type: 'int' },
+    shop_id: SHOP_ID,
+  },
 });

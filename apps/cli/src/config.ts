@@ -47,6 +47,7 @@ export const ENV_KEYS = [
   'MB_SHOP_ID',
   'MB_LOCALE',
   'MB_CUSTOMER_DATA',
+  'MB_ACCOUNTING',
   'MB_TOOLS',
   'MB_GROUPS',
   'MB_CALL_BUDGET',
@@ -163,13 +164,22 @@ function limitsFrom(env: Env, fileBudget?: number): Limits {
   };
 }
 
-function groupsFrom(env: Env): ToolGroup[] {
+/**
+ * The groups served. Without MB_GROUPS: the default groups, plus `accounting` when a connection opts in to it
+ * (ADR-0017). With MB_GROUPS: exactly those; `accounting` there still needs a connection that opts in.
+ */
+function groupsFrom(env: Env, connections: readonly Connection[]): ToolGroup[] {
+  const accounting = connections.some((c) => c.accounting === true);
   const names = list(env['MB_GROUPS']);
-  if (names === undefined) return [...DEFAULT_GROUPS];
+  if (names === undefined) return accounting ? [...DEFAULT_GROUPS, 'accounting'] : [...DEFAULT_GROUPS];
   const unknown = names.filter((g) => !(TOOL_GROUPS as readonly string[]).includes(g) || g === 'writes');
   if (unknown.length > 0)
     throw new ConfigError(
-      `Unknown group(s) in MB_GROUPS: ${unknown.join(', ')}. Valid: ${DEFAULT_GROUPS.join(', ')}.`,
+      `Unknown group(s) in MB_GROUPS: ${unknown.join(', ')}. Valid: ${[...DEFAULT_GROUPS, 'accounting'].join(', ')}.`,
+    );
+  if (names.includes('accounting') && !accounting)
+    throw new ConfigError(
+      'MB_GROUPS includes accounting, but no connection turns accounting on (MB_ACCOUNTING=true, or accounting: true on a connection in MB_CONFIG).',
     );
   return names as ToolGroup[];
 }
@@ -263,6 +273,7 @@ function connectionFromEnv(env: Env): Connection {
       ...(shopId === undefined ? {} : { shopId }),
       ...(present(env['MB_LOCALE']) ? { locale: env['MB_LOCALE'].trim() } : {}),
       ...(flag('MB_CUSTOMER_DATA', env['MB_CUSTOMER_DATA']) ? { customerData: true } : {}),
+      ...(flag('MB_ACCOUNTING', env['MB_ACCOUNTING']) ? { accounting: true } : {}),
     },
     'Configuration',
   );
@@ -271,7 +282,17 @@ function connectionFromEnv(env: Env): Connection {
 // ---- YAML file -----------------------------------------------------------------------------------------------------
 
 const FILE_KEYS = ['connections', 'defaultConnection', 'tools', 'groups', 'callBudget'];
-const CONNECTION_KEYS = ['url', 'role', 'apiKey', 'token', 'oauth', 'shopId', 'locale', 'customerData'];
+const CONNECTION_KEYS = [
+  'url',
+  'role',
+  'apiKey',
+  'token',
+  'oauth',
+  'shopId',
+  'locale',
+  'customerData',
+  'accounting',
+];
 const OAUTH_KEYS = ['clientId', 'clientSecret', 'tokenUrl'];
 const ENV_REF_RE = /^\$\{([A-Z][A-Z0-9_]{0,63})\}$/;
 
@@ -349,6 +370,7 @@ function fileConnection(name: string, value: unknown, env: Env): Connection {
       ...(shopId === undefined ? {} : { shopId }),
       ...(locale === undefined ? {} : { locale }),
       ...(flag(`${where}.customerData`, value['customerData']) ? { customerData: true } : {}),
+      ...(flag(`${where}.accounting`, value['accounting']) ? { accounting: true } : {}),
     },
     where,
   );
@@ -443,6 +465,7 @@ export function loadConfig(
       'MB_SHOP_ID',
       'MB_LOCALE',
       'MB_CUSTOMER_DATA',
+      'MB_ACCOUNTING',
     ].filter((k) => present(env[k]));
     if (single.length > 0)
       throw new ConfigError(
@@ -454,9 +477,9 @@ export function loadConfig(
       throw new ConfigError(
         `MB_CONNECTION "${defaultConnection}" is not one of the connections in MB_CONFIG.`,
       );
-    let groups = groupsFrom(env);
+    let groups = groupsFrom(env, file.connections);
     if (file.groups && env['MB_GROUPS'] === undefined)
-      groups = groupsFrom({ MB_GROUPS: file.groups.join(',') });
+      groups = groupsFrom({ MB_GROUPS: file.groups.join(',') }, file.connections);
     return {
       kind: 'ready',
       source: 'file',
@@ -471,13 +494,14 @@ export function loadConfig(
     };
   }
   if (!present(env['MB_URL'])) return { kind: 'setup', logLevel };
+  const connection = connectionFromEnv(env);
   return {
     kind: 'ready',
     source: 'env',
-    connections: [connectionFromEnv(env)],
+    connections: [connection],
     defaultConnection: 'default',
     tools: list(env['MB_TOOLS']),
-    groups: groupsFrom(env),
+    groups: groupsFrom(env, [connection]),
     limits: limitsFrom(env),
     concurrency,
     logLevel,
