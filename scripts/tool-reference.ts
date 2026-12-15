@@ -22,12 +22,13 @@ export function render(): string {
     '',
     '# Tool reference',
     '',
-    'Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a call stops when the per-call budget (`MB_CALL_BUDGET`, default 20) runs out.',
+    'Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a call stops when the per-call budget (`MB_CALL_BUDGET`, default 20) runs out. "Shop scope" is how the tool honours a shop allowlist on a team grant (docs/dev/tool-conventions.md).',
     '',
-    '| Tool | Group | Roles | Cost |',
-    '|---|---|---|---|',
+    '| Tool | Group | Roles | Shop scope | Cost |',
+    '|---|---|---|---|---|',
     ...CORE_TOOLS.map(
-      (t) => `| [\`${t.name}\`](#${t.name}) | ${t.group} | ${t.roles.join(', ')} | ${t.cost} |`,
+      (t) =>
+        `| [\`${t.name}\`](#${t.name}) | ${t.group} | ${t.roles.join(', ')} | ${t.shopScope} | ${t.cost} |`,
     ),
     '',
   ];

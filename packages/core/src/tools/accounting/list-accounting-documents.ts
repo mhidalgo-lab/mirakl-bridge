@@ -12,6 +12,8 @@ import {
   cursorArg,
   dateTimeArg,
   formatArg,
+  grantedRowsNote,
+  keepGrantedRows,
   limitArg,
   operatorOnly,
   resolveConnection,
@@ -92,6 +94,7 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
     'List accounting documents (invoices and credit notes) with type, state, issue and due dates, currency, totals with and without tax and payment state; filter by shop (id or name), creation period and kind. Listing only: no download or payment. Use list_shops for shop ids. Off unless the connection turns accounting on (MB_ACCOUNTING=true). Paged: pass nextCursor back as cursor.',
   kind: 'read',
   group: 'accounting',
+  shopScope: 'filter',
   roles: ['operator', 'seller'],
   cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: input,
@@ -107,7 +110,7 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
       );
     }
     operatorOnly(conn, args, ['shop_id', 'shop_name']);
-    const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
+    const shops = await resolveShopFilter(ctx, conn, args, args, args.format, 'one');
     if (shops.kind === 'ambiguous') return shops.output;
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'list_accounting_documents', connection: conn.name, ...question });
@@ -124,15 +127,18 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
       },
     });
     const body = obj(data);
-    const rows = arr(body['invoices']).map(accountingRow);
+    const read = arr(body['invoices']).map(accountingRow);
+    const granted = keepGrantedRows(conn, read, (r) => num(r['shop_id']));
+    const rows = granted.rows;
     const total = num(body['total_count']);
-    const next = offset + rows.length;
-    const more = total !== undefined ? next < total : rows.length === page.size;
-    const nextCursor = more && rows.length > 0 ? encodeCursor(next, page.size, binding) : undefined;
+    const next = offset + read.length;
+    const more = total !== undefined ? next < total : read.length === page.size;
+    const nextCursor = more && read.length > 0 ? encodeCursor(next, page.size, binding) : undefined;
     return shapeResult(ctx, {
-      summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} accounting document(s) on ${where(conn)}${rows.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
+      summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} accounting document(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
       notes: [
         ...shops.notes,
+        ...(granted.dropped > 0 ? [grantedRowsNote(granted.dropped)] : []),
         ...(rows.length === 0 && cursor === undefined
           ? ['No accounting documents match these filters.']
           : []),

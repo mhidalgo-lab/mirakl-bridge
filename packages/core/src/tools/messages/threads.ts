@@ -13,12 +13,14 @@ import { shapeResult } from '../../output/result.ts';
 import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
 import {
+  assertShopGranted,
   connectionArg,
   cursorArg,
   dateTimeArg,
   formatArg,
   offerIdFilterArg,
   orderIdArg,
+  refuseWhenShopScoped,
   resolveConnection,
   where,
 } from '../common.ts';
@@ -85,6 +87,26 @@ function firstEntity(t: Record<string, unknown>): { type?: string; id?: string; 
 
 const topicOf = (t: Record<string, unknown>): string | undefined => str(obj(t['topic'])['value']);
 
+/**
+ * The shops of a thread for the allowlist check: the ids of its SHOP participants. An id that is not a number is
+ * reported as undefined, so it fails the check; a thread with no SHOP participant gives an empty list.
+ */
+function threadShops(t: Record<string, unknown>): Array<number | undefined> {
+  const out: Array<number | undefined> = [];
+  for (const p of arr(t['current_participants']).map(obj)) {
+    if (str(p['type'])?.toUpperCase() !== 'SHOP') continue;
+    const raw = p['id'];
+    out.push(
+      typeof raw === 'number'
+        ? raw
+        : typeof raw === 'string' && /^[0-9]{1,15}$/.test(raw)
+          ? Number(raw)
+          : undefined,
+    );
+  }
+  return out;
+}
+
 const THREAD_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 
 const THREAD_COLUMNS = [
@@ -106,6 +128,7 @@ export const listThreads: ToolDefinition = defineTool({
     'List message threads: customer messages on orders and offers, and seller-operator conversations. One row per thread with topic, the order or offer it is about, last message date, who wrote last, since when a shop reply is awaited, and message count. Filter by order_id, offer_id, kind or date; needs_reply keeps threads awaiting a shop reply. Messages of one thread: get_thread. Paged: pass nextCursor back as cursor.',
   kind: 'read',
   group: 'messages',
+  shopScope: 'hidden',
   roles: ['operator', 'seller'],
   cost: 1,
   inputSchema: z.object({
@@ -126,6 +149,7 @@ export const listThreads: ToolDefinition = defineTool({
   }),
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
+    refuseWhenShopScoped(conn, 'list_threads');
     if (args.order_id !== undefined && args.offer_id !== undefined)
       throw new MbError(ErrorCode.InputInvalid, 'Pass order_id or offer_id, not both.', {
         hint: 'Run one call for the order and another for the offer.',
@@ -214,6 +238,7 @@ export const getThread: ToolDefinition = defineTool({
     'Read one message thread by thread id: all the messages in the thread, each with date, sender, recipients and text, plus topic, what it is about and participants. Attachments are listed by name and size, never downloaded. Customer names, topics and message text show only when the connection allows customer data; shop and operator messages always show. Thread ids come from list_threads. Not paged.',
   kind: 'read',
   group: 'messages',
+  shopScope: 'check',
   roles: ['operator', 'seller'],
   cost: 1,
   inputSchema: z.object({
@@ -229,13 +254,21 @@ export const getThread: ToolDefinition = defineTool({
     try {
       ({ data } = await callMirakl(ctx, conn, THREAD, { path: { thread: args.thread_id } }));
     } catch (error) {
-      if (isMbError(error) && error.code === ErrorCode.NotFound)
+      if (isMbError(error) && error.code === ErrorCode.NotFound) {
+        // With a shop allowlist a missing thread is worded like a thread of another shop (P2-12).
+        assertShopGranted(conn, undefined, 'message thread');
         throw new MbError(ErrorCode.NotFound, `No message thread ${args.thread_id} on ${where(conn)}.`, {
           hint: 'Use list_threads to find thread ids; a seller credential sees only its own shop threads.',
         });
+      }
       throw error;
     }
     const t = obj(data);
+    // Shop allowlist: a thread carries its shops as SHOP participants. Every one must be granted and there must be at
+    // least one; otherwise the thread is "not found" and nothing of it is returned.
+    const shops = threadShops(t);
+    if (shops.length === 0) assertShopGranted(conn, undefined, 'message thread');
+    for (const id of shops) assertShopGranted(conn, id, 'message thread');
     const e = firstEntity(t);
     const meta = obj(t['metadata']);
     let hiddenAny = false;

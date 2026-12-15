@@ -38,6 +38,7 @@ import {
   notEnabledNote,
   orderIdArg,
   resolveConnection,
+  shopAllowlist,
   where,
 } from '../common.ts';
 import {
@@ -75,6 +76,7 @@ export const getOrder: ToolDefinition = defineTool({
     'Get one order by order_id, or every seller order of a customer purchase by commercial_id, in full: lines with SKUs, quantity and price, open incidents, refunds, cancellations, custom fields decoded to labels, shipments with tracking; optionally document metadata and returns. Use diagnose_order to explain what it waits for, search_orders to find ids. Not paged. Cold call: up to 5 Mirakl requests.',
   kind: 'read',
   group: 'orders',
+  shopScope: 'check',
   roles: ['operator', 'seller'],
   cost: 5,
   inputSchema: input,
@@ -86,7 +88,11 @@ export const getOrder: ToolDefinition = defineTool({
     const lines = orders.flatMap(orderLineRows);
     const ids = summaries.map((o) => o.order_id).filter((x): x is string => x !== undefined);
     const shipments = args.include_shipments ? await fetchShipments(ctx, conn, ids) : undefined;
-    const shipmentRows = shipments?.shipments.map(shipmentRow) ?? [];
+    // With a shop allowlist, only shipments of the orders shown are kept (fail closed).
+    const scoped = shopAllowlist(conn) !== undefined;
+    const shipmentRows = (shipments?.shipments.map(shipmentRow) ?? []).filter(
+      (s) => !scoped || (s.order_id !== undefined && ids.includes(s.order_id)),
+    );
     // Personal data only when this connection's configuration turns it on (ADR-0013).
     const documents = args.include_documents ? await fetchOrderDocuments(ctx, conn, ids) : undefined;
     const documentRows = documents?.documents.map(documentRow) ?? [];
@@ -112,7 +118,7 @@ export const getOrder: ToolDefinition = defineTool({
     const returnRows =
       returns?.returns
         .map((x) => returnRow(x, conn.customerData === true))
-        .filter((r) => r.order_id === undefined || ids.includes(r.order_id)) ?? [];
+        .filter((r) => (r.order_id === undefined ? !scoped : ids.includes(r.order_id))) ?? [];
     const incidents = orders.flatMap(incidentRows);
     const refunds = orders.flatMap(refundRows);
     const cancellations = orders.flatMap(cancellationRows);
@@ -140,6 +146,8 @@ export const getOrder: ToolDefinition = defineTool({
       notes.push(
         'Decode incident, refund and cancellation reason codes with list_reference_data kind "reasons".',
       );
+    if (scoped && args.commercial_id !== undefined)
+      notes.push('Only the seller orders of the shops this grant allows are shown.');
     if (args.commercial_id !== undefined && orders.length > 1)
       notes.push(
         `This customer purchase was split into ${orders.length} seller orders; each has its own state.`,

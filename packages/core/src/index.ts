@@ -10,6 +10,21 @@ export {
   MAX_CONCURRENCY,
 } from './http/limiter.ts';
 export { readCapped } from './http/read.ts';
+// Team-server support (Phase 2): shared upstream gate (P2-07), credential probe (P2-13), URL policy (P2-15).
+export {
+  createUpstreamGate,
+  DEFAULT_GATE_BACKOFF_MS,
+  DEFAULT_GATE_WAIT_MS,
+  DEFAULT_LEASE_TTL_MS,
+  DEFAULT_PACING,
+  type GateLease,
+  type GatePolicy,
+  type GateStore,
+  type GateWindowHit,
+  MAX_GATE_WAIT_MS,
+  memoryGateStore,
+  type OperationPacing,
+} from './http/upstream-gate.ts';
 export {
   createLogger,
   type Logger,
@@ -37,6 +52,7 @@ export * from './mirakl/endpoints.ts';
 export { FINAL_STATES, ORDER_STATES, SHIPMENT_STATES, STATE_MEANING } from './mirakl/normalize.ts';
 export * as operations from './mirakl/operations.ts';
 export { definedOperations, defineOperation, type Operation, OperationError } from './mirakl/operations.ts';
+export { type CredentialProbe, PROBE_COST, probeCredential } from './mirakl/probe.ts';
 export { type FetchLike, noRedirects, outboundFetch } from './outbound.ts';
 export { envelope, newEnvelopeId, UNTRUSTED_NOTICE } from './output/envelope.ts';
 export { DEFAULT_OUTPUT_CAPS, formatRows, MAX_OUTPUT_CAPS, type OutputFormat } from './output/format.ts';
@@ -66,13 +82,24 @@ export {
   annotationsFor,
   DEFAULT_GROUPS,
   defineTool,
+  SHOP_SCOPES,
+  type ShopScope,
   TOOL_GROUPS,
   type ToolDefinition,
   type ToolGroup,
   type ToolKind,
   type ToolOutput,
 } from './tool.ts';
-export { ARGUMENT_VOCABULARY } from './tools/common.ts';
+export {
+  ARGUMENT_VOCABULARY,
+  assertShopGranted,
+  keepGrantedRows,
+  MAX_FILTER_SHOPS,
+  narrowShops,
+  narrowSingleShop,
+  refuseWhenShopScoped,
+  shopAllowlist,
+} from './tools/common.ts';
 export { checkOrder } from './tools/diagnostics/diagnose-order.ts';
 export { CORE_TOOLS } from './tools/index.ts';
 export { USER_AGENT, VERSION } from './version.ts';

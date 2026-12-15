@@ -17,8 +17,11 @@ import {
   connectionArg,
   cursorArg,
   formatArg,
+  grantedRowsNote,
+  keepGrantedRows,
   limitArg,
   mayRead,
+  narrowShops,
   operatorOnly,
   resolveConnection,
   shopIdsArg,
@@ -197,14 +200,18 @@ async function readPart(
   p: Part,
   shopIds: readonly number[] | undefined,
   now: number,
-): Promise<{ orders: unknown[]; total: number | undefined } | 'unavailable' | 'skipped (budget)'> {
+): Promise<
+  { orders: unknown[]; total: number | undefined; dropped: number } | 'unavailable' | 'skipped (budget)'
+> {
   if (!ctx.budget.canSpend(1)) return 'skipped (budget)';
   try {
     const { data } = await callMirakl(ctx, conn, ORDERS, {
       query: { ...p.query(now), shop_ids: shopIds, max: READ_MAX, offset: 0 },
     });
     const body = obj(data);
-    return { orders: arr(body['orders']), total: num(body['total_count']) };
+    // Defence in depth for a shop allowlist: orders whose shop is missing or not granted are dropped (fail closed).
+    const granted = keepGrantedRows(conn, arr(body['orders']), (o) => orderRow(o).shop_id);
+    return { orders: granted.rows, total: num(body['total_count']), dropped: granted.dropped };
   } catch (error) {
     const d = degrade(error);
     if (d === undefined) throw error;
@@ -218,6 +225,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
   description: `Report the at-risk list by reason code, each with who must act: LATE_SHIPPING, DUE_SOON (within ${DUE_SOON_HOURS}h), INCIDENT_OPEN, DEBIT_PENDING_LONG, and a long-wait code (over ${ACCEPTANCE_LONG_HOURS}h). Operator: marketplace-wide or shop_ids; seller: its own. Counts come from Mirakl totals; a coverage table says what was read. Use diagnose_order for one order. Paged: pass nextCursor back as cursor.`,
   kind: 'read',
   group: 'reports',
+  shopScope: 'filter',
   roles: ['operator', 'seller'],
   cost: PARTS.length,
   reads: ['search_orders'],
@@ -225,6 +233,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_ids']);
+    const shopIds = narrowShops(conn, args.shop_ids);
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'report_orders_at_risk', connection: conn.name, ...question, limit });
     const offset = cursor === undefined ? 0 : Number(decodeCursor(cursor, binding).page);
@@ -232,6 +241,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
     const coverage: CoverageRow[] = [];
     const counts = new Map<Reason, { count: number; exact: boolean }>();
     const all: RiskRow[] = [];
+    let droppedRows = 0;
 
     for (const p of PARTS) {
       if (!mayRead(ctx, 'search_orders')) {
@@ -243,7 +253,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
         });
         continue;
       }
-      const read = await readPart(ctx, conn, p, args.shop_ids, now);
+      const read = await readPart(ctx, conn, p, shopIds, now);
       if (typeof read === 'string') {
         coverage.push({
           part: p.part,
@@ -256,6 +266,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
         });
         continue;
       }
+      droppedRows += read.dropped;
       const rows = classify(p.part, read.orders, now);
       all.push(...rows);
       const dropped = read.orders.length - rows.length;
@@ -321,6 +332,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
     ];
     const gapNote = coverageGapNote(coverage);
     if (gapNote !== undefined) notes.push(gapNote);
+    if (droppedRows > 0) notes.push(grantedRowsNote(droppedRows));
     if (countRows.some((c) => c.exact === false))
       notes.push(
         'Counts with exact false are not complete: only the first 100 orders of a query were read. Narrow with shop_ids.',

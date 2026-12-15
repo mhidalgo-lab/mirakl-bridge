@@ -15,6 +15,7 @@ import {
   limitArg,
   notEnabledNote,
   orderIdsArg,
+  refuseWhenShopScoped,
   resolveConnection,
   where,
 } from '../common.ts';
@@ -42,11 +43,13 @@ export const listShipments: ToolDefinition = defineTool({
     'List shipments by order ids, shipment state or update date: carrier, tracking number, shipped date, shipped quantity and customer debit state per shipment. Needs the multi-shipment API on the instance. Use get_order for one order with its lines and shipments together. Paged: pass nextCursor back as cursor.',
   kind: 'read',
   group: 'orders',
+  shopScope: 'hidden',
   roles: ['operator', 'seller'],
   cost: 1,
   inputSchema: input,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
+    refuseWhenShopScoped(conn, 'list_shipments');
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'list_shipments', connection: conn.name, ...question });
     const page = cursor === undefined ? { page: undefined, size: limit } : decodeCursor(cursor, binding);

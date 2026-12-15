@@ -244,3 +244,130 @@ export function where(conn: Connection): string {
 /** The one note for an optional API this instance or credential cannot use: said once, the same way everywhere. */
 export const notEnabledNote = (what: string): string =>
   `${what} could not be read: the API is not enabled on this instance, or this credential is not allowed to use it.`;
+
+// ---- Shop scope (ADR-0018) ------------------------------------------------------------------------------------------
+// A connection may carry a shop allowlist (an operator grant limited to some shops). Without one, and for every seller
+// connection, none of these helpers changes anything. With one, they fail closed: a shop that is missing from a record
+// counts as outside the allowlist.
+
+/** Most shop ids sent upstream in one filter: the same maximum as the `shop_ids` argument. */
+export const MAX_FILTER_SHOPS = 100;
+
+/** The shops this connection is limited to; undefined when it is not limited. */
+export function shopAllowlist(conn: Connection): readonly number[] | undefined {
+  return conn.role === 'operator' ? conn.shopAllowlist : undefined;
+}
+
+/**
+ * The shop filter of an upstream list that takes at most one `shop_id`, for a composite part that would otherwise read
+ * across shops: no allowlist reads everything (`{}`); with an allowlist, exactly one shop (the one asked for, or the
+ * only one granted) is sent as the filter; several shops cannot be expressed, so the part is skipped (`undefined`)
+ * rather than read unfiltered and reduced afterwards (owner decision 5, ADR-0018).
+ */
+export function singleShopQuery(
+  conn: Connection,
+  shopIds: readonly number[] | undefined,
+): { shop_id?: number } | undefined {
+  if (shopAllowlist(conn) === undefined)
+    return shopIds?.length === 1 ? { shop_id: shopIds[0] as number } : {};
+  return shopIds?.length === 1 ? { shop_id: shopIds[0] as number } : undefined;
+}
+
+/** The coverage detail of a part skipped by `singleShopQuery`. Ours, no upstream text. */
+export const SEVERAL_SHOPS_SKIP =
+  'Not read for a grant limited to several shops: this list can only be filtered by one shop. Ask about one shop.';
+
+const SHOP_NOT_GRANTED_HINT =
+  'Use only shops this grant allows (whoami shows them), or leave the shop argument out to use all of them.';
+
+function notGranted(id: number): MbError {
+  return new MbError(ErrorCode.ShopNotGranted, `Shop ${id} is not among the shops this grant allows.`, {
+    hint: SHOP_NOT_GRANTED_HINT,
+  });
+}
+
+/**
+ * The shop ids a list call filters by. No allowlist: the ids as given. With one: no ids given means the allowlist, an id
+ * outside it is refused (MB_SHOP_NOT_GRANTED) before any request. An allowlist too long to send as one filter must be
+ * narrowed by the caller.
+ */
+export function narrowShops(conn: Connection, ids: readonly number[] | undefined): number[] | undefined {
+  const allowed = shopAllowlist(conn);
+  if (allowed === undefined) return ids === undefined ? undefined : [...ids];
+  if (ids === undefined) {
+    if (allowed.length > MAX_FILTER_SHOPS)
+      throw new MbError(
+        ErrorCode.InputInvalid,
+        `This grant covers ${allowed.length} shops, more than one call can filter by.`,
+        { hint: `Name the shops to look at (up to ${MAX_FILTER_SHOPS} of the shops granted).` },
+      );
+    return [...allowed];
+  }
+  for (const id of ids) if (!allowed.includes(id)) throw notGranted(id);
+  return [...ids];
+}
+
+/**
+ * The one shop an upstream filter takes. With an allowlist: the shop given must be in it; none given is allowed only
+ * when the allowlist is a single shop. The call is never run unfiltered.
+ */
+export function narrowSingleShop(conn: Connection, id: number | undefined): number | undefined {
+  const allowed = shopAllowlist(conn);
+  if (allowed === undefined) return id;
+  if (id !== undefined) {
+    if (!allowed.includes(id)) throw notGranted(id);
+    return id;
+  }
+  const [only] = allowed;
+  if (allowed.length === 1 && only !== undefined) return only;
+  throw new MbError(
+    ErrorCode.InputInvalid,
+    'Give shop_id: this grant covers several shops and this call takes one.',
+    {
+      hint: 'Give shop_id (one of the shops granted); whoami shows them.',
+    },
+  );
+}
+
+/**
+ * A single record's shop checked against the allowlist, for tools with no shop filter. A shop outside it, or no shop at
+ * all, answers MB_NOT_FOUND worded so it does not say whether the record exists for another shop. Call it before
+ * anything of the response is used.
+ */
+export function assertShopGranted(conn: Connection, shopId: number | undefined, what = 'record'): void {
+  const allowed = shopAllowlist(conn);
+  if (allowed === undefined) return;
+  if (shopId === undefined || !allowed.includes(shopId))
+    throw new MbError(ErrorCode.NotFound, `No ${what} found among the shops this grant allows.`, {
+      hint: 'Check the id, and that the shop is one of the shops granted (whoami shows them).',
+    });
+}
+
+/** Rows kept after the shop check: with an allowlist, those whose shop id is present and granted. */
+export function keepGrantedRows<T>(
+  conn: Connection,
+  rows: readonly T[],
+  shopOf: (row: T) => number | undefined,
+): { readonly rows: T[]; readonly dropped: number } {
+  const allowed = shopAllowlist(conn);
+  if (allowed === undefined) return { rows: [...rows], dropped: 0 };
+  const kept = rows.filter((r) => {
+    const id = shopOf(r);
+    return id !== undefined && allowed.includes(id);
+  });
+  return { rows: kept, dropped: rows.length - kept.length };
+}
+
+/** The note for rows the shop check dropped: our words and a count, nothing of the rows. */
+export const grantedRowsNote = (dropped: number): string =>
+  `${dropped} row(s) were left out because their shop is missing or not among the shops this grant allows.`;
+
+/** Defence in depth for `hidden` tools: refuses a call when the connection has an allowlist, whatever was selected. */
+export function refuseWhenShopScoped(conn: Connection, tool: string): void {
+  if (shopAllowlist(conn) === undefined) return;
+  throw new MbError(
+    ErrorCode.ToolDisabled,
+    `${tool} cannot be limited to the shops this grant allows, so it is not available on connection "${conn.name}".`,
+    { hint: 'Use a tool that takes shop ids (search_orders, list_offers, list_product_imports ...).' },
+  );
+}

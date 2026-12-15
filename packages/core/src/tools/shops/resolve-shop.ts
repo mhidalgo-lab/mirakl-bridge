@@ -11,7 +11,7 @@ import { arr, num, obj, str } from '../../mirakl/normalize.ts';
 import { SHOPS } from '../../mirakl/operations.ts';
 import { shapeResult } from '../../output/result.ts';
 import type { ToolOutput } from '../../tool.ts';
-import { mayRead, where } from '../common.ts';
+import { mayRead, narrowShops, narrowSingleShop, shopAllowlist, where } from '../common.ts';
 
 const PAGE_SIZE = 100;
 /** Pages of the shop list read at most: 200 shops. Cold-cache resolution therefore costs at most this many requests. */
@@ -128,9 +128,15 @@ export async function resolveShopFilter(
   args: { shop_name?: string | undefined },
   given: { shop_id?: number | undefined; shop_ids?: number[] | undefined },
   format?: 'auto' | 'table' | 'csv' | 'json',
+  scope: 'many' | 'one' = 'many',
 ): Promise<ShopFilter> {
   const ids = given.shop_ids ?? (given.shop_id === undefined ? undefined : [given.shop_id]);
-  if (args.shop_name === undefined) return { kind: 'ids', ids, notes: [] };
+  const narrow = (list: number[] | undefined): number[] | undefined => {
+    if (scope === 'many') return narrowShops(conn, list);
+    const one = narrowSingleShop(conn, list?.[0]);
+    return one === undefined ? undefined : [one];
+  };
+  if (args.shop_name === undefined) return { kind: 'ids', ids: narrow(ids), notes: [] };
   if (ids !== undefined)
     throw new MbError(ErrorCode.InputInvalid, 'Give shop_name or the shop id, not both.', {
       hint: 'Use shop_name alone, or the id alone (list_shops shows both).',
@@ -143,7 +149,10 @@ export async function resolveShopFilter(
         hint: 'Pass the shop id instead of shop_name.',
       },
     );
-  const list = await readShops(ctx, conn);
+  const read = await readShops(ctx, conn);
+  const granted = shopAllowlist(conn);
+  const list: ShopList =
+    granted === undefined ? read : { ...read, shops: read.shops.filter((s) => granted.includes(s.shop_id)) };
   const { hits, tier } = matchShopsTier(list.shops, args.shop_name);
   const [first] = hits;
   if (first === undefined)
@@ -160,7 +169,7 @@ export async function resolveShopFilter(
       notes.push(
         `shop_name was looked up in the first ${SHOP_PAGE_CAP * PAGE_SIZE} shops only; another shop with a similar name may exist. Use the shop id to be sure.`,
       );
-    return { kind: 'ids', ids: [first.shop_id], notes };
+    return { kind: 'ids', ids: narrow([first.shop_id]), notes };
   }
   const rows = hits.slice(0, 20).map((s) => ({ shop_id: s.shop_id, shop_name: s.shop_name }));
   return {

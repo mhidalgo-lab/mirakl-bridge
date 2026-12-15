@@ -317,9 +317,11 @@ export class FakeMirakl {
       case '/products/imports': {
         const status = q.get('status');
         const since = q.get('last_request_date');
+        const shop = q.get('shop_id');
         const rows = this.#poison(PRODUCT_IMPORTS).filter(
           (i) =>
             ownShop(i['shop_id']) &&
+            (shop === null || !operator || i['shop_id'] === Number(shop)) &&
             (status === null || i['import_status'] === status) &&
             (since === null || String(i['date_created']) >= since),
         );
@@ -401,9 +403,11 @@ export class FakeMirakl {
       case '/offers/pricing/imports': {
         const status = q.get('status');
         const ids = q.getAll('import_id');
+        const shop = q.get('shop_id');
         const rows = this.#poison(PRICE_IMPORTS).filter(
           (i) =>
             ownShop(i['shop_id']) &&
+            (shop === null || !operator || i['shop_id'] === Number(shop)) &&
             (status === null || i['status'] === status) &&
             (ids.length === 0 || ids.includes(String(i['import_id']))),
         );

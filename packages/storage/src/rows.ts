@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: Apache-2.0
+// Column lists and row mappers. A row maps to a record; null columns become absent fields.
+
+import type {
+  AccessRow,
+  AuditRecord,
+  CredentialRecord,
+  CredentialValidation,
+  GrantRecord,
+  InstanceRecord,
+  SealedSecret,
+  SqlRow,
+  SqlValue,
+  TokenRecord,
+  UserRecord,
+  WorkspaceRecord,
+} from './types.ts';
+
+export const USER_COLS = ['id', 'name', 'email', 'role', 'created_at', 'disabled_at'] as const;
+export const INSTANCE_COLS = ['id', 'name', 'api_base', 'token_url', 'created_at'] as const;
+export const CREDENTIAL_COLS = [
+  'id',
+  'instance_id',
+  'name',
+  'role',
+  'auth_kind',
+  'client_id',
+  'sealed',
+  'hint',
+  'shop_id',
+  'validation',
+  'created_at',
+] as const;
+export const WORKSPACE_COLS = [
+  'id',
+  'slug',
+  'name',
+  'mode',
+  'instance_id',
+  'credential_id',
+  'role',
+  '"groups"',
+  'customer_data',
+  'accounting',
+  'locale',
+  'created_at',
+] as const;
+export const GRANT_COLS = [
+  'id',
+  'workspace_id',
+  'user_id',
+  '"groups"',
+  'customer_data',
+  'accounting',
+  'shop_ids',
+  'created_at',
+] as const;
+export const TOKEN_COLS = [
+  'id',
+  'kind',
+  'user_id',
+  'workspace_id',
+  'name',
+  'hash',
+  'created_at',
+  'expires_at',
+  'revoked_at',
+  'last_used_at',
+] as const;
+export const AUDIT_COLS = [
+  'seq',
+  'at',
+  'kind',
+  'action',
+  'outcome',
+  'user_id',
+  'token_id',
+  'workspace_id',
+  'target_id',
+  'arg_names',
+  'error_code',
+  'upstream_requests',
+  'duration_ms',
+  'request_id',
+  'pass_through',
+] as const;
+
+/** `SELECT` list for `cols` of `alias`, each renamed `<prefix><col>` (quotes stripped from the name). */
+export function selectCols(cols: readonly string[], alias = '', prefix = ''): string {
+  return cols
+    .map((c) => {
+      const name = c.replaceAll('"', '');
+      return `${alias ? `${alias}.` : ''}${c} AS ${prefix}${name}`;
+    })
+    .join(', ');
+}
+
+type R = SqlRow;
+
+function str(r: R, k: string): string {
+  const v = r[k];
+  if (typeof v !== 'string') throw new Error(`storage row: ${k} is not text`);
+  return v;
+}
+function int(r: R, k: string): number {
+  const v = r[k];
+  if (typeof v !== 'number') throw new Error(`storage row: ${k} is not a number`);
+  return v;
+}
+function optStr(r: R, k: string): string | undefined {
+  const v = r[k];
+  return v === null || v === undefined ? undefined : String(v);
+}
+function optInt(r: R, k: string): number | undefined {
+  const v = r[k];
+  return v === null || v === undefined ? undefined : Number(v);
+}
+const bool = (r: R, k: string): boolean => int(r, k) === 1;
+
+/** Drops keys whose value is undefined (exactOptionalPropertyTypes). */
+function compact<T extends object>(o: { [K in keyof T]: T[K] | undefined }): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(o)) if (v !== undefined) out[k] = v;
+  return out as T;
+}
+
+/** The sub-row of columns starting with `prefix`, prefix removed. */
+export function subRow(row: R, prefix: string): R {
+  const out: Record<string, SqlValue> = {};
+  for (const [k, v] of Object.entries(row)) if (k.startsWith(prefix)) out[k.slice(prefix.length)] = v;
+  return out;
+}
+
+export function mapUser(r: R): UserRecord {
+  return compact<UserRecord>({
+    id: str(r, 'id'),
+    name: str(r, 'name'),
+    email: str(r, 'email'),
+    role: str(r, 'role') as UserRecord['role'],
+    createdAt: int(r, 'created_at'),
+    disabledAt: optInt(r, 'disabled_at'),
+  });
+}
+
+export function mapInstance(r: R): InstanceRecord {
+  return compact<InstanceRecord>({
+    id: str(r, 'id'),
+    name: str(r, 'name'),
+    apiBase: str(r, 'api_base'),
+    tokenUrl: optStr(r, 'token_url'),
+    createdAt: int(r, 'created_at'),
+  });
+}
+
+export function mapCredential(r: R): CredentialRecord {
+  const validation = optStr(r, 'validation');
+  return compact<CredentialRecord>({
+    id: str(r, 'id'),
+    instanceId: str(r, 'instance_id'),
+    name: str(r, 'name'),
+    role: str(r, 'role') as CredentialRecord['role'],
+    authKind: str(r, 'auth_kind') as CredentialRecord['authKind'],
+    clientId: optStr(r, 'client_id'),
+    sealed: JSON.parse(str(r, 'sealed')) as SealedSecret,
+    hint: str(r, 'hint'),
+    shopId: optInt(r, 'shop_id'),
+    validation: validation === undefined ? undefined : (JSON.parse(validation) as CredentialValidation),
+    createdAt: int(r, 'created_at'),
+  });
+}
+
+export function mapWorkspace(r: R): WorkspaceRecord {
+  return compact<WorkspaceRecord>({
+    id: str(r, 'id'),
+    slug: str(r, 'slug'),
+    name: str(r, 'name'),
+    mode: str(r, 'mode') as WorkspaceRecord['mode'],
+    instanceId: str(r, 'instance_id'),
+    credentialId: optStr(r, 'credential_id'),
+    role: str(r, 'role') as WorkspaceRecord['role'],
+    groups: JSON.parse(str(r, 'groups')) as string[],
+    customerData: bool(r, 'customer_data'),
+    accounting: bool(r, 'accounting'),
+    locale: optStr(r, 'locale'),
+    createdAt: int(r, 'created_at'),
+  });
+}
+
+export function mapGrant(r: R): GrantRecord {
+  const shops = optStr(r, 'shop_ids');
+  return compact<GrantRecord>({
+    id: str(r, 'id'),
+    workspaceId: str(r, 'workspace_id'),
+    userId: str(r, 'user_id'),
+    groups: JSON.parse(str(r, 'groups')) as string[],
+    customerData: bool(r, 'customer_data'),
+    accounting: bool(r, 'accounting'),
+    shopIds: shops === undefined ? undefined : (JSON.parse(shops) as number[]),
+    createdAt: int(r, 'created_at'),
+  });
+}
+
+export function mapToken(r: R): TokenRecord {
+  return compact<TokenRecord>({
+    id: str(r, 'id'),
+    kind: str(r, 'kind') as TokenRecord['kind'],
+    userId: str(r, 'user_id'),
+    workspaceId: optStr(r, 'workspace_id'),
+    name: str(r, 'name'),
+    hash: str(r, 'hash'),
+    createdAt: int(r, 'created_at'),
+    expiresAt: optInt(r, 'expires_at'),
+    revokedAt: optInt(r, 'revoked_at'),
+    lastUsedAt: optInt(r, 'last_used_at'),
+  });
+}
+
+export function mapAudit(r: R): AuditRecord {
+  const names = optStr(r, 'arg_names');
+  const pt = optInt(r, 'pass_through');
+  return compact<AuditRecord>({
+    seq: int(r, 'seq'),
+    at: int(r, 'at'),
+    kind: str(r, 'kind') as AuditRecord['kind'],
+    action: str(r, 'action'),
+    outcome: str(r, 'outcome') as AuditRecord['outcome'],
+    userId: optStr(r, 'user_id'),
+    tokenId: optStr(r, 'token_id'),
+    workspaceId: optStr(r, 'workspace_id'),
+    targetId: optStr(r, 'target_id'),
+    argNames: names === undefined ? undefined : (JSON.parse(names) as string[]),
+    errorCode: optStr(r, 'error_code'),
+    upstreamRequests: optInt(r, 'upstream_requests'),
+    durationMs: optInt(r, 'duration_ms'),
+    requestId: optStr(r, 'request_id'),
+    passThrough: pt === undefined ? undefined : pt === 1,
+  });
+}
+
+export const ACCESS_SELECT: string = [
+  selectCols(TOKEN_COLS, 't', 't_'),
+  selectCols(USER_COLS, 'u', 'u_'),
+  selectCols(WORKSPACE_COLS, 'w', 'w_'),
+  selectCols(GRANT_COLS, 'g', 'g_'),
+  selectCols(INSTANCE_COLS, 'i', 'i_'),
+  selectCols(CREDENTIAL_COLS, 'c', 'c_'),
+].join(', ');
+
+export function mapAccess(r: R): AccessRow {
+  const credential =
+    r['c_id'] === null || r['c_id'] === undefined ? undefined : mapCredential(subRow(r, 'c_'));
+  return {
+    token: mapToken(subRow(r, 't_')),
+    user: mapUser(subRow(r, 'u_')),
+    workspace: mapWorkspace(subRow(r, 'w_')),
+    grant: mapGrant(subRow(r, 'g_')),
+    instance: mapInstance(subRow(r, 'i_')),
+    ...(credential ? { credential } : {}),
+  };
+}

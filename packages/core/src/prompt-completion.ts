@@ -5,6 +5,7 @@
 // set and capped at 60 characters.
 import type { ToolContext } from './context.ts';
 import { cleanText } from './output/text.ts';
+import { shopAllowlist } from './tools/common.ts';
 import { normalizeName } from './tools/shops/resolve-shop.ts';
 
 /** Most values offered, and the longest one. */
@@ -47,7 +48,11 @@ export function completeConnection(ctx: ToolContext, typed: string): string[] {
   return finish(ctx.connections.names().filter((n) => n.toLowerCase().includes(t)));
 }
 
-/** Operator connections only (seller connections have no shop list); cache only, never a request. */
+/**
+ * Operator connections only (seller connections have no shop list); cache only, never a request. The cached list holds
+ * every shop of the credential (it is shared by everyone who uses it), so a grant narrowed to a shop allowlist is
+ * offered the names of its granted shops only (P2-12).
+ */
 export function completeShop(ctx: ToolContext, typed: string, connection: string | undefined): string[] {
   let conn: ReturnType<ToolContext['connections']['get']>;
   try {
@@ -57,11 +62,13 @@ export function completeShop(ctx: ToolContext, typed: string, connection: string
   }
   if (conn.role !== 'operator') return [];
   const hit = ctx.services.metadataCache.get(shopCacheKey(conn.credentialId)) as
-    | { shops?: ReadonlyArray<{ shop_name?: unknown }> }
+    | { shops?: ReadonlyArray<{ shop_id?: unknown; shop_name?: unknown }> }
     | undefined;
   if (!Array.isArray(hit?.shops)) return [];
   const t = normalizeName(typed);
+  const granted = shopAllowlist(conn);
   const names = hit.shops
+    .filter((s) => granted === undefined || (typeof s.shop_id === 'number' && granted.includes(s.shop_id)))
     .map((s) => (typeof s.shop_name === 'string' ? s.shop_name : ''))
     .filter((n) => n !== '' && (t === '' || normalizeName(n).includes(t)));
   return finish(names, safeShopName);

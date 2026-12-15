@@ -23,12 +23,17 @@ import {
   cursorArg,
   dateTimeArg,
   formatArg,
+  keepGrantedRows,
   limitArg,
   mayRead,
+  narrowShops,
   operatorOnly,
   requiredDateTimeArg,
   resolveConnection,
+  SEVERAL_SHOPS_SKIP,
+  shopAllowlist,
   shopIdsArg,
+  singleShopQuery,
   where,
 } from '../common.ts';
 import { exportRows } from '../offers/list-offers.ts';
@@ -80,6 +85,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
   description: `Daily operations summary of what was updated in the marketplace since a time: counts and a newest-first list (orders by state, shops, imports, threads, the delta export). Needs updated_from, at most ${CHANGED_MAX_DAYS} days back; updated_to optional. A coverage table says which parts were read, capped or unreadable. Go deeper with search_orders, list_offers or list_threads. Paged: pass nextCursor back as cursor. Cold call: up to 6 Mirakl requests.`,
   kind: 'read',
   group: 'reports',
+  shopScope: 'filter',
   roles: ['operator', 'seller'],
   cost: 6,
   reads: ['search_orders', 'list_offers', 'list_shops', 'list_product_imports', 'list_threads'],
@@ -87,6 +93,9 @@ export const reportWhatChanged: ToolDefinition = defineTool({
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_ids']);
+    // Shop allowlist: orders, offers and shops are filtered; imports are narrowed by their shop; threads cannot be.
+    const scoped = shopAllowlist(conn) !== undefined;
+    const shopIds = narrowShops(conn, args.shop_ids);
     const now = ctx.clock.now();
     const { cursor, format, limit, ...question } = args;
     const from = Date.parse(args.updated_from);
@@ -123,13 +132,14 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       tool: string,
       applies: boolean,
       read: () => Promise<{ detail: string; partial: boolean }>,
+      notApplicable = 'Operator credentials only.',
     ): Promise<void> {
       if (!applies || !mayRead(ctx, tool)) {
         coverage.push({
           part: name,
           tool,
           status: 'not granted',
-          detail: applies ? `The caller does not hold ${tool}.` : 'Operator credentials only.',
+          detail: applies ? `The caller does not hold ${tool}.` : notApplicable,
         });
         return;
       }
@@ -157,13 +167,13 @@ export const reportWhatChanged: ToolDefinition = defineTool({
         query: {
           start_update_date: args.updated_from,
           end_update_date: args.updated_to,
-          shop_ids: args.shop_ids,
+          shop_ids: shopIds,
           max: READ_MAX,
           offset: 0,
         },
       });
       const body = obj(data);
-      const read = arr(body['orders']).map(orderRow);
+      const read = keepGrantedRows(conn, arr(body['orders']).map(orderRow), (o) => o.shop_id).rows;
       const total = num(body['total_count']) ?? read.length;
       const by = new Map<string, number>();
       for (const o of read) {
@@ -198,7 +208,12 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       });
       const all = exportRows(typeof data === 'string' ? data : '');
       if (all === undefined) throw new MbError(ErrorCode.NotFound, 'unrecognised export header');
-      const ids = args.shop_ids;
+      const ids = shopIds;
+      if (scoped && all.length > 0 && !all.some((r) => typeof r['shop_id'] === 'number'))
+        throw new MbError(
+          ErrorCode.NotFound,
+          'the export has no shop column, so it cannot be limited to shops',
+        );
       const matched = all.filter(
         (r) =>
           (ids === undefined || (typeof r['shop_id'] === 'number' && ids.includes(r['shop_id']))) &&
@@ -216,14 +231,15 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       counts.push({ part: 'offers', changed: matched.length, exact: true });
       return {
         partial: matched.length > READ_MAX,
-        detail: `Counted ${matched.length} changed offer(s) in ${all.length} export row(s)${matched.length > READ_MAX ? `; the first ${READ_MAX} are listed` : ''}.`,
+        // With a shop allowlist only what matched is told: the export's own size is marketplace-wide.
+        detail: `Counted ${matched.length} changed offer(s)${scoped ? '' : ` in ${all.length} export row(s)`}${matched.length > READ_MAX ? `; the first ${READ_MAX} are listed` : ''}.`,
       };
     });
 
     await part('shops', 'list_shops', conn.role === 'operator', async () => {
       const { data } = await callMirakl(ctx, conn, SHOPS, {
         query: {
-          shop_ids: args.shop_ids,
+          shop_ids: shopIds,
           updated_since: args.updated_from,
           paginate: true,
           max: READ_MAX,
@@ -231,9 +247,9 @@ export const reportWhatChanged: ToolDefinition = defineTool({
         },
       });
       const body = obj(data);
-      const read = arr(body['shops'])
-        .map(shopRow)
-        .filter((s) => to === undefined || inWindow(s.last_updated, from, to));
+      const read = keepGrantedRows(conn, arr(body['shops']).map(shopRow), (s) => s.shop_id).rows.filter(
+        (s) => to === undefined || inWindow(s.last_updated, from, to),
+      );
       const total = num(body['total_count']) ?? read.length;
       for (const s of read)
         rows.push({
@@ -249,72 +265,102 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       return { partial: !exact, detail: `Read ${read.length} shop(s).` };
     });
 
-    await part('product imports', 'list_product_imports', true, async () => {
-      const { data } = await callMirakl(ctx, conn, PRODUCT_IMPORTS, {
-        query: { last_request_date: args.updated_from },
-      });
-      const read = arr(obj(data)['product_import_trackings']).filter((t) =>
-        inWindow(str(obj(t)['date_created']), from, to),
-      );
-      for (const t of read) {
-        const r = obj(t);
-        rows.push({
-          kind: 'product_import',
-          id: num(r['import_id']),
-          shop_id: num(r['shop_id']),
-          shop_name: undefined,
-          state: safeCode(str(r['import_status'])),
-          updated: str(r['date_created']),
+    // Imports filter by one shop at most: with an allowlist of several shops they are skipped, never read unfiltered.
+    const importShop = singleShopQuery(conn, scoped ? shopIds : undefined);
+    await part(
+      'product imports',
+      'list_product_imports',
+      importShop !== undefined,
+      async () => {
+        const { data } = await callMirakl(ctx, conn, PRODUCT_IMPORTS, {
+          query: { last_request_date: args.updated_from, ...importShop },
         });
-      }
-      counts.push({ part: 'product imports', changed: read.length, exact: true });
-      return { partial: false, detail: `Read ${read.length} product import(s).` };
-    });
+        const read = keepGrantedRows(
+          conn,
+          arr(obj(data)['product_import_trackings']).filter((t) =>
+            inWindow(str(obj(t)['date_created']), from, to),
+          ),
+          (t) => num(obj(t)['shop_id']),
+        ).rows;
+        for (const t of read) {
+          const r = obj(t);
+          rows.push({
+            kind: 'product_import',
+            id: num(r['import_id']),
+            shop_id: num(r['shop_id']),
+            shop_name: undefined,
+            state: safeCode(str(r['import_status'])),
+            updated: str(r['date_created']),
+          });
+        }
+        counts.push({ part: 'product imports', changed: read.length, exact: true });
+        return { partial: false, detail: `Read ${read.length} product import(s).` };
+      },
+      SEVERAL_SHOPS_SKIP,
+    );
 
-    await part('offer imports', 'list_product_imports', true, async () => {
-      const { data } = await callMirakl(ctx, conn, OFFER_IMPORTS, {
-        query: { start_date: args.updated_from, end_date: args.updated_to },
-      });
-      const body = obj(data);
-      const read = arr(body['data']).filter((t) => inWindow(str(obj(t)['date_created']), from, to));
-      for (const t of read) {
-        const r = obj(t);
-        rows.push({
-          kind: 'offer_import',
-          id: num(r['import_id']),
-          shop_id: num(r['shop_id']),
-          shop_name: undefined,
-          state: safeCode(str(r['status'])),
-          updated: str(r['date_created']),
+    await part(
+      'offer imports',
+      'list_product_imports',
+      importShop !== undefined,
+      async () => {
+        const { data } = await callMirakl(ctx, conn, OFFER_IMPORTS, {
+          query: { start_date: args.updated_from, end_date: args.updated_to, ...importShop },
         });
-      }
-      const more = str(body['next_page_token']) !== undefined;
-      counts.push({ part: 'offer imports', changed: read.length, exact: !more });
-      return { partial: more, detail: `Read ${read.length} offer import(s)${more ? '; more exist' : ''}.` };
-    });
+        const body = obj(data);
+        const read = keepGrantedRows(
+          conn,
+          arr(body['data']).filter((t) => inWindow(str(obj(t)['date_created']), from, to)),
+          (t) => num(obj(t)['shop_id']),
+        ).rows;
+        for (const t of read) {
+          const r = obj(t);
+          rows.push({
+            kind: 'offer_import',
+            id: num(r['import_id']),
+            shop_id: num(r['shop_id']),
+            shop_name: undefined,
+            state: safeCode(str(r['status'])),
+            updated: str(r['date_created']),
+          });
+        }
+        const more = str(body['next_page_token']) !== undefined;
+        counts.push({ part: 'offer imports', changed: read.length, exact: !more });
+        return { partial: more, detail: `Read ${read.length} offer import(s)${more ? '; more exist' : ''}.` };
+      },
+      SEVERAL_SHOPS_SKIP,
+    );
 
-    await part('message threads', 'list_threads', true, async () => {
-      const { data } = await callMirakl(ctx, conn, THREADS, { query: { updated_since: args.updated_from } });
-      const body = obj(data);
-      const read = arr(body['data']).filter((t) => inWindow(str(obj(t)['date_updated']), from, to));
-      for (const t of read) {
-        const r = obj(t);
-        rows.push({
-          kind: 'thread',
-          id: str(r['id']),
-          shop_id: undefined,
-          shop_name: undefined,
-          state: undefined,
-          updated: str(r['date_updated']),
+    await part(
+      'message threads',
+      'list_threads',
+      !scoped,
+      async () => {
+        const { data } = await callMirakl(ctx, conn, THREADS, {
+          query: { updated_since: args.updated_from },
         });
-      }
-      const more = str(body['next_page_token']) !== undefined;
-      counts.push({ part: 'message threads', changed: read.length, exact: !more });
-      return {
-        partial: more,
-        detail: `Read ${read.length} thread(s) from one page${more ? '; more exist' : ''}.`,
-      };
-    });
+        const body = obj(data);
+        const read = arr(body['data']).filter((t) => inWindow(str(obj(t)['date_updated']), from, to));
+        for (const t of read) {
+          const r = obj(t);
+          rows.push({
+            kind: 'thread',
+            id: str(r['id']),
+            shop_id: undefined,
+            shop_name: undefined,
+            state: undefined,
+            updated: str(r['date_updated']),
+          });
+        }
+        const more = str(body['next_page_token']) !== undefined;
+        counts.push({ part: 'message threads', changed: read.length, exact: !more });
+        return {
+          partial: more,
+          detail: `Read ${read.length} thread(s) from one page${more ? '; more exist' : ''}.`,
+        };
+      },
+      'Not read for a grant limited to some shops: threads cannot be filtered by shop.',
+    );
 
     // Newest first by the instant, not the string: timestamps come with different offsets and precisions.
     const instant = (r: ChangeRow): number => {

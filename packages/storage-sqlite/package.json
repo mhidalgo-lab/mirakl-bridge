@@ -1,0 +1,32 @@
+{
+  "name": "@mirakl-bridge/storage-sqlite",
+  "version": "0.0.0",
+  "description": "node:sqlite driver for the team server's storage: WAL, busy timeout, one writer",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "miraklBridge": {
+    "runtime": "node"
+  },
+  "dependencies": {
+    "@mirakl-bridge/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "tsdown": "0.23.8"
+  }
+}

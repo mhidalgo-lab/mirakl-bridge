@@ -24,6 +24,10 @@ export const ErrorCode = {
   UpstreamRejected: 'MB_UPSTREAM_REJECTED',
   UpstreamError: 'MB_UPSTREAM_ERROR',
   Internal: 'MB_INTERNAL',
+  /** A shop outside the caller's grant (team server, ADR-0018). */
+  ShopNotGranted: 'MB_SHOP_NOT_GRANTED',
+  /** A limit of this server (per person, device or credential), with when to retry (ADR-0018). */
+  RateLimited: 'MB_RATE_LIMITED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -49,6 +53,8 @@ const FAULT: Readonly<Record<ErrorCode, FaultClass>> = {
   MB_UPSTREAM_REJECTED: 'upstream',
   MB_UPSTREAM_ERROR: 'upstream',
   MB_INTERNAL: 'server',
+  MB_SHOP_NOT_GRANTED: 'caller',
+  MB_RATE_LIMITED: 'caller',
 };
 
 export const faultClass = (code: string): FaultClass => FAULT[code as ErrorCode] ?? 'server';

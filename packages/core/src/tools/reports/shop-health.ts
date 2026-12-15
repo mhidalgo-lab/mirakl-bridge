@@ -16,12 +16,22 @@ import {
   formatArg,
   limitArg,
   resolveConnection,
+  SEVERAL_SHOPS_SKIP,
+  shopAllowlist,
   shopIdArg,
   shopNameArg,
+  singleShopQuery,
   where,
 } from '../common.ts';
 import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
-import { COVERAGE_COLUMNS, type CoverageRow, coverageGapNote, nothingRead, readPart } from './read-part.ts';
+import {
+  COVERAGE_COLUMNS,
+  type CoverageRow,
+  coverageGapNote,
+  nothingRead,
+  type PartRead,
+  readPart,
+} from './read-part.ts';
 
 const DAY_MS = 86_400_000;
 /** Imports are read for this many days when `updated_from` is not given. */
@@ -58,8 +68,9 @@ const COLUMNS = [
 ] as const;
 
 type CountMap = Map<number, number>;
-const bump = (m: CountMap, id: number | undefined) => {
-  if (id !== undefined) m.set(id, (m.get(id) ?? 0) + 1);
+const bump = (m: CountMap, id: number | undefined, allowed?: readonly number[]) => {
+  // With a shop allowlist only granted shops are counted (fail closed: a missing shop is not granted).
+  if (id !== undefined && (allowed === undefined || allowed.includes(id))) m.set(id, (m.get(id) ?? 0) + 1);
 };
 const unknownOr = (m: CountMap | undefined, id: number): number | 'unknown' =>
   m === undefined ? 'unknown' : (m.get(id) ?? 0);
@@ -70,6 +81,7 @@ export const reportShopHealth: ToolDefinition = defineTool({
   description: `Report how one shop (shop_id or shop_name) or the worst limit shops do: state, unaccepted orders, late shipments, open incidents, failed imports in the last 7 days (or since updated_from), offers, who must act (SHOP or OPERATOR). Ranked by score: 3 per late shipment, 3 per incident, 1 per backlog order, 2 per failed import, 5 if not open; score 0 is left out. Counts are lower bounds (one page of 100 orders per query); no refunds. Lists what it could not read. Operator only. Cold call: up to ${BASE_COST + SHOP_RESOLVE_COST} Mirakl requests. For one order use diagnose_order. Not paged.`,
   kind: 'read',
   group: 'reports',
+  shopScope: 'filter',
   roles: ['operator'],
   cost: BASE_COST + SHOP_RESOLVE_COST,
   reads: ['list_shops', 'search_orders', 'list_product_imports'],
@@ -85,11 +97,19 @@ export const reportShopHealth: ToolDefinition = defineTool({
     const conn = resolveConnection(ctx, args, ['operator']);
     const now = ctx.clock.now();
     const since = args.updated_from ?? new Date(now - DEFAULT_WINDOW_DAYS * DAY_MS).toISOString();
+    const allowed = shopAllowlist(conn);
     const resolved = await resolveShopFilter(ctx, conn, args, { shop_id: args.shop_id }, args.format);
     if (resolved.kind === 'ambiguous') return resolved.output;
-    const shopId = resolved.ids?.[0];
+    // A shop was asked for (id or name): report on it. With an allowlist and no shop asked for, the ranking covers the
+    // granted shops only, and the shop filters below carry the allowlist.
+    const asked = args.shop_id !== undefined || args.shop_name !== undefined;
+    const shopId = asked ? resolved.ids?.[0] : undefined;
     const single = shopId !== undefined;
-    const shopFilter = single ? { shop_ids: [shopId] } : {};
+    const shopFilter = single
+      ? { shop_ids: [shopId] }
+      : allowed === undefined
+        ? {}
+        : { shop_ids: resolved.ids };
     const coverage: CoverageRow[] = [];
 
     // 1. The shop list: state, name and offer count.
@@ -98,7 +118,9 @@ export const reportShopHealth: ToolDefinition = defineTool({
         query: { ...shopFilter, paginate: true, max: PAGE, offset: 0 },
       });
       const body = obj(data);
-      const rows = arr(body['shops']).map(obj);
+      const rows = arr(body['shops'])
+        .map(obj)
+        .filter((s) => allowed === undefined || allowed.includes(num(s['shop_id']) ?? -1));
       const total = num(body['total_count']);
       return {
         value: rows,
@@ -128,7 +150,7 @@ export const reportShopHealth: ToolDefinition = defineTool({
         const rows = arr(body['orders']).map(orderRow);
         const total = num(body['total_count']);
         const counts: CountMap = new Map();
-        for (const o of measure(rows)) bump(counts, o.shop_id);
+        for (const o of measure(rows)) bump(counts, o.shop_id, allowed);
         const more = total !== undefined && total > rows.length;
         // One shop's own total is exact; across shops only the page is grouped.
         if (single && exactFromTotal && total !== undefined && shopId !== undefined)
@@ -160,29 +182,36 @@ export const reportShopHealth: ToolDefinition = defineTool({
     const incidents = await orderPart('orders with an open incident', { has_incident: true }, (r) => r, true);
 
     // 3. Failed imports in the window.
-    const failedProducts = await readPart(
-      ctx,
-      coverage,
-      'product imports',
-      'list_product_imports',
-      async () => {
-        const { data } = await callMirakl(ctx, conn, PRODUCT_IMPORTS, {
-          query: { last_request_date: since, ...(single ? { shop_id: shopId } : {}) },
-        });
-        const counts: CountMap = new Map();
-        for (const t of arr(obj(data)['product_import_trackings']).map(obj))
-          if (FAILED_IMPORT.has(str(t['import_status']) ?? '')) bump(counts, num(t['shop_id']));
-        return { value: counts };
-      },
-    );
-    const failedOffers = await readPart(ctx, coverage, 'offer imports', 'list_product_imports', async () => {
+    // Import lists filter by one shop at most: a grant limited to several shops skips them (never read unfiltered).
+    const importShop = single ? { shop_id: shopId } : singleShopQuery(conn, allowed);
+    const importPart = <T>(part: string, run: (q: { shop_id?: number }) => Promise<PartRead<T>>) => {
+      if (importShop !== undefined)
+        return readPart(ctx, coverage, part, 'list_product_imports', () => run(importShop));
+      coverage.push({
+        part,
+        tool: 'list_product_imports',
+        status: 'not granted',
+        detail: SEVERAL_SHOPS_SKIP,
+      });
+      return Promise.resolve(undefined);
+    };
+    const failedProducts = await importPart('product imports', async (q) => {
+      const { data } = await callMirakl(ctx, conn, PRODUCT_IMPORTS, {
+        query: { last_request_date: since, ...q },
+      });
+      const counts: CountMap = new Map();
+      for (const t of arr(obj(data)['product_import_trackings']).map(obj))
+        if (FAILED_IMPORT.has(str(t['import_status']) ?? '')) bump(counts, num(t['shop_id']), allowed);
+      return { value: counts };
+    });
+    const failedOffers = await importPart('offer imports', async (q) => {
       const { data } = await callMirakl(ctx, conn, OFFER_IMPORTS, {
-        query: { start_date: since, ...(single ? { shop_id: shopId } : {}) },
+        query: { start_date: since, ...q },
       });
       const body = obj(data);
       const counts: CountMap = new Map();
       for (const t of arr(body['data']).map(obj))
-        if (FAILED_IMPORT.has(str(t['status']) ?? '')) bump(counts, num(t['shop_id']));
+        if (FAILED_IMPORT.has(str(t['status']) ?? '')) bump(counts, num(t['shop_id']), allowed);
       return {
         value: counts,
         partial:

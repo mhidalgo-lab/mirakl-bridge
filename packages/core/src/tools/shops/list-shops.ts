@@ -11,7 +11,10 @@ import {
   cursorArg,
   dateTimeArg,
   formatArg,
+  grantedRowsNote,
+  keepGrantedRows,
   limitArg,
+  narrowShops,
   resolveConnection,
   shopIdsArg,
   where,
@@ -33,18 +36,20 @@ export const listShops: ToolDefinition = defineTool({
     'List the marketplace shops (sellers) with state (open, closed, suspended), offer count, approval rate, grade, premium flag and channels; filter by shop ids or recent changes. Operator credentials only. Use get_product_offers to see which shops sell a product. Paged: pass nextCursor back as cursor.',
   kind: 'read',
   group: 'shops',
+  shopScope: 'filter',
   roles: ['operator'],
   cost: 1,
   inputSchema: input,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator']);
+    const shopIds = narrowShops(conn, args.shop_ids);
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'list_shops', connection: conn.name, ...question });
     const page = cursor === undefined ? { page: 0, size: limit } : decodeCursor(cursor, binding);
     const offset = typeof page.page === 'number' ? page.page : 0;
     const { data } = await callMirakl(ctx, conn, SHOPS, {
       query: {
-        shop_ids: args.shop_ids,
+        shop_ids: shopIds,
         updated_since: args.updated_from,
         paginate: true,
         max: page.size,
@@ -52,14 +57,19 @@ export const listShops: ToolDefinition = defineTool({
       },
     });
     const body = obj(data);
-    const rows = arr(body['shops']).map(shopRow);
+    const read = arr(body['shops']).map(shopRow);
+    const granted = keepGrantedRows(conn, read, (s) => s.shop_id);
+    const rows = granted.rows;
     const total = num(body['total_count']);
-    const next = offset + rows.length;
-    const more = total !== undefined ? next < total : rows.length === page.size;
-    const nextCursor = more && rows.length > 0 ? encodeCursor(next, page.size, binding) : undefined;
+    const next = offset + read.length;
+    const more = total !== undefined ? next < total : read.length === page.size;
+    const nextCursor = more && read.length > 0 ? encodeCursor(next, page.size, binding) : undefined;
     return shapeResult(ctx, {
-      summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} shop(s) on ${where(conn)}${rows.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
-      notes: rows.length === 0 && cursor === undefined ? ['No shops match these filters.'] : [],
+      summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} shop(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
+      notes: [
+        ...(granted.dropped > 0 ? [grantedRowsNote(granted.dropped)] : []),
+        ...(rows.length === 0 && cursor === undefined ? ['No shops match these filters.'] : []),
+      ],
       format,
       blocks: [{ source: 'shops', rows, columns: SHOP_COLUMNS }],
       structured: {

@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+// `SqlDriver` on the Node built-in SQLite module. WAL, a busy timeout, foreign keys on. All statements of one process
+// go through one async mutex (one writer); a batch is `BEGIN IMMEDIATE … COMMIT`, rolled back on any error, so it
+// holds the database write lock from its first statement and never upgrades a read lock (no SQLITE_BUSY deadlock).
+// Other processes wait up to the busy timeout. DatabaseSync is synchronous: a waiting lock blocks this process's event
+// loop for at most that long.
+
+import { closeSync, existsSync, openSync } from 'node:fs';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import {
+  createSqlStorage,
+  type SqlDriver,
+  type SqlRow,
+  type SqlStatement,
+  type Storage,
+} from '@mirakl-bridge/storage';
+
+export interface SqliteOptions {
+  /** How long a statement waits for another process's write lock. Default 5000. */
+  readonly busyTimeoutMs?: number;
+}
+
+/** `path` is a file (created with mode 0600 on POSIX) or `:memory:`. */
+export function openSqliteDriver(path: string, options: SqliteOptions = {}): SqlDriver {
+  const busy = options.busyTimeoutMs ?? 5000;
+  if (!Number.isInteger(busy) || busy < 0)
+    throw new RangeError('busyTimeoutMs must be a non-negative integer');
+  if (path !== ':memory:' && !existsSync(path)) {
+    // A new database file is private to the server's user. SQLite gives its -wal and -shm files the same mode.
+    closeSync(openSync(path, 'a', 0o600));
+  }
+  const db = new DatabaseSync(path);
+  db.exec(`PRAGMA busy_timeout = ${busy}`);
+  db.exec('PRAGMA journal_mode = WAL');
+  db.exec('PRAGMA synchronous = NORMAL');
+  db.exec('PRAGMA foreign_keys = ON');
+
+  let tail: Promise<unknown> = Promise.resolve();
+  const exclusive = <T>(fn: () => T): Promise<T> => {
+    const result = tail.then(fn, fn);
+    tail = result.catch(() => undefined);
+    return result;
+  };
+  const bind = (s: SqlStatement): SQLInputValue[] => [...(s.params ?? [])];
+  let closed = false;
+
+  return {
+    all: (s) => exclusive(() => db.prepare(s.sql).all(...bind(s)) as SqlRow[]),
+    run: (s) =>
+      exclusive(() => {
+        const r = db.prepare(s.sql).run(...bind(s));
+        return { changes: Number(r.changes) };
+      }),
+    batch: (statements) =>
+      exclusive(() => {
+        const out: Array<{ changes: number }> = [];
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          for (const s of statements)
+            out.push({ changes: Number(db.prepare(s.sql).run(...bind(s)).changes) });
+          db.exec('COMMIT');
+        } catch (e) {
+          try {
+            db.exec('ROLLBACK');
+          } catch {
+            // the transaction may already be gone
+          }
+          throw e;
+        }
+        return out;
+      }),
+    close: () =>
+      exclusive(() => {
+        if (closed) return;
+        closed = true;
+        db.close();
+      }),
+  };
+}
+
+/** The whole storage on a SQLite file; call `migrate()` before use. */
+export function openSqliteStorage(path: string, options: SqliteOptions = {}): Storage {
+  return createSqlStorage(openSqliteDriver(path, options));
+}

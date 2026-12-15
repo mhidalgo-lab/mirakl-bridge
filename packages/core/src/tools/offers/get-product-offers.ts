@@ -9,6 +9,8 @@ import {
   codeArg,
   connectionArg,
   formatArg,
+  grantedRowsNote,
+  keepGrantedRows,
   operatorOnly,
   resolveConnection,
   shopIdsArg,
@@ -41,6 +43,7 @@ export const getProductOffers: ToolDefinition = defineTool({
     'List the seller offers for up to 100 products by product SKU: shop, price, stock quantity, state, lead time and channels, with inactive offers and their inactivity reasons on request. Use it to see which sellers sell a product, why an offer is not buyable, or price and stock per seller. Shops by id or name. Use get_offer for one offer by its id. Not paged.',
   kind: 'read',
   group: 'offers',
+  shopScope: 'filter',
   roles: ['operator', 'seller'],
   cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: input,
@@ -59,12 +62,18 @@ export const getProductOffers: ToolDefinition = defineTool({
       },
     });
     const products = arr(obj(data)['products']).map(obj);
-    const rows = products.flatMap((p) => arr(p['offers']).map((o) => offerRow(o, str(p['product_sku']))));
+    const granted = keepGrantedRows(
+      conn,
+      products.flatMap((p) => arr(p['offers']).map((o) => offerRow(o, str(p['product_sku'])))),
+      (o) => o.shop_id,
+    );
+    const rows = granted.rows;
     const withOffers = new Set(rows.map((r) => r.product_sku));
     const returned = new Set(products.map((p) => str(p['product_sku'])));
     const missing = args.product_skus.filter((s) => !returned.has(s)).length;
     const noOffers = args.product_skus.filter((s) => returned.has(s) && !withOffers.has(s)).length;
     const notes: string[] = [...shops.notes];
+    if (granted.dropped > 0) notes.push(grantedRowsNote(granted.dropped));
     if (missing > 0)
       notes.push(
         `${missing} SKU(s) were not returned: unknown to the catalog, or without any offer${args.all_offers ? '' : ' (inactive offers are hidden; try all_offers true)'}.`,

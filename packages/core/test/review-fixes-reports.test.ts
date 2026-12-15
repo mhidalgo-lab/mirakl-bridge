@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Regression tests for the review findings on the Phase 6 reports, prompts and completion.
 import { describe, expect, it } from 'vitest';
-import { CORE_TOOLS } from '../src/index.ts';
+import { CORE_TOOLS, makeConnection, Secret } from '../src/index.ts';
 import { completeShop, safeShopName } from '../src/prompt-completion.ts';
 import { PROMPT_MANIFEST } from '../src/prompts.ts';
 import { categorise, normaliseReason, parseReport } from '../src/tools/reports/import-triage.ts';
 import { classify } from '../src/tools/reports/orders-at-risk.ts';
-import { FakeMirakl, testContext } from './harness/index.ts';
+import { FAKE_API_BASE, FAKE_OPERATOR_KEY, FakeMirakl, testContext } from './harness/index.ts';
 import { type CallResult, connect as connectAt } from './helpers.ts';
 
 type Row = Record<string, unknown>;
@@ -388,5 +388,28 @@ describe('shop-name completion is reduced to a safe character set', () => {
     expect(values.every((v) => v !== '' && v.length <= 60 && /^[\p{L}\p{N} &'.,-]+$/u.test(v))).toBe(true);
     expect(values).toHaveLength(3);
     expect(fake.apiRequests).toHaveLength(0);
+  });
+
+  it('offers a grant narrowed to a shop allowlist the names of its granted shops only (P2-12)', () => {
+    const fake = new FakeMirakl();
+    const narrow = makeConnection({
+      name: 'narrow',
+      apiBase: FAKE_API_BASE,
+      role: 'operator',
+      auth: { kind: 'bearer', secret: new Secret(FAKE_OPERATOR_KEY) },
+      shopAllowlist: [4],
+    });
+    const ctx = testContext({ fetch: fake.fetch, connections: [narrow] });
+    const conn = ctx.connections.get(undefined);
+    // The list is cached for the credential by whoever read it first, so it holds every shop.
+    ctx.services.metadataCache.set(`shop-names|${conn.credentialId}`, {
+      shops: [
+        { shop_id: 1, shop_name: 'Harbor Goods' },
+        { shop_id: 4, shop_name: 'Plain Shop' },
+      ],
+      truncated: false,
+    });
+    expect(completeShop(ctx, '', undefined)).toEqual(['Plain Shop']);
+    expect(completeShop(ctx, 'harbor', undefined)).toEqual([]);
   });
 });

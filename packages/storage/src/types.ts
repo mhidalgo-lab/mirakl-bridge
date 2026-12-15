@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: Apache-2.0
+// The team server's storage contract (P2-01, ADR-0018). Runtime-free: no `node:*`, no driver. Every adapter (node:sqlite
+// in Phase 2, D1 in Phase 3) implements the small `SqlDriver` below; the queries, the schema and the migrations are
+// written once in this package (SQLite dialect, which D1 speaks too). Records hold our own configuration and counters,
+// never Mirakl response data. Secrets are stored sealed (P2-03) and only `@mirakl-bridge/auth` opens them.
+
+// ---------------------------------------------------------------------------------------------------------------
+// Driver
+
+/** A value a statement binds. Booleans are stored as 0/1, lists and objects as JSON text, times as epoch ms. */
+export type SqlValue = string | number | null;
+
+export interface SqlStatement {
+  readonly sql: string;
+  readonly params?: readonly SqlValue[];
+}
+
+export type SqlRow = Readonly<Record<string, SqlValue>>;
+
+/**
+ * What an adapter provides. Async because D1 is. `batch` runs its statements in one transaction: all or nothing, in
+ * order. There are no interactive transactions (D1 has none): a write that must be atomic is one batch.
+ */
+export interface SqlDriver {
+  /** Rows of one read statement. */
+  all(statement: SqlStatement): Promise<SqlRow[]>;
+  /** Runs one write statement; `changes` is the number of rows it changed. */
+  run(statement: SqlStatement): Promise<{ readonly changes: number }>;
+  /** Runs statements atomically, in order; returns each statement's changed-row count. */
+  batch(statements: readonly SqlStatement[]): Promise<ReadonlyArray<{ readonly changes: number }>>;
+  close(): Promise<void>;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Paging
+
+/** Keyset paging (P2-01): `after` is the opaque cursor of the previous page's last row; never an offset. */
+export interface PageRequest {
+  /** Rows per page, 1-100; default 50. */
+  readonly limit?: number;
+  readonly after?: string;
+}
+
+export interface Page<T> {
+  readonly items: readonly T[];
+  /** Absent on the last page. */
+  readonly next?: string;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Records. Ids are random strings made by the storage (`<prefix>_<26 base32 chars>`, e.g. `usr_…`, `wsp_…`).
+// Times are epoch milliseconds.
+
+/** Owner: everything, including instances, credentials and admins. Admin: everything else. Member: uses workspaces. */
+export type UserRole = 'owner' | 'admin' | 'member';
+export type Role = 'operator' | 'seller';
+export type AuthKind = 'api-key' | 'bearer' | 'oauth2';
+
+export interface UserRecord {
+  readonly id: string;
+  /** Display name typed by an admin: our data, shown to admins only. */
+  readonly name: string;
+  /** Lower-cased; unique. Used later by sign-in (Phase 4). */
+  readonly email: string;
+  readonly role: UserRole;
+  readonly createdAt: number;
+  readonly disabledAt?: number;
+}
+
+/** A Mirakl instance the server may call (P2-15 policy checked on create and on boot). */
+export interface InstanceRecord {
+  readonly id: string;
+  /** Short label, `^[a-z][a-z0-9_-]{0,31}$`; unique. */
+  readonly name: string;
+  /** Normalised API base ending in `/api` (core `normaliseApiBase`). */
+  readonly apiBase: string;
+  /** OAuth token endpoint of this instance's environment (core `KNOWN_TOKEN_URLS`); default production. */
+  readonly tokenUrl?: string;
+  readonly createdAt: number;
+}
+
+/** A secret sealed with envelope encryption (P2-03). Opaque to storage; stored as JSON text. */
+export interface SealedSecret {
+  /** Format version of this record. */
+  readonly v: 1;
+  /** Master key version that wrapped `dk`. */
+  readonly kv: number;
+  /** Data key wrapped by the master key: base64url of iv (12 bytes) followed by the AES-GCM ciphertext. */
+  readonly dk: string;
+  /** base64url of the 12-byte iv for `ct`. */
+  readonly iv: string;
+  /** base64url of the AES-GCM ciphertext of the secret under the data key. */
+  readonly ct: string;
+}
+
+/** What the last probe of a credential found (P2-13). Our words and numbers, no upstream text. */
+export interface CredentialValidation {
+  readonly checkedAt: number;
+  /** ok: authenticated and the role matched; mismatch: authenticated as the other role; failed: did not authenticate;
+   * unknown: could not tell (network, 5xx, API disabled). */
+  readonly status: 'ok' | 'mismatch' | 'failed' | 'unknown';
+  readonly detectedRole?: Role;
+  /** For a shop key: the shop it belongs to. */
+  readonly shopId?: number;
+  /** An `MB_*` error code when the probe failed. */
+  readonly errorCode?: string;
+}
+
+export interface CredentialRecord {
+  readonly id: string;
+  readonly instanceId: string;
+  /** Label, same pattern as instance names; unique per instance. */
+  readonly name: string;
+  readonly role: Role;
+  readonly authKind: AuthKind;
+  /** OAuth client id (not a secret). */
+  readonly clientId?: string;
+  /** The API key, bearer token or OAuth client secret, sealed. Associated data: the credential id. */
+  readonly sealed: SealedSecret;
+  /** The last four characters of the secret, for display (`Secret.hint()`), computed before sealing. */
+  readonly hint: string;
+  /** Seller users with several shops: the shop every call acts for. */
+  readonly shopId?: number;
+  readonly validation?: CredentialValidation;
+  readonly createdAt: number;
+}
+
+/**
+ * A workspace is one connection offered at `/w/<slug>/mcp`: an instance and a credential (or, in pass-through mode, an
+ * instance and the caller's own key on every request, P2-14), with the tool groups and data switches it allows.
+ */
+export interface WorkspaceRecord {
+  readonly id: string;
+  /** URL segment, `^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$`; unique. */
+  readonly slug: string;
+  readonly name: string;
+  readonly mode: 'stored' | 'pass-through';
+  readonly instanceId: string;
+  /** Set in stored mode, absent in pass-through mode. */
+  readonly credentialId?: string;
+  /** Pass-through mode: the role callers' keys must have. Stored mode: the credential's role. */
+  readonly role: Role;
+  /** Tool groups the workspace allows (core TOOL_GROUPS, never `writes`). */
+  readonly groups: readonly string[];
+  /** Customer personal data allowed (ADR-0013); shown only when the grant allows it too. */
+  readonly customerData: boolean;
+  /** Accounting documents allowed (ADR-0017); shown only when the grant allows it too. */
+  readonly accounting: boolean;
+  readonly locale?: string;
+  readonly createdAt: number;
+}
+
+/** Who may use a workspace, and how much of it. One grant per user and workspace. */
+export interface GrantRecord {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly userId: string;
+  /** Tool groups granted; the effective set is this ∩ the workspace's groups. */
+  readonly groups: readonly string[];
+  readonly customerData: boolean;
+  readonly accounting: boolean;
+  /** Operator workspaces only: the shops this person may see; absent means every shop. Never empty. */
+  readonly shopIds?: readonly number[];
+  readonly createdAt: number;
+}
+
+/** `device`: one person on one device for one workspace (`mbd_…`). `admin`: the admin API (`mba_…`). */
+export type TokenKind = 'device' | 'admin';
+
+export interface TokenRecord {
+  readonly id: string;
+  readonly kind: TokenKind;
+  readonly userId: string;
+  /** Device tokens: the one workspace they open. Absent for admin tokens. */
+  readonly workspaceId?: string;
+  /** Label typed when the token was made ("laptop", "ci"). */
+  readonly name: string;
+  /** Lower-case hex SHA-256 of the whole token string. The token itself is never stored. */
+  readonly hash: string;
+  readonly createdAt: number;
+  readonly expiresAt?: number;
+  readonly revokedAt?: number;
+  readonly lastUsedAt?: number;
+}
+
+/** One audit row (P2-08). Names and numbers only: no argument values, no upstream text, no secret. */
+export interface AuditRecord {
+  /** Monotonic within one database; the keyset for paging. */
+  readonly seq: number;
+  readonly at: number;
+  readonly kind: 'tool' | 'admin' | 'auth';
+  /** Tool name (`search_orders`) or admin action (`grant.create`) or auth event (`token.refused`). */
+  readonly action: string;
+  readonly outcome: 'ok' | 'error' | 'refused';
+  readonly userId?: string;
+  readonly tokenId?: string;
+  readonly workspaceId?: string;
+  /** Admin actions: the record the action touched (`wsp_…`). */
+  readonly targetId?: string;
+  /** Tool calls: argument names given, sorted. */
+  readonly argNames?: readonly string[];
+  readonly errorCode?: string;
+  readonly upstreamRequests?: number;
+  readonly durationMs?: number;
+  readonly requestId?: string;
+  /** Pass-through route (P2-14). */
+  readonly passThrough?: boolean;
+}
+
+export type NewAuditRecord = Omit<AuditRecord, 'seq'>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// The effective-permission row (P2-04): everything one MCP request needs, read in one round trip.
+
+export interface AccessRow {
+  readonly token: TokenRecord;
+  readonly user: UserRecord;
+  readonly workspace: WorkspaceRecord;
+  readonly grant: GrantRecord;
+  readonly instance: InstanceRecord;
+  /** Absent for pass-through workspaces. */
+  readonly credential?: CredentialRecord;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shared limits (P2-07). They live in storage so they hold across processes (L-202).
+
+export interface WindowHit {
+  readonly allowed: boolean;
+  /** Hits counted in the current window, this one included when allowed. */
+  readonly count: number;
+  /** When the window resets: retry after this time when refused. */
+  readonly resetAt: number;
+}
+
+export interface LeaseResult {
+  readonly acquired: boolean;
+  /** Lease id to release; present when acquired. */
+  readonly leaseId?: string;
+  /** Leases held for the key now. */
+  readonly held: number;
+}
+
+export interface LimitStore {
+  /** Fixed-window counter: counts one hit for `key` unless `limit` hits were already counted in the window. */
+  hit(key: string, limit: number, windowMs: number, now: number): Promise<WindowHit>;
+  /** Concurrency lease: at most `max` live leases per key; a lease expires after `ttlMs` (crashed holders). */
+  acquire(key: string, max: number, ttlMs: number, now: number): Promise<LeaseResult>;
+  release(key: string, leaseId: string): Promise<void>;
+  /** Shared back-off (a 429 for one caller pauses every caller of the key): set only ever moves later. */
+  setBackoff(key: string, until: number): Promise<void>;
+  /** The time callers of `key` must wait for; undefined or a past time when none. */
+  backoffUntil(key: string, now: number): Promise<number | undefined>;
+  /** Deletes windows whose reset has passed, expired leases and past back-offs, at most `max` of each per call;
+   * returns how many rows went. Nothing live is touched: an expired row decides nothing any more. */
+  purge(now: number, max: number): Promise<number>;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Repositories
+
+/**
+ * Options every mutation takes. With `audit`, the audit row is the first statement of the mutation's batch: the
+ * change is written only together with its audit row, and not at all when the row cannot be written (P2-09). The
+ * admin API always passes it; `targetId` is filled in by the storage for creates when left out.
+ */
+export interface MutationOptions {
+  readonly audit?: NewAuditRecord;
+}
+
+/** Compare-and-set on a credential's sealed secret: the write applies only while the stored value is this one. */
+export interface SealedGuard {
+  readonly expect?: SealedSecret;
+}
+
+/** Thrown for unique-key clashes and missing parents; messages name our fields, never values from a request. */
+export class StorageError extends Error {
+  readonly code: 'conflict' | 'not-found' | 'invalid';
+  constructor(code: 'conflict' | 'not-found' | 'invalid', message: string) {
+    super(message);
+    this.name = 'StorageError';
+    this.code = code;
+  }
+}
+
+export interface Storage {
+  /** Runs pending migrations, forward only; idempotent. */
+  migrate(): Promise<{ readonly from: number; readonly to: number }>;
+  schemaVersion(): Promise<number>;
+
+  readonly users: {
+    create(
+      input: { name: string; email: string; role: UserRole },
+      now: number,
+      opts?: MutationOptions,
+    ): Promise<UserRecord>;
+    get(id: string): Promise<UserRecord | undefined>;
+    byEmail(email: string): Promise<UserRecord | undefined>;
+    list(page?: PageRequest): Promise<Page<UserRecord>>;
+    /**
+     * With `keepOneOwner`, a patch that demotes or disables an enabled owner applies only while another enabled owner
+     * remains (decided in the same statement as the change; otherwise `StorageError('conflict')`).
+     */
+    update(
+      id: string,
+      patch: { name?: string; role?: UserRole; disabledAt?: number | null },
+      opts?: MutationOptions & { keepOneOwner?: boolean },
+    ): Promise<UserRecord>;
+    /**
+     * Right to erasure, one batch: revokes the user's tokens, deletes their grants, sets the name to `(erased)`, the
+     * email to `erased-<id>@invalid` and `disabledAt` to `now`. Conflict when this would leave no enabled owner.
+     * Audit rows keep only the user id.
+     */
+    erase(id: string, now: number, opts?: MutationOptions): Promise<UserRecord>;
+    count(role?: UserRole): Promise<number>;
+  };
+  readonly instances: {
+    create(
+      input: { name: string; apiBase: string; tokenUrl?: string },
+      now: number,
+      opts?: MutationOptions,
+    ): Promise<InstanceRecord>;
+    get(id: string): Promise<InstanceRecord | undefined>;
+    byName(name: string): Promise<InstanceRecord | undefined>;
+    list(page?: PageRequest): Promise<Page<InstanceRecord>>;
+    /** Refused (conflict) while a credential or workspace uses it. */
+    delete(id: string, opts?: MutationOptions): Promise<void>;
+  };
+  readonly credentials: {
+    /** `id` is chosen by the caller (`newId('crd')`) so the secret can be sealed with it as associated data first. */
+    create(
+      input: Omit<CredentialRecord, 'createdAt' | 'validation'> & { validation?: CredentialValidation },
+      now: number,
+      opts?: MutationOptions,
+    ): Promise<CredentialRecord>;
+    get(id: string): Promise<CredentialRecord | undefined>;
+    list(page?: PageRequest & { instanceId?: string }): Promise<Page<CredentialRecord>>;
+    /**
+     * Replaces the sealed secret (rotation re-wrap, or a new key) and optionally its validation. With `expect`, only
+     * while the stored sealed value is that one (one statement; the audit row is written only when it applies).
+     * Returns whether it applied; `false` means the secret changed meanwhile and nothing was written.
+     */
+    updateSealed(
+      id: string,
+      sealed: SealedSecret,
+      extra?: { hint?: string; validation?: CredentialValidation },
+      opts?: MutationOptions & SealedGuard,
+    ): Promise<boolean>;
+    /** Writes only the validation. With `expect`, only while the stored sealed value is that one. Returns whether it applied. */
+    setValidation(
+      id: string,
+      validation: CredentialValidation,
+      opts?: MutationOptions & SealedGuard,
+    ): Promise<boolean>;
+    /** Credentials whose sealed secret uses a master key version other than `kv`, keyset paged (rotation). */
+    listNotWrappedWith(kv: number, page?: PageRequest): Promise<Page<CredentialRecord>>;
+    /** Refused (conflict) while a workspace uses it. */
+    delete(id: string, opts?: MutationOptions): Promise<void>;
+  };
+  readonly workspaces: {
+    create(
+      input: Omit<WorkspaceRecord, 'id' | 'createdAt'>,
+      now: number,
+      opts?: MutationOptions,
+    ): Promise<WorkspaceRecord>;
+    get(id: string): Promise<WorkspaceRecord | undefined>;
+    bySlug(slug: string): Promise<WorkspaceRecord | undefined>;
+    list(page?: PageRequest): Promise<Page<WorkspaceRecord>>;
+    update(
+      id: string,
+      patch: Partial<Pick<WorkspaceRecord, 'name' | 'groups' | 'customerData' | 'accounting' | 'locale'>>,
+      opts?: MutationOptions,
+    ): Promise<WorkspaceRecord>;
+    /** Deletes its grants and revokes its device tokens in the same batch. */
+    delete(id: string, now: number, opts?: MutationOptions): Promise<void>;
+  };
+  readonly grants: {
+    /** Conflict when the user already has a grant on the workspace. */
+    create(
+      input: Omit<GrantRecord, 'id' | 'createdAt'>,
+      now: number,
+      opts?: MutationOptions,
+    ): Promise<GrantRecord>;
+    get(id: string): Promise<GrantRecord | undefined>;
+    list(page?: PageRequest & { workspaceId?: string; userId?: string }): Promise<Page<GrantRecord>>;
+    update(
+      id: string,
+      patch: Partial<Pick<GrantRecord, 'groups' | 'customerData' | 'accounting'>> & {
+        shopIds?: readonly number[] | null;
+      },
+      opts?: MutationOptions,
+    ): Promise<GrantRecord>;
+    /** Revokes the user's device tokens for that workspace in the same batch. */
+    delete(id: string, now: number, opts?: MutationOptions): Promise<void>;
+  };
+  readonly tokens: {
+    /**
+     * With `maxLive`, the token is made only while the user holds fewer live tokens of this kind, counted in the
+     * same statement as the insert; otherwise `StorageError('conflict')` and no audit row.
+     */
+    create(
+      input: Omit<TokenRecord, 'id' | 'createdAt' | 'revokedAt' | 'lastUsedAt'>,
+      now: number,
+      opts?: MutationOptions & { maxLive?: number },
+    ): Promise<TokenRecord>;
+    get(id: string): Promise<TokenRecord | undefined>;
+    byHash(hash: string): Promise<TokenRecord | undefined>;
+    list(
+      page?: PageRequest & { userId?: string; workspaceId?: string; kind?: TokenKind },
+    ): Promise<Page<TokenRecord>>;
+    /** Live (not revoked, not expired) tokens of a user, for the per-user cap. */
+    countLive(userId: string, kind: TokenKind, now: number): Promise<number>;
+    revoke(id: string, now: number, opts?: MutationOptions): Promise<void>;
+    /** Best effort, at most once a minute per token (callers throttle); never fails a request. */
+    touch(id: string, now: number): Promise<void>;
+  };
+  readonly audit: {
+    append(row: NewAuditRecord): Promise<AuditRecord>;
+    /** Newest first; `after` continues below a seq. */
+    list(
+      page?: PageRequest & { workspaceId?: string; userId?: string; since?: number },
+    ): Promise<Page<AuditRecord>>;
+    /** Deletes rows older than `before`, at most `max` per call; returns how many. */
+    purge(before: number, max: number): Promise<number>;
+  };
+  /** Everything one MCP request needs (P2-04), in one round trip: a live token of this hash for this workspace slug,
+   * an enabled user, a grant of that user on that workspace. Undefined when any part is missing. Expiry and
+   * revocation are checked by the caller against `now` too (defence in depth). */
+  access(tokenHash: string, workspaceSlug: string, now: number): Promise<AccessRow | undefined>;
+  readonly limits: LimitStore;
+  /** Key-value settings of the server (audit retention days, owner bootstrapped). */
+  readonly settings: {
+    get(key: string): Promise<string | undefined>;
+    set(key: string, value: string, opts?: MutationOptions): Promise<void>;
+  };
+  close(): Promise<void>;
+}

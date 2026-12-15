@@ -5,7 +5,15 @@
 // (THREAT_MODEL T6). Redirects are never followed; responses are capped before parsing.
 import { type ToolContext, uuidV4 } from '../context.ts';
 import { ErrorCode, MbError } from '../errors.ts';
-import { discard, readCapped, readJsonPrefix, retryAfterMs } from '../http/read.ts';
+import {
+  discard,
+  readCapped,
+  readJsonPrefix,
+  retryAfterMs,
+  throwIfStopped,
+  timeLimitError,
+  waitUnlessStopped,
+} from '../http/read.ts';
 import type { Logger } from '../logger.ts';
 import { noRedirects } from '../outbound.ts';
 import { redact } from '../redact.ts';
@@ -203,12 +211,25 @@ export async function callMirakl<T = unknown>(
   const jitter = options.jitter ?? Math.random;
   const log = ctx.logger.child({ op: op.code, connection: conn.name });
   const limiter = ctx.services.limiters.for(conn.credentialId);
+  const gate = ctx.services.upstreamGate;
   let lastError: MbError | undefined;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     // Retries only happen within budget: when it runs out, report the upstream failure, not the budget.
     if (lastError && !ctx.budget.canSpend()) throw lastError;
-    ctx.budget.spend(1, `Mirakl ${op.code}`);
-    const outcome = await limiter.run(() => attemptOnce(ctx, conn, op, url, attempt, log));
+    throwIfStopped(ctx.signal);
+    const outcome = await limiter.run(async () => {
+      // A token exchange passes the gate by itself and gives its slot back before this request takes one.
+      const auth = await authorization(ctx, conn);
+      // The shared gate (team servers) comes after the in-process slot; a refusal throws before anything is spent.
+      const release = await gate?.enter(conn.credentialId, op.code, ctx.callerKey);
+      try {
+        throwIfStopped(ctx.signal);
+        ctx.budget.spend(1, `Mirakl ${op.code}`);
+        return await attemptOnce(ctx, conn, op, url, attempt, log, auth);
+      } finally {
+        await release?.();
+      }
+    });
     if (outcome.kind === 'ok') {
       return {
         data: outcome.data as T,
@@ -217,11 +238,14 @@ export async function callMirakl<T = unknown>(
       };
     }
     lastError = outcome.error;
+    // Tell every caller of this credential, not only this one (P2-07).
+    if (outcome.error.code === ErrorCode.UpstreamRateLimited)
+      await gate?.backoff(conn.credentialId, op.code, outcome.retryAfterMs);
     const exp = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** (attempt - 1));
     const delay = Math.max(jitter() * exp, outcome.retryAfterMs ?? 0);
     if (attempt === maxAttempts || delay > MAX_RETRY_AFTER_MS) break;
     log.info('upstream retry', { attempt, code: outcome.error.code, delayMs: Math.round(delay) });
-    await sleep(delay);
+    await waitUnlessStopped(sleep, delay, ctx.signal);
   }
   throw lastError ?? new MbError(ErrorCode.UpstreamUnavailable, 'Mirakl is unavailable.');
 }
@@ -284,11 +308,13 @@ async function attemptOnce(
   url: string,
   attempt: number,
   log: Logger,
+  auth: string,
 ): Promise<Attempt> {
   const timeoutMs = ctx.limits.requestTimeoutMs;
-  const auth = await authorization(ctx, conn);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const signal =
+    ctx.signal === undefined ? controller.signal : AbortSignal.any([controller.signal, ctx.signal]);
   const started = ctx.clock.now();
   const fetch = noRedirects(ctx.services.fetch);
   let res: Response;
@@ -302,10 +328,11 @@ async function attemptOnce(
         'User-Agent': USER_AGENT,
         'X-Request-Id': uuidV4(ctx.random),
       },
-      signal: controller.signal,
+      signal,
     });
   } catch (cause) {
     clearTimeout(timer);
+    if (ctx.signal?.aborted) throw timeLimitError();
     if (controller.signal.aborted) {
       throw new MbError(
         ErrorCode.UpstreamTimeout,

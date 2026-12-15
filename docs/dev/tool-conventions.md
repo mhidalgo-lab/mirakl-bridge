@@ -68,6 +68,52 @@ could not be made.
 Throw `MbError` with a code from `errors.ts`, a message that does not quote user input or upstream text, and a hint
 that names the next step (often another tool). Upstream text goes into `details` only.
 
+## Shop scope
+
+A connection (operator role only) may carry a shop allowlist: a team grant limited to some shops (ADR-0018, `Connection.shopAllowlist`).
+Every tool declares `shopScope`, and the registry refuses a tool without one. Without an allowlist, and for every seller
+connection, nothing below changes anything.
+
+| Mode | Meaning |
+|---|---|
+| `filter` | The tool's shop arguments are narrowed to the allowlist: none given means the allowlist, an id outside it is refused with `MB_SHOP_NOT_GRANTED` before any request. Where the upstream filter takes one shop (`shop_id`), none given is allowed only for an allowlist of one, otherwise the call is refused with `MB_INPUT_INVALID` ("give shop_id"): never run unfiltered. Response rows whose shop is missing or outside the allowlist are dropped (fail closed) and a note says how many. |
+| `check` | A single record without a shop filter. The response's shop must be in the allowlist; a mismatch or a missing shop answers `MB_NOT_FOUND` ("not found among the shops this grant allows"), worded the same as a record that does not exist, with nothing of the response returned. |
+| `global` | Marketplace-wide reference data, the same for every shop. |
+| `hidden` | A list that cannot be filtered by shop. `ToolRegistry.select({ shopScoped: true })` does not select it, and the handler refuses (`MB_TOOL_DISABLED`) if called anyway. |
+
+Use the helpers in `tools/common.ts`: `narrowShops`, `narrowSingleShop`, `assertShopGranted`, `keepGrantedRows`,
+`refuseWhenShopScoped`; `resolveShopFilter` narrows `shop_id`, `shop_ids` and `shop_name` (a name is matched among the
+granted shops only). A composite narrows each part it reads or skips it with a stated reason; it is `hidden` only if no
+part can be narrowed. `packages/core/test/shop-scope.test.ts` is table-driven over every tool; `catalogue.test.ts` fails
+when a tool has no mode or this table misses one.
+
+| Tool | Mode | Why |
+|---|---|---|
+| `whoami` | global | Shows our own configuration, including the allowlist. |
+| `list_hierarchies` | global | Catalog model of the marketplace. |
+| `list_product_attributes` | global | Catalog model of the marketplace. |
+| `list_value_lists` | global | Catalog model of the marketplace. |
+| `list_reference_data` | global | Platform codes and labels. |
+| `list_shops` | filter | `shop_ids` filter upstream; rows carry `shop_id`. |
+| `get_shop` | filter | One shop: `shop_id` or `shop_name`, narrowed to the allowlist. |
+| `search_orders` | filter | `shop_ids` filter upstream; rows carry `shop_id`. |
+| `get_order` | check | Lookup by order or commercial id; only orders of granted shops are kept, none left is "not found". |
+| `diagnose_order` | check | Same lookup as `get_order`; checks and shipments are read only for the orders kept. |
+| `list_shipments` | hidden | Shipments are filtered by order id and carry no shop. |
+| `list_returns` | hidden | Returns are filtered by purchase and carry no shop. |
+| `list_offers` | filter | The OF51 export is filtered by shop id here; with no shop column it refuses. |
+| `get_product_offers` | filter | `shop_ids` filter upstream; rows carry `shop_id`. |
+| `get_offer` | check | One offer by id; its `shop_id` is checked after the response. |
+| `list_product_imports` | filter | Upstream filter takes one `shop_id`; rows carry `shop_id`. |
+| `get_import_status` | check | The status row's `shop_id` is checked before the error report is read; imports of hierarchies, attributes and value lists belong to no shop. |
+| `list_threads` | hidden | Threads carry no shop id or filter. |
+| `get_thread` | check | The thread's SHOP participants must all be granted shops (an assumption to verify, docs/RESEARCH.md). |
+| `list_accounting_documents` | filter | Upstream filter takes one shop; rows carry `shop_id`. Still off unless the connection turns accounting on. |
+| `report_orders_at_risk` | filter | Every order read is filtered by `shop_ids`. |
+| `report_what_changed` | filter | Orders, offers and shops filtered by shop; imports filtered by the one granted or asked-for shop, skipped for several shops (never read unfiltered); threads skipped with a stated reason. |
+| `report_shop_health` | filter | One shop, or the ranking over the allowlist; imports filtered by one shop, skipped (coverage says so) for a grant of several shops. |
+| `report_import_triage` | filter | One shop (`shop_id`), as `list_product_imports`. |
+
 ## Composite tools
 
 A composite answers one question by reading what several tools read (group `reports`, ADR-0009, P6-17).
@@ -89,7 +135,7 @@ A composite answers one question by reading what several tools read (group `repo
 ## Checklist for a new tool
 
 - [ ] operation(s) in `mirakl/operations.ts` with roles and parameters
-- [ ] definition, registered in `tools/index.ts`
+- [ ] definition, registered in `tools/index.ts`, with its `shopScope` and a row in the "Shop scope" table
 - [ ] behaviour tests against `FakeMirakl` (extend the invented marketplace if needed)
 - [ ] a case in `hostile.test.ts`
 - [ ] router eval cases in `scripts/evals/dataset.json`, baseline updated if it improves

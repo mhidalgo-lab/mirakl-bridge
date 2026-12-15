@@ -32,12 +32,15 @@ import { cleanText } from '../../output/text.ts';
 import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
 import {
+  assertShopGranted,
   connectionArg,
   cursorArg,
   dateTimeArg,
   formatArg,
+  grantedRowsNote,
   IMPORT_ID_RE,
   importIdArg,
+  keepGrantedRows,
   operatorOnly,
   resolveConnection,
   shopIdArg,
@@ -107,6 +110,7 @@ export const listProductImports: ToolDefinition = defineTool({
     'List recent file imports and their progress: product (catalog) imports by default, or offer or price imports; stock imports have no list. Shows progress (waiting, running, complete, failed), rows read and rejected; filter by date or status, and, with an operator credential, by shop (id or name). Use it to spot failed imports. Details and rejection lines of one: get_import_status. Paged: pass nextCursor back as cursor. Offers and prices only; products come in one list.',
   kind: 'read',
   group: 'imports',
+  shopScope: 'filter',
   roles: ['operator', 'seller'],
   cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: z.object({
@@ -129,7 +133,7 @@ export const listProductImports: ToolDefinition = defineTool({
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_id', 'shop_name']);
-    const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
+    const shops = await resolveShopFilter(ctx, conn, args, args, args.format, 'one');
     if (shops.kind === 'ambiguous') return shops.output;
     const shopId = shops.ids?.[0];
     const kind: ListKind = args.kind;
@@ -177,6 +181,12 @@ export const listProductImports: ToolDefinition = defineTool({
           `Mirakl did not answer the ${label} import list for this operator credential (${(error as MbError).code}); the API is documented for sellers. Try a seller connection, or read one import with get_import_status.`,
         );
       }
+    }
+    // Defence in depth for a shop allowlist: imports whose shop is missing or not granted are dropped (fail closed).
+    const granted = keepGrantedRows(conn, rows, (r) => num(r['shop_id']));
+    if (granted.dropped > 0) {
+      rows = granted.rows;
+      notes.push(grantedRowsNote(granted.dropped));
     }
     const failed = rows.filter(
       (r) => r['status'] === 'FAILED' || r['status'] === 'TRANSFORMATION_FAILED',
@@ -279,6 +289,7 @@ export const getImportStatus: ToolDefinition = defineTool({
     'Get the status of one import by kind and import id: products, offers, prices or stocks (seller files), or the operator imports of hierarchies, attributes and value_lists. Returns status, reason and line counts, and the first lines of the error report when one exists. Use it when an import failed or lines were rejected. Use list_product_imports to find import ids (not for stocks: the id comes from the upload). Not paged.',
   kind: 'read',
   group: 'imports',
+  shopScope: 'check',
   roles: ['operator', 'seller'],
   cost: 2,
   inputSchema: z.object({
@@ -330,6 +341,15 @@ export const getImportStatus: ToolDefinition = defineTool({
         status = obj(data);
       }
     } catch (error) {
+      // With a shop allowlist a missing import is worded like an import of another shop (P2-12). The "no answer" note
+      // below would tell a missing id from one that exists for another shop.
+      if (
+        isMbError(error) &&
+        (error.code === ErrorCode.NotFound ||
+          (kind.sellerDocumented === true && conn.role === 'operator' && isRefusal(error))) &&
+        kind.roles.includes('seller')
+      )
+        assertShopGranted(conn, undefined, 'import');
       if (!(kind.sellerDocumented === true && conn.role === 'operator' && isRefusal(error))) throw error;
       return shapeResult(ctx, {
         summary: `${args.kind} import ${importId} on ${where(conn)}: no answer from Mirakl.`,
@@ -339,6 +359,9 @@ export const getImportStatus: ToolDefinition = defineTool({
         structured: { connection: conn.name, kind: args.kind, importId, fields: [], errorReport: 'not read' },
       });
     }
+    // Shop allowlist: an import of another shop, or one without a shop, is "not found" and nothing of it is returned.
+    // The operator imports of hierarchies, attributes and value lists belong to no shop.
+    if (kind.roles.includes('seller')) assertShopGranted(conn, num(status['shop_id']), 'import');
     const fields = scalarRows(status);
     const state = str(status['import_status']) ?? str(status['status']);
     // Two product reports exist: lines that could not be integrated (P44) and a source file that could not be read

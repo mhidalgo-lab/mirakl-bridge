@@ -29,10 +29,17 @@ export const SERVER_INSTRUCTIONS =
 /** What one finished tool call looks like to an observer. Holds no result rows. */
 export interface ToolCallEvent {
   readonly tool: string;
+  /** The call's request id (`ctx.requestId`), to correlate with logs and audit rows. */
+  readonly requestId: string;
   readonly status: 'ok' | 'error';
   readonly errorCode: string | null;
   readonly durationMs: number;
   readonly upstreamRequests: number;
+  /**
+   * Names, sorted, of the arguments the call gave (keys whose value is not undefined). Only names the tool's input
+   * schema declares are listed; any other key counts as `"(unknown)"`. Values never appear (audit, P2-08).
+   */
+  readonly argNames: readonly string[];
 }
 
 export interface BuildServerOptions {
@@ -112,6 +119,18 @@ function parseInput(def: ToolDefinition, input: unknown): never {
   );
 }
 
+/** The names (never the values) of the arguments a call gave: declared names only, sorted; others are "(unknown)". */
+function argumentNames(def: ToolDefinition, input: unknown): readonly string[] {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) return [];
+  const declared = new Set(Object.keys(def.inputSchema.shape));
+  const names = new Set<string>();
+  for (const [key, value] of Object.entries(input)) {
+    if (value === undefined) continue;
+    names.add(declared.has(key) ? key : '(unknown)');
+  }
+  return [...names].sort();
+}
+
 export function toCallToolResult(out: ToolOutput): CallToolResult {
   return {
     content: [{ type: 'text', text: out.text }],
@@ -150,17 +169,42 @@ export function buildMcpServer({
         annotations: annotationsFor(def),
       },
       async (input: unknown): Promise<CallToolResult> => {
-        const ctx = freezeContext({ ...contextFor(), grantedTools: granted, grants });
+        let ctx: ToolContext;
+        try {
+          ctx = freezeContext({ ...contextFor(), grantedTools: granted, grants });
+        } catch (error) {
+          // No context, so no request id or logger of the call: the observer still hears of it (audit).
+          const reference = '(no context)';
+          const result = toToolErrorResult(error, reference);
+          try {
+            onToolCall?.({
+              tool: def.name,
+              requestId: reference,
+              status: 'error',
+              errorCode:
+                (result._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code ?? ErrorCode.Internal,
+              durationMs: 0,
+              upstreamRequests: 0,
+              argNames: argumentNames(def, input),
+            });
+          } catch {
+            // An observer never changes a tool result.
+          }
+          return result;
+        }
         const logger = ctx.logger.child({ requestId: ctx.requestId, tool: def.name });
         const started = ctx.clock.now();
+        const argNames = argumentNames(def, input);
         const observe = (status: 'ok' | 'error', errorCode: string | null) => {
           try {
             onToolCall?.({
               tool: def.name,
+              requestId: ctx.requestId,
               status,
               errorCode,
               durationMs: Math.max(0, ctx.clock.now() - started),
               upstreamRequests: ctx.budget.used,
+              argNames,
             });
           } catch {
             // An observer never changes a tool result.

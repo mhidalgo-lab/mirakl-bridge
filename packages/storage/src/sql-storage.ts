@@ -1,0 +1,852 @@
+// SPDX-License-Identifier: Apache-2.0
+// Every query of the `Storage` interface, written once in SQLite dialect over a `SqlDriver`. Mutations are one batch
+// each (atomic); with `MutationOptions.audit` the audit row is the first statement of that batch.
+
+import { decodeCursor, encodeCursor, pageLimit } from './cursor.ts';
+import { newId, secureRandom } from './ids.ts';
+import { createLimitStore } from './limits.ts';
+import { MIGRATIONS, MIGRATIONS_TABLE, migrationBatch } from './migrations.ts';
+import {
+  ACCESS_SELECT,
+  AUDIT_COLS,
+  CREDENTIAL_COLS,
+  GRANT_COLS,
+  INSTANCE_COLS,
+  mapAccess,
+  mapAudit,
+  mapCredential,
+  mapGrant,
+  mapInstance,
+  mapToken,
+  mapUser,
+  mapWorkspace,
+  selectCols,
+  TOKEN_COLS,
+  USER_COLS,
+  WORKSPACE_COLS,
+} from './rows.ts';
+import {
+  type AccessRow,
+  type AuditRecord,
+  type CredentialRecord,
+  type GrantRecord,
+  type InstanceRecord,
+  type MutationOptions,
+  type NewAuditRecord,
+  type Page,
+  type PageRequest,
+  type SealedSecret,
+  type SqlDriver,
+  type SqlRow,
+  type SqlStatement,
+  type SqlValue,
+  type Storage,
+  StorageError,
+  type TokenKind,
+  type TokenRecord,
+  type UserRecord,
+  type WorkspaceRecord,
+} from './types.ts';
+
+export interface SqlStorageOptions {
+  /** Random bytes for ids; defaults to the platform CSPRNG. Injectable for tests. */
+  readonly random?: (n: number) => Uint8Array;
+}
+
+const LABEL = /^[a-z][a-z0-9_-]{0,31}$/;
+const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+const ID = /^[a-z]{2,8}_[a-z0-9_]{1,64}$/;
+
+function invalid(message: string): never {
+  throw new StorageError('invalid', message);
+}
+function notFound(what: string): never {
+  throw new StorageError('not-found', `${what} does not exist`);
+}
+function need(cond: boolean, message: string): void {
+  if (!cond) invalid(message);
+}
+const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n);
+const bit = (b: boolean): number => (b ? 1 : 0);
+
+function checkGroups(groups: readonly string[], field: string): void {
+  need(
+    Array.isArray(groups) && groups.every((g) => typeof g === 'string' && g.length > 0 && g.length <= 64),
+    field,
+  );
+}
+function checkShops(shops: readonly number[], field: string): void {
+  need(Array.isArray(shops) && shops.length > 0 && shops.length <= 10_000 && shops.every(isInt), field);
+}
+
+/** Turns driver constraint errors into `StorageError`s naming our columns, never request values. */
+function mapDbError(e: unknown, fk: 'create' | 'delete' | undefined): unknown {
+  if (e instanceof StorageError) return e;
+  const msg = e instanceof Error ? e.message : '';
+  const unique = /UNIQUE constraint failed: ([A-Za-z0-9_.]+(?:, [A-Za-z0-9_.]+)*)/.exec(msg);
+  if (unique) return new StorageError('conflict', `${unique[1]} is already in use`);
+  if (/FOREIGN KEY constraint failed/.test(msg)) {
+    return fk === 'delete'
+      ? new StorageError('conflict', 'the record is still referenced')
+      : new StorageError('not-found', 'a referenced record does not exist');
+  }
+  const notNull = /NOT NULL constraint failed: ([A-Za-z0-9_.]+)/.exec(msg);
+  if (notNull) return new StorageError('invalid', `${notNull[1]} is required`);
+  if (/CHECK constraint failed/.test(msg))
+    return new StorageError('invalid', 'a field is outside its allowed values');
+  return e;
+}
+
+interface Guard {
+  readonly sql: string;
+  readonly params: readonly SqlValue[];
+}
+
+function auditStatement(a: NewAuditRecord, guard: Guard | undefined): SqlStatement {
+  const params: SqlValue[] = [
+    a.at,
+    a.kind,
+    a.action,
+    a.outcome,
+    a.userId ?? null,
+    a.tokenId ?? null,
+    a.workspaceId ?? null,
+    a.targetId ?? null,
+    a.argNames === undefined ? null : JSON.stringify(a.argNames),
+    a.errorCode ?? null,
+    a.upstreamRequests ?? null,
+    a.durationMs ?? null,
+    a.requestId ?? null,
+    a.passThrough === undefined ? null : bit(a.passThrough),
+  ];
+  return {
+    sql: `INSERT INTO audit (at, kind, action, outcome, user_id, token_id, workspace_id, target_id, arg_names, error_code, upstream_requests, duration_ms, request_id, pass_through) SELECT ${params.map(() => '?').join(', ')}${guard ? ` WHERE ${guard.sql}` : ''}`,
+    params: [...params, ...(guard?.params ?? [])],
+  };
+}
+
+export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions = {}): Storage {
+  const random = options.random ?? secureRandom;
+  const id = (prefix: string): string => newId(prefix, random);
+
+  /** One atomic batch; the audit row (when asked for) goes first and counts nothing in the result. */
+  async function write(
+    statements: readonly SqlStatement[],
+    o: { audit?: NewAuditRecord | undefined; guard?: Guard | undefined; fk?: 'create' | 'delete' } = {},
+  ): Promise<ReadonlyArray<{ readonly changes: number }>> {
+    const all = o.audit ? [auditStatement(o.audit, o.guard), ...statements] : [...statements];
+    try {
+      const res = await driver.batch(all);
+      return o.audit ? res.slice(1) : res;
+    } catch (e) {
+      throw mapDbError(e, o.fk);
+    }
+  }
+  const forCreate = (
+    opts: MutationOptions | undefined,
+    targetId: string,
+    workspaceId?: string,
+  ): NewAuditRecord | undefined =>
+    opts?.audit
+      ? {
+          ...opts.audit,
+          targetId: opts.audit.targetId ?? targetId,
+          ...(workspaceId === undefined ? {} : { workspaceId: opts.audit.workspaceId ?? workspaceId }),
+        }
+      : undefined;
+  const and = (a: Guard | undefined, b: Guard | undefined): Guard | undefined =>
+    a && b ? { sql: `(${a.sql}) AND (${b.sql})`, params: [...a.params, ...b.params] } : (a ?? b);
+  /** The stored sealed value of credential `cid` is `expect` (compared by its parts, not by JSON text). */
+  const sealedIs = (cid: string, expect: SealedSecret): Guard => ({
+    sql: `EXISTS (SELECT 1 FROM credentials WHERE id = ? AND kv = ? AND json_extract(sealed, '$.dk') = ? AND json_extract(sealed, '$.iv') = ? AND json_extract(sealed, '$.ct') = ?)`,
+    params: [cid, expect.kv, expect.dk, expect.iv, expect.ct],
+  });
+  /** Holds unless `uid` is an enabled owner and no other enabled owner exists. */
+  const otherOwnerRemains = (uid: string): Guard => ({
+    sql: `(NOT EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'owner' AND disabled_at IS NULL) OR EXISTS (SELECT 1 FROM users WHERE id <> ? AND role = 'owner' AND disabled_at IS NULL))`,
+    params: [uid, uid],
+  });
+  const exists = (table: string, rowId: string): Guard => ({
+    sql: `EXISTS (SELECT 1 FROM ${table} WHERE id = ?)`,
+    params: [rowId],
+  });
+
+  async function one<T>(
+    sql: string,
+    params: readonly SqlValue[],
+    map: (r: SqlRow) => T,
+  ): Promise<T | undefined> {
+    const rows = await driver.all({ sql, params });
+    const row = rows[0];
+    return row ? map(row) : undefined;
+  }
+  async function getById<T>(
+    table: string,
+    cols: readonly string[],
+    rowId: string,
+    map: (r: SqlRow) => T,
+  ): Promise<T | undefined> {
+    return one(`SELECT ${selectCols(cols)} FROM ${table} WHERE id = ?`, [rowId], map);
+  }
+
+  /** Keyset page over `(created_at, id)` ascending. */
+  async function listPage<T>(o: {
+    table: string;
+    cols: readonly string[];
+    tag: string;
+    where?: readonly string[];
+    params?: readonly SqlValue[];
+    page: PageRequest | undefined;
+    map: (r: SqlRow) => T;
+  }): Promise<Page<T>> {
+    const limit = pageLimit(o.page);
+    const where = [...(o.where ?? [])];
+    const params: SqlValue[] = [...(o.params ?? [])];
+    if (o.page?.after !== undefined) {
+      const [at, rowId] = decodeCursor(o.tag, o.page.after, 'ns') as [number, string];
+      where.push('(created_at > ? OR (created_at = ? AND id > ?))');
+      params.push(at, at, rowId);
+    }
+    const rows = await driver.all({
+      sql: `SELECT ${selectCols(o.cols)} FROM ${o.table}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at ASC, id ASC LIMIT ?`,
+      params: [...params, limit + 1],
+    });
+    const slice = rows.slice(0, limit);
+    const last = slice[slice.length - 1];
+    const more = rows.length > limit && last !== undefined;
+    return {
+      items: slice.map(o.map),
+      ...(more ? { next: encodeCursor(o.tag, [Number(last['created_at']), String(last['id'])]) } : {}),
+    };
+  }
+
+  function patchSql(
+    table: string,
+    rowId: string,
+    sets: Array<[string, SqlValue]>,
+    guard?: Guard,
+  ): { sql: string; params: SqlValue[] } {
+    const extra = guard ? ` AND ${guard.sql}` : '';
+    const more = guard ? [...guard.params] : [];
+    if (sets.length === 0)
+      return { sql: `UPDATE ${table} SET id = id WHERE id = ?${extra}`, params: [rowId, ...more] };
+    return {
+      sql: `UPDATE ${table} SET ${sets.map(([c]) => `${c} = ?`).join(', ')} WHERE id = ?${extra}`,
+      params: [...sets.map(([, v]) => v), rowId, ...more],
+    };
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  const users: Storage['users'] = {
+    async create(input, now, opts) {
+      const email = input.email.trim().toLowerCase();
+      need(input.name.trim().length > 0 && input.name.length <= 200, 'users.name');
+      need(email.length > 3 && email.length <= 254 && email.includes('@'), 'users.email');
+      const uid = id('usr');
+      await write(
+        [
+          {
+            sql: 'INSERT INTO users (id, name, email, role, created_at) VALUES (?, ?, ?, ?, ?)',
+            params: [uid, input.name, email, input.role, now],
+          },
+        ],
+        { audit: forCreate(opts, uid) },
+      );
+      return (await users.get(uid)) as UserRecord;
+    },
+    get: (uid) => getById('users', USER_COLS, uid, mapUser),
+    byEmail: (email) =>
+      one(
+        `SELECT ${selectCols(USER_COLS)} FROM users WHERE email = ?`,
+        [email.trim().toLowerCase()],
+        mapUser,
+      ),
+    list: (page) => listPage({ table: 'users', cols: USER_COLS, tag: 'usr', page, map: mapUser }),
+    async update(uid, patch, opts) {
+      if ((await users.get(uid)) === undefined) notFound('user');
+      const sets: Array<[string, SqlValue]> = [];
+      if (patch.name !== undefined) {
+        need(patch.name.trim().length > 0 && patch.name.length <= 200, 'users.name');
+        sets.push(['name', patch.name]);
+      }
+      if (patch.role !== undefined) sets.push(['role', patch.role]);
+      if (patch.disabledAt !== undefined) sets.push(['disabled_at', patch.disabledAt]);
+      const losesOwner =
+        opts?.keepOneOwner === true &&
+        ((patch.role !== undefined && patch.role !== 'owner') ||
+          (patch.disabledAt !== undefined && patch.disabledAt !== null));
+      const lastOwner = losesOwner ? otherOwnerRemains(uid) : undefined;
+      const stmt = patchSql('users', uid, sets, lastOwner);
+      const [res] = await write([stmt], {
+        audit: opts?.audit,
+        guard: and(exists('users', uid), lastOwner),
+      });
+      if (!res?.changes) {
+        if ((await users.get(uid)) === undefined) notFound('user');
+        throw new StorageError('conflict', 'the last enabled owner cannot be demoted or disabled');
+      }
+      return (await users.get(uid)) ?? notFound('user');
+    },
+    async erase(uid, now, opts) {
+      if ((await users.get(uid)) === undefined) notFound('user');
+      // Every statement carries the same guard; none of them changes who is an enabled owner before the last one.
+      const lastOwner = otherOwnerRemains(uid);
+      const [, , erased] = await write(
+        [
+          {
+            sql: `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND ${lastOwner.sql}`,
+            params: [now, uid, ...lastOwner.params],
+          },
+          {
+            sql: `DELETE FROM grants WHERE user_id = ? AND ${lastOwner.sql}`,
+            params: [uid, ...lastOwner.params],
+          },
+          patchSql(
+            'users',
+            uid,
+            [
+              ['name', '(erased)'],
+              ['email', `erased-${uid}@invalid`],
+              ['disabled_at', now],
+            ],
+            lastOwner,
+          ),
+        ],
+        { audit: opts?.audit, guard: and(exists('users', uid), lastOwner) },
+      );
+      if (!erased?.changes) {
+        if ((await users.get(uid)) === undefined) notFound('user');
+        throw new StorageError('conflict', 'the last enabled owner cannot be erased');
+      }
+      return (await users.get(uid)) ?? notFound('user');
+    },
+    async count(role) {
+      const row = await one(
+        `SELECT COUNT(*) AS n FROM users${role ? ' WHERE role = ?' : ''}`,
+        role ? [role] : [],
+        (r) => Number(r['n']),
+      );
+      return row ?? 0;
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const instances: Storage['instances'] = {
+    async create(input, now, opts) {
+      need(LABEL.test(input.name), 'instances.name');
+      need(input.apiBase.length > 0 && input.apiBase.length <= 512, 'instances.apiBase');
+      const iid = id('ins');
+      await write(
+        [
+          {
+            sql: 'INSERT INTO instances (id, name, api_base, token_url, created_at) VALUES (?, ?, ?, ?, ?)',
+            params: [iid, input.name, input.apiBase, input.tokenUrl ?? null, now],
+          },
+        ],
+        { audit: forCreate(opts, iid) },
+      );
+      return (await instances.get(iid)) as InstanceRecord;
+    },
+    get: (iid) => getById('instances', INSTANCE_COLS, iid, mapInstance),
+    byName: (name) =>
+      one(`SELECT ${selectCols(INSTANCE_COLS)} FROM instances WHERE name = ?`, [name], mapInstance),
+    list: (page) => listPage({ table: 'instances', cols: INSTANCE_COLS, tag: 'ins', page, map: mapInstance }),
+    async delete(iid, opts) {
+      if ((await instances.get(iid)) === undefined) notFound('instance');
+      const used = await one(
+        'SELECT (SELECT COUNT(*) FROM credentials WHERE instance_id = ?) + (SELECT COUNT(*) FROM workspaces WHERE instance_id = ?) AS n',
+        [iid, iid],
+        (r) => Number(r['n']),
+      );
+      if (used) throw new StorageError('conflict', 'the instance is still used by a credential or workspace');
+      await write([{ sql: 'DELETE FROM instances WHERE id = ?', params: [iid] }], {
+        audit: opts?.audit,
+        guard: exists('instances', iid),
+        fk: 'delete',
+      });
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const credentials: Storage['credentials'] = {
+    async create(input, now, opts) {
+      need(ID.test(input.id), 'credentials.id');
+      need(LABEL.test(input.name), 'credentials.name');
+      need(input.hint.length <= 16, 'credentials.hint');
+      need(isInt(input.sealed.kv), 'credentials.sealed');
+      await write(
+        [
+          {
+            sql: `INSERT INTO credentials (${CREDENTIAL_COLS.join(', ')}, kv) VALUES (${CREDENTIAL_COLS.map(() => '?').join(', ')}, ?)`,
+            params: [
+              input.id,
+              input.instanceId,
+              input.name,
+              input.role,
+              input.authKind,
+              input.clientId ?? null,
+              JSON.stringify(input.sealed),
+              input.hint,
+              input.shopId ?? null,
+              input.validation ? JSON.stringify(input.validation) : null,
+              now,
+              input.sealed.kv,
+            ],
+          },
+        ],
+        { audit: forCreate(opts, input.id), fk: 'create' },
+      );
+      return (await credentials.get(input.id)) as CredentialRecord;
+    },
+    get: (cid) => getById('credentials', CREDENTIAL_COLS, cid, mapCredential),
+    list(page) {
+      return listPage({
+        table: 'credentials',
+        cols: CREDENTIAL_COLS,
+        tag: 'crd',
+        where: page?.instanceId === undefined ? [] : ['instance_id = ?'],
+        params: page?.instanceId === undefined ? [] : [page.instanceId],
+        page,
+        map: mapCredential,
+      });
+    },
+    async updateSealed(cid, sealed, extra, opts) {
+      need(isInt(sealed.kv), 'credentials.sealed');
+      if ((await credentials.get(cid)) === undefined) notFound('credential');
+      const sets: Array<[string, SqlValue]> = [
+        ['sealed', JSON.stringify(sealed)],
+        ['kv', sealed.kv],
+      ];
+      if (extra?.hint !== undefined) {
+        need(extra.hint.length <= 16, 'credentials.hint');
+        sets.push(['hint', extra.hint]);
+      }
+      if (extra?.validation !== undefined) sets.push(['validation', JSON.stringify(extra.validation)]);
+      const expected = opts?.expect === undefined ? undefined : sealedIs(cid, opts.expect);
+      const [res] = await write([patchSql('credentials', cid, sets, expected)], {
+        audit: opts?.audit,
+        guard: and(exists('credentials', cid), expected),
+      });
+      return (res?.changes ?? 0) > 0;
+    },
+    async setValidation(cid, validation, opts) {
+      if ((await credentials.get(cid)) === undefined) notFound('credential');
+      const expected = opts?.expect === undefined ? undefined : sealedIs(cid, opts.expect);
+      const [res] = await write(
+        [patchSql('credentials', cid, [['validation', JSON.stringify(validation)]], expected)],
+        { audit: opts?.audit, guard: and(exists('credentials', cid), expected) },
+      );
+      return (res?.changes ?? 0) > 0;
+    },
+    listNotWrappedWith(kv, page) {
+      return listPage({
+        table: 'credentials',
+        cols: CREDENTIAL_COLS,
+        tag: 'crk',
+        where: ['kv <> ?'],
+        params: [kv],
+        page,
+        map: mapCredential,
+      });
+    },
+    async delete(cid, opts) {
+      if ((await credentials.get(cid)) === undefined) notFound('credential');
+      const used = await one('SELECT COUNT(*) AS n FROM workspaces WHERE credential_id = ?', [cid], (r) =>
+        Number(r['n']),
+      );
+      if (used) throw new StorageError('conflict', 'the credential is still used by a workspace');
+      await write([{ sql: 'DELETE FROM credentials WHERE id = ?', params: [cid] }], {
+        audit: opts?.audit,
+        guard: exists('credentials', cid),
+        fk: 'delete',
+      });
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const workspaces: Storage['workspaces'] = {
+    async create(input, now, opts) {
+      need(SLUG.test(input.slug), 'workspaces.slug');
+      need(input.name.trim().length > 0 && input.name.length <= 200, 'workspaces.name');
+      checkGroups(input.groups, 'workspaces.groups');
+      need(
+        input.mode === 'stored' ? input.credentialId !== undefined : input.credentialId === undefined,
+        'workspaces.credentialId',
+      );
+      if (input.credentialId !== undefined) {
+        const cred = await credentials.get(input.credentialId);
+        if (!cred) notFound('credential');
+        need(cred.instanceId === input.instanceId, 'workspaces.credentialId');
+      }
+      const wid = id('wsp');
+      await write(
+        [
+          {
+            sql: `INSERT INTO workspaces (${WORKSPACE_COLS.join(', ')}) VALUES (${WORKSPACE_COLS.map(() => '?').join(', ')})`,
+            params: [
+              wid,
+              input.slug,
+              input.name,
+              input.mode,
+              input.instanceId,
+              input.credentialId ?? null,
+              input.role,
+              JSON.stringify(input.groups),
+              bit(input.customerData),
+              bit(input.accounting),
+              input.locale ?? null,
+              now,
+            ],
+          },
+        ],
+        { audit: forCreate(opts, wid, wid), fk: 'create' },
+      );
+      return (await workspaces.get(wid)) as WorkspaceRecord;
+    },
+    get: (wid) => getById('workspaces', WORKSPACE_COLS, wid, mapWorkspace),
+    bySlug: (slug) =>
+      one(`SELECT ${selectCols(WORKSPACE_COLS)} FROM workspaces WHERE slug = ?`, [slug], mapWorkspace),
+    list: (page) =>
+      listPage({ table: 'workspaces', cols: WORKSPACE_COLS, tag: 'wsp', page, map: mapWorkspace }),
+    async update(wid, patch, opts) {
+      if ((await workspaces.get(wid)) === undefined) notFound('workspace');
+      const sets: Array<[string, SqlValue]> = [];
+      if (patch.name !== undefined) {
+        need(patch.name.trim().length > 0 && patch.name.length <= 200, 'workspaces.name');
+        sets.push(['name', patch.name]);
+      }
+      if (patch.groups !== undefined) {
+        checkGroups(patch.groups, 'workspaces.groups');
+        sets.push(['"groups"', JSON.stringify(patch.groups)]);
+      }
+      if (patch.customerData !== undefined) sets.push(['customer_data', bit(patch.customerData)]);
+      if (patch.accounting !== undefined) sets.push(['accounting', bit(patch.accounting)]);
+      if (patch.locale !== undefined) sets.push(['locale', patch.locale]);
+      await write([patchSql('workspaces', wid, sets)], {
+        audit: opts?.audit,
+        guard: exists('workspaces', wid),
+      });
+      return (await workspaces.get(wid)) ?? notFound('workspace');
+    },
+    async delete(wid, now, opts) {
+      if ((await workspaces.get(wid)) === undefined) notFound('workspace');
+      await write(
+        [
+          {
+            sql: `UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND kind = 'device' AND revoked_at IS NULL`,
+            params: [now, wid],
+          },
+          { sql: 'DELETE FROM grants WHERE workspace_id = ?', params: [wid] },
+          { sql: 'DELETE FROM workspaces WHERE id = ?', params: [wid] },
+        ],
+        { audit: opts?.audit, guard: exists('workspaces', wid), fk: 'delete' },
+      );
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const grants: Storage['grants'] = {
+    async create(input, now, opts) {
+      checkGroups(input.groups, 'grants.groups');
+      if (input.shopIds !== undefined) checkShops(input.shopIds, 'grants.shopIds');
+      const gid = id('grt');
+      await write(
+        [
+          {
+            sql: `INSERT INTO grants (${GRANT_COLS.join(', ')}) VALUES (${GRANT_COLS.map(() => '?').join(', ')})`,
+            params: [
+              gid,
+              input.workspaceId,
+              input.userId,
+              JSON.stringify(input.groups),
+              bit(input.customerData),
+              bit(input.accounting),
+              input.shopIds === undefined ? null : JSON.stringify(input.shopIds),
+              now,
+            ],
+          },
+        ],
+        { audit: forCreate(opts, gid), fk: 'create' },
+      );
+      return (await grants.get(gid)) as GrantRecord;
+    },
+    get: (gid) => getById('grants', GRANT_COLS, gid, mapGrant),
+    list(page) {
+      const where: string[] = [];
+      const params: SqlValue[] = [];
+      if (page?.workspaceId !== undefined) {
+        where.push('workspace_id = ?');
+        params.push(page.workspaceId);
+      }
+      if (page?.userId !== undefined) {
+        where.push('user_id = ?');
+        params.push(page.userId);
+      }
+      return listPage({ table: 'grants', cols: GRANT_COLS, tag: 'grt', where, params, page, map: mapGrant });
+    },
+    async update(gid, patch, opts) {
+      if ((await grants.get(gid)) === undefined) notFound('grant');
+      const sets: Array<[string, SqlValue]> = [];
+      if (patch.groups !== undefined) {
+        checkGroups(patch.groups, 'grants.groups');
+        sets.push(['"groups"', JSON.stringify(patch.groups)]);
+      }
+      if (patch.customerData !== undefined) sets.push(['customer_data', bit(patch.customerData)]);
+      if (patch.accounting !== undefined) sets.push(['accounting', bit(patch.accounting)]);
+      if (patch.shopIds !== undefined) {
+        if (patch.shopIds !== null) checkShops(patch.shopIds, 'grants.shopIds');
+        sets.push(['shop_ids', patch.shopIds === null ? null : JSON.stringify(patch.shopIds)]);
+      }
+      await write([patchSql('grants', gid, sets)], { audit: opts?.audit, guard: exists('grants', gid) });
+      return (await grants.get(gid)) ?? notFound('grant');
+    },
+    async delete(gid, now, opts) {
+      if ((await grants.get(gid)) === undefined) notFound('grant');
+      await write(
+        [
+          {
+            sql: `UPDATE tokens SET revoked_at = ? WHERE kind = 'device' AND revoked_at IS NULL
+              AND workspace_id = (SELECT workspace_id FROM grants WHERE id = ?)
+              AND user_id = (SELECT user_id FROM grants WHERE id = ?)`,
+            params: [now, gid, gid],
+          },
+          { sql: 'DELETE FROM grants WHERE id = ?', params: [gid] },
+        ],
+        { audit: opts?.audit, guard: exists('grants', gid) },
+      );
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const live = (now: number): { sql: string; params: SqlValue[] } => ({
+    sql: 'revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)',
+    params: [now],
+  });
+
+  const tokens: Storage['tokens'] = {
+    async create(input, now, opts) {
+      need(input.name.trim().length > 0 && input.name.length <= 100, 'tokens.name');
+      need(/^[0-9a-f]{64}$/.test(input.hash), 'tokens.hash');
+      need(
+        input.kind === 'device' ? input.workspaceId !== undefined : input.workspaceId === undefined,
+        'tokens.workspaceId',
+      );
+      if (input.workspaceId !== undefined && (await workspaces.get(input.workspaceId)) === undefined) {
+        notFound('workspace');
+      }
+      const tid = id('tkn');
+      const values: SqlValue[] = [
+        tid,
+        input.kind,
+        input.userId,
+        input.workspaceId ?? null,
+        input.name,
+        input.hash,
+        now,
+        input.expiresAt ?? null,
+      ];
+      const columns = 'id, kind, user_id, workspace_id, name, hash, created_at, expires_at';
+      let cap: Guard | undefined;
+      let insert: SqlStatement;
+      if (opts?.maxLive === undefined) {
+        insert = {
+          sql: `INSERT INTO tokens (${columns}) VALUES (${values.map(() => '?').join(', ')})`,
+          params: values,
+        };
+      } else {
+        need(isInt(opts.maxLive) && opts.maxLive > 0, 'tokens.maxLive');
+        const l = live(now);
+        cap = {
+          sql: `(SELECT COUNT(*) FROM tokens WHERE user_id = ? AND kind = ? AND ${l.sql}) < ?`,
+          params: [input.userId, input.kind, ...l.params, opts.maxLive],
+        };
+        insert = {
+          sql: `INSERT INTO tokens (${columns}) SELECT ${values.map(() => '?').join(', ')} WHERE ${cap.sql}`,
+          params: [...values, ...cap.params],
+        };
+      }
+      const [res] = await write([insert], { audit: forCreate(opts, tid), guard: cap, fk: 'create' });
+      if (!res?.changes)
+        throw new StorageError('conflict', 'the user holds the most live tokens of this kind');
+      return (await tokens.get(tid)) as TokenRecord;
+    },
+    get: (tid) => getById('tokens', TOKEN_COLS, tid, mapToken),
+    byHash: (hash) => one(`SELECT ${selectCols(TOKEN_COLS)} FROM tokens WHERE hash = ?`, [hash], mapToken),
+    list(page) {
+      const where: string[] = [];
+      const params: SqlValue[] = [];
+      if (page?.userId !== undefined) {
+        where.push('user_id = ?');
+        params.push(page.userId);
+      }
+      if (page?.workspaceId !== undefined) {
+        where.push('workspace_id = ?');
+        params.push(page.workspaceId);
+      }
+      if (page?.kind !== undefined) {
+        where.push('kind = ?');
+        params.push(page.kind);
+      }
+      return listPage({ table: 'tokens', cols: TOKEN_COLS, tag: 'tkn', where, params, page, map: mapToken });
+    },
+    async countLive(userId: string, kind: TokenKind, now: number) {
+      const l = live(now);
+      const n = await one(
+        `SELECT COUNT(*) AS n FROM tokens WHERE user_id = ? AND kind = ? AND ${l.sql}`,
+        [userId, kind, ...l.params],
+        (r) => Number(r['n']),
+      );
+      return n ?? 0;
+    },
+    async revoke(tid, now, opts) {
+      if ((await tokens.get(tid)) === undefined) notFound('token');
+      await write(
+        [{ sql: 'UPDATE tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?', params: [now, tid] }],
+        { audit: opts?.audit, guard: exists('tokens', tid) },
+      );
+    },
+    async touch(tid, now) {
+      try {
+        await driver.run({
+          sql: 'UPDATE tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)',
+          params: [now, tid, now],
+        });
+      } catch {
+        // best effort: never fails a request
+      }
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const audit: Storage['audit'] = {
+    async append(row) {
+      const stmt = auditStatement(row, undefined);
+      let rows: SqlRow[];
+      try {
+        rows = await driver.all({ sql: `${stmt.sql} RETURNING seq`, params: stmt.params ?? [] });
+      } catch (e) {
+        throw mapDbError(e, undefined);
+      }
+      const seq = Number(rows[0]?.['seq']);
+      if (!Number.isSafeInteger(seq)) throw new Error('storage: audit insert returned no seq');
+      return { seq, ...row };
+    },
+    async list(page) {
+      const limit = pageLimit(page);
+      const where: string[] = [];
+      const params: SqlValue[] = [];
+      if (page?.workspaceId !== undefined) {
+        where.push('workspace_id = ?');
+        params.push(page.workspaceId);
+      }
+      if (page?.userId !== undefined) {
+        where.push('user_id = ?');
+        params.push(page.userId);
+      }
+      if (page?.since !== undefined) {
+        where.push('at >= ?');
+        params.push(page.since);
+      }
+      if (page?.after !== undefined) {
+        const [seq] = decodeCursor('aud', page.after, 'n') as [number];
+        where.push('seq < ?');
+        params.push(seq);
+      }
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(AUDIT_COLS)} FROM audit${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY seq DESC LIMIT ?`,
+        params: [...params, limit + 1],
+      });
+      const slice = rows.slice(0, limit);
+      const last = slice[slice.length - 1];
+      const items: AuditRecord[] = slice.map(mapAudit);
+      return {
+        items,
+        ...(rows.length > limit && last ? { next: encodeCursor('aud', [Number(last['seq'])]) } : {}),
+      };
+    },
+    async purge(before, max) {
+      need(isInt(max) && max > 0, 'audit.purge max');
+      const res = await driver.run({
+        sql: 'DELETE FROM audit WHERE seq IN (SELECT seq FROM audit WHERE at < ? ORDER BY seq LIMIT ?)',
+        params: [before, max],
+      });
+      return res.changes;
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  async function currentVersion(): Promise<number> {
+    await driver.run({ sql: MIGRATIONS_TABLE });
+    return (
+      (await one('SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations', [], (r) =>
+        Number(r['v']),
+      )) ?? 0
+    );
+  }
+
+  return {
+    async migrate() {
+      const from = await currentVersion();
+      const newest = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+      if (from > newest) invalid('the database schema is newer than this server understands');
+      let at = from;
+      for (const m of MIGRATIONS) {
+        if (m.version <= from) continue;
+        try {
+          await driver.batch(migrationBatch(m, Date.now()));
+        } catch (e) {
+          // Another process may have applied this step first.
+          if ((await currentVersion()) >= m.version) {
+            at = m.version;
+            continue;
+          }
+          throw e;
+        }
+        at = m.version;
+      }
+      return { from, to: at };
+    },
+    schemaVersion: currentVersion,
+    users,
+    instances,
+    credentials,
+    workspaces,
+    grants,
+    tokens,
+    audit,
+    async access(tokenHash, workspaceSlug, now): Promise<AccessRow | undefined> {
+      return one(
+        `SELECT ${ACCESS_SELECT}
+         FROM tokens t
+         JOIN users u ON u.id = t.user_id
+         JOIN workspaces w ON w.slug = ? AND w.id = t.workspace_id
+         JOIN grants g ON g.workspace_id = w.id AND g.user_id = u.id
+         JOIN instances i ON i.id = w.instance_id
+         LEFT JOIN credentials c ON c.id = w.credential_id
+         WHERE t.hash = ? AND t.kind = 'device' AND t.revoked_at IS NULL
+           AND (t.expires_at IS NULL OR t.expires_at > ?) AND u.disabled_at IS NULL`,
+        [workspaceSlug, tokenHash, now],
+        mapAccess,
+      );
+    },
+    limits: createLimitStore(driver, id),
+    settings: {
+      async get(key) {
+        return one('SELECT value FROM settings WHERE key = ?', [key], (r) => String(r['value']));
+      },
+      async set(key, value, opts) {
+        need(key.length > 0 && key.length <= 128, 'settings.key');
+        await write(
+          [
+            {
+              sql: 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+              params: [key, value],
+            },
+          ],
+          { audit: opts?.audit },
+        );
+      },
+    },
+    close: () => driver.close(),
+  };
+}

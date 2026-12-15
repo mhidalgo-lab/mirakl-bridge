@@ -61,3 +61,41 @@ export async function readJsonPrefix(res: Response, maxBytes = 8_192): Promise<u
     return undefined;
   }
 }
+
+/** The error of a call stopped by the host's time limit (`ToolContext.signal`). Same code as an upstream timeout. */
+export function timeLimitError(): MbError {
+  return new MbError(
+    ErrorCode.UpstreamTimeout,
+    'This server stopped the call because its time limit for one request was reached.',
+    { hint: 'Ask for less data (fewer rows, a shorter date range) and try again.' },
+  );
+}
+
+/** Throws the time-limit error when the host's signal has fired. */
+export function throwIfStopped(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw timeLimitError();
+}
+
+/** A wait that ends early, with the time-limit error, when the host's signal fires. */
+export function waitUnlessStopped(
+  sleep: (ms: number) => Promise<void>,
+  ms: number,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (signal === undefined) return sleep(ms);
+  throwIfStopped(signal);
+  return new Promise<void>((resolve, reject) => {
+    const stop = () => reject(timeLimitError());
+    signal.addEventListener('abort', stop, { once: true });
+    sleep(ms).then(
+      () => {
+        signal.removeEventListener('abort', stop);
+        resolve();
+      },
+      (error) => {
+        signal.removeEventListener('abort', stop);
+        reject(error);
+      },
+    );
+  });
+}

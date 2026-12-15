@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": [],
+    "lib": ["es2023", "webworker"],
+    "resolveJsonModule": true,
+    "customConditions": [],
+    "paths": {
+      "@mirakl-bridge/core": ["../core/src/index.ts"],
+      "@mirakl-bridge/storage": ["../storage/src/index.ts"]
+    }
+  },
+  "include": ["src", "test"]
+}
