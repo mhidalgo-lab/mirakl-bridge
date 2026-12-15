@@ -10,7 +10,17 @@
 // Both files are sensitive (token hashes, sealed secrets, emails, audit): they are created with mode 0600, never
 // overwritten without --force, and never printed. Plaintext secrets are never produced: a data key passes through memory
 // from one wrapping to the other and nothing is decrypted. The SQL refuses a stale export (see storage/transfer.ts).
-import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import {
   credentialAad,
   KeyError,
@@ -159,12 +169,17 @@ export async function importSqlCommand(io: MigrateIo, args: readonly string[]): 
       'MB_MASTER_KEY is not set. It must be the master key of the server being exported (with MB_MASTER_KEY_PREVIOUS if some secrets are still on an older key).',
     );
   let text: string;
+  let fd: number | undefined;
   try {
-    if (statSync(inFile).size > MAX_FILE_BYTES) throw new UsageError('The export file is too large.');
-    text = readFileSync(inFile, 'utf8');
+    // One open file: its size is checked and its bytes read through the same descriptor (no check-then-read race).
+    fd = openSync(inFile, 'r');
+    if (fstatSync(fd).size > MAX_FILE_BYTES) throw new UsageError('The export file is too large.');
+    text = readFileSync(fd, 'utf8');
   } catch (error) {
     if (error instanceof UsageError) throw error;
     throw new UsageError('--in could not be read.');
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
   let bundle: ExportBundle;
   try {
