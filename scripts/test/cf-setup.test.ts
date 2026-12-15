@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PURGE_CRON, ROTATE_CRON } from '../../apps/worker/src/crons.ts';
+import { SCHEDULE_CRON } from '../../apps/worker/src/crons.ts';
 import { parseJsonc, runSetup, type SetupDeps, SetupError, type SetupOptions } from '../cf/setup.ts';
 import type { WranglerResult, WranglerRunner } from '../cf/wrangler.ts';
 
@@ -24,6 +24,7 @@ class FakeWrangler implements WranglerRunner {
   signedIn = true;
   secretListError: string | undefined;
   deployUrl = 'https://mirakl-bridge.harbor-lane.workers.dev';
+  cronLimit = false;
 
   private ok(stdout = '', stderr = ''): WranglerResult {
     return { code: 0, stdout, stderr };
@@ -43,6 +44,10 @@ class FakeWrangler implements WranglerRunner {
       return this.ok('created');
     }
     if (a === 'deploy') {
+      if (this.cronLimit)
+        return this.bad(
+          'Cron schedules:\n  - This account has reached the Workers Free limit of 5 cron triggers per account. [code: 10072]\nTo learn more about this error, visit: https://developers.cloudflare.com/workers/platform/limits/\nSuccessful trigger changes were not rolled back.',
+        );
       this.deployed++;
       return this.ok('Uploaded', `Deployed mirakl-bridge triggers\n  ${this.deployUrl}\n`);
     }
@@ -123,7 +128,7 @@ describe('cf:setup first run', () => {
     const c = config();
     expect(c.d1_databases).toEqual([{ binding: 'DB', database_name: 'mirakl-bridge', database_id: DB_ID }]);
     expect(c.vars.MB_PUBLIC_URL).toBe('https://mirakl-bridge.harbor-lane.workers.dev');
-    expect(c.triggers.crons).toEqual([PURGE_CRON, ROTATE_CRON]);
+    expect(c.triggers.crons).toEqual([SCHEDULE_CRON]);
     expect(c.workers_dev).toBe(true);
     expect(c.placement).toEqual({ mode: 'smart' });
     expect(c.durable_objects).toBeUndefined();
@@ -281,6 +286,11 @@ describe('cf:setup run again', () => {
     await expect(runSetup(opts({ keyFile: join(process.cwd(), 'oops-key.env') }), deps())).rejects.toThrow(
       /git ignores/,
     );
+  });
+
+  it('explains a deploy refused for want of a Cron Trigger', async () => {
+    fw.cronLimit = true;
+    await expect(runSetup(opts(), deps())).rejects.toThrow(/no Cron Trigger left .*5 per account/);
   });
 
   it('refuses when wrangler is not signed in', async () => {

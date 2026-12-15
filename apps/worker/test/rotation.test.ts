@@ -16,7 +16,7 @@ import { newId, type Storage } from '@mirakl-bridge/storage';
 import { meteredD1, openD1Storage } from '@mirakl-bridge/storage-d1';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bootRuntime, type WorkerRuntime } from '../src/boot.ts';
-import { PURGE_CRON, ROTATE_CRON } from '../src/crons.ts';
+import { PURGE_HOUR_UTC, purgesOn, SCHEDULE_CRON } from '../src/crons.ts';
 import type { WorkerEnv } from '../src/env.ts';
 import { parseStatus, RETRY_AFTER_ATTENTION_MS, ROTATE_PER_RUN, rotateOnce } from '../src/rotation.ts';
 import { runScheduled } from '../src/scheduled.ts';
@@ -86,7 +86,15 @@ beforeEach(async () => {
   meter = meteredD1();
 });
 
-const cron = (c: string) => ({ cron: c, scheduledTime: NOW });
+const cron = (c: string, scheduledTime = NOW) => ({ cron: c, scheduledTime });
+/** A time whose UTC hour is not the purge hour, and one in the first ten minutes of it. */
+const atUtc = (hour: number, minute: number) => {
+  const d = new Date(NOW);
+  d.setUTCHours(hour, minute, 0, 0);
+  return d.getTime();
+};
+const NOT_PURGE = atUtc((PURGE_HOUR_UTC + 5) % 24, 30);
+const PURGE_SLOT = atUtc(PURGE_HOUR_UTC, 0);
 
 describe('scheduled key rotation', () => {
   it('re-wraps in bounded batches across runs and every secret still opens under the new key alone', async () => {
@@ -222,23 +230,31 @@ describe('scheduled key rotation', () => {
     expect(JSON.stringify(body)).not.toContain(K2);
   });
 
-  it('runs purge and rotation from the daily cron and only rotation from the rotation cron, within the query budget', async () => {
+  it('purges in the 03:00 UTC run only, rotates in every run, within the query budget', async () => {
     await seedCredentials(ROTATE_PER_RUN + 2, K1);
     await storage.audit.append({ at: NOW - 200 * 86_400_000, kind: 'auth', action: 'x', outcome: 'refused' });
     await storage.bootstrap.issue('c'.repeat(64), NOW - 1);
     const runtime = await boot(K1);
     meter.take();
-    await runScheduled(runtime, cron(ROTATE_CRON));
+    await runScheduled(runtime, cron(SCHEDULE_CRON, NOT_PURGE));
     const rotationOnly = meter.take();
     expect(rotationOnly.calls).toBeLessThanOrEqual(2 * ROTATE_PER_RUN + 3);
-    expect(await storage.settings.get('bootstrap.code')).toBeDefined(); // not purged by this cron
+    expect(await storage.settings.get('bootstrap.code')).toBeDefined(); // not purged by this run
     expect((await storage.audit.list({ limit: 100 })).items.some((a) => a.action === 'x')).toBe(true);
-    await runScheduled(runtime, cron(PURGE_CRON));
+    await runScheduled(runtime, cron(SCHEDULE_CRON, PURGE_SLOT));
     const daily = meter.take();
     // 50 D1 queries per invocation on the Free plan; the daily run stays well below
     expect(daily.calls).toBeLessThan(45);
     expect(await storage.settings.get('bootstrap.code')).toBeUndefined();
     expect((await storage.audit.list({ limit: 100 })).items.some((a) => a.action === 'x')).toBe(false);
     expect(parseStatus(await storage.settings.get(ROTATION_STATUS_KEY))?.state).toBe('complete');
+  });
+
+  it('picks one run a day to purge, and purges on any other cron', () => {
+    expect(purgesOn(SCHEDULE_CRON, atUtc(PURGE_HOUR_UTC, 0))).toBe(true);
+    expect(purgesOn(SCHEDULE_CRON, atUtc(PURGE_HOUR_UTC, 9))).toBe(true);
+    expect(purgesOn(SCHEDULE_CRON, atUtc(PURGE_HOUR_UTC, 10))).toBe(false);
+    expect(purgesOn(SCHEDULE_CRON, atUtc(PURGE_HOUR_UTC + 1, 0))).toBe(false);
+    expect(purgesOn('17 3 * * *', NOT_PURGE)).toBe(true);
   });
 });

@@ -6,7 +6,7 @@
 // loop for at most that long.
 
 import { closeSync, openSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import {
   createSqlStorage,
   type SqlDriver,
@@ -14,6 +14,8 @@ import {
   type SqlStatement,
   type Storage,
 } from '@mirakl-bridge/storage';
+
+const MAX_CACHED_STATEMENTS = 512;
 
 export interface SqliteOptions {
   /** How long a statement waits for another process's write lock. Default 5000. */
@@ -43,13 +45,25 @@ export function openSqliteDriver(path: string, options: SqliteOptions = {}): Sql
     return result;
   };
   const bind = (s: SqlStatement): SQLInputValue[] => [...(s.params ?? [])];
+  // Compiled statements by SQL text: the storage layer's SQL is a fixed set of texts (values are always parameters),
+  // so the cache stays small; the bound is a guard. Compiling was the largest CPU cost of a call.
+  const statements = new Map<string, StatementSync>();
+  const prepare = (sql: string): StatementSync => {
+    let st = statements.get(sql);
+    if (st === undefined) {
+      st = db.prepare(sql);
+      if (statements.size >= MAX_CACHED_STATEMENTS) statements.clear();
+      statements.set(sql, st);
+    }
+    return st;
+  };
   let closed = false;
 
   return {
-    all: (s) => exclusive(() => db.prepare(s.sql).all(...bind(s)) as SqlRow[]),
+    all: (s) => exclusive(() => prepare(s.sql).all(...bind(s)) as SqlRow[]),
     run: (s) =>
       exclusive(() => {
-        const r = db.prepare(s.sql).run(...bind(s));
+        const r = prepare(s.sql).run(...bind(s));
         return { changes: Number(r.changes) };
       }),
     batch: (statements) =>
@@ -57,8 +71,7 @@ export function openSqliteDriver(path: string, options: SqliteOptions = {}): Sql
         const out: Array<{ changes: number }> = [];
         db.exec('BEGIN IMMEDIATE');
         try {
-          for (const s of statements)
-            out.push({ changes: Number(db.prepare(s.sql).run(...bind(s)).changes) });
+          for (const s of statements) out.push({ changes: Number(prepare(s.sql).run(...bind(s)).changes) });
           db.exec('COMMIT');
         } catch (e) {
           try {
@@ -74,6 +87,7 @@ export function openSqliteDriver(path: string, options: SqliteOptions = {}): Sql
       exclusive(() => {
         if (closed) return;
         closed = true;
+        statements.clear();
         db.close();
       }),
   };

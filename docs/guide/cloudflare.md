@@ -14,20 +14,25 @@ workerd (`pnpm test`) and the migration round trip (`apps/worker/test/migration.
 
 ## Is it for you?
 
-<!-- TODO(lead): fill from the P3-09 benchmark and the P3-07 limits review. Keep every number sourced and dated. -->
+Prices and limits are Cloudflare's published ones (Workers and D1 pricing pages, checked 2026-12-15); the per-call
+numbers are measured by this repository (P3-09, P3-13): `pnpm bench:worker` in CI for counts, and a bench Worker on
+Cloudflare for CPU time.
 
 | | Value |
 |---|---|
-| Workers Free plan: requests per day | TODO(lead) |
-| Workers Free plan: CPU time per request / per cron run | 10 ms per HTTP request and per Cron Trigger invocation (Cloudflare Workers limits, checked 2026-12-15); measured CPU per tool call: TODO(lead) |
-| D1 Free plan: rows read / written per day, storage | 5 million read, 100,000 written, 5 GB (Cloudflare pricing, checked 2026-12-15); rows written per tool call: see `apps/worker/test/d1-usage.test.ts`; people and calls a Free plan carries: TODO(lead) |
-| Workers Paid plan: monthly cost for a team of N | TODO(lead) |
-| Where to move to `serve` instead | TODO(lead) |
+| What one tool call costs | 1 Worker request. D1: 5 queries plus 6 per upstream request (11 for most tools, 41 for the largest reports); about 13 to 16 rows written for a call with one upstream request (`apps/worker/test/d1-usage.test.ts` holds it to 16). CPU on Cloudflare, median of ten rounds: 11–13 ms for most tools, 17–19 ms for `whoami`, `get_order`, `get_shop` and `diagnose_order`, 28–37 ms for the reports. |
+| Workers Free plan | 100,000 requests a day; **10 ms of CPU per request**. Most tool calls run close to that limit and the reports that Free still offers go over it, so expect some refused calls (`exceededCpu` in the Worker's logs). |
+| D1 Free plan | 5 million rows read and **100,000 rows written a day**, 5 GB. Rows written are what runs out first: about 6,000 simple tool calls a day, fewer when reports are used. |
+| Workers Paid plan | $5 a month, which includes 10 million requests, 30 million CPU ms (about two million tool calls at 15 ms) and D1's 50 million rows written a month (about three million tool calls). Beyond that, about $0.015 per thousand tool calls, mostly D1 writes ($1 per million rows). A team of 20 people making 200 calls a working day (about 90,000 calls a month) pays the $5. |
+| Recommendation | **Free** to try it out with a few people and the core tools. **Paid** for regular team use: CPU stops being a limit (30 s per request), and `MB_PLAN=paid` allows larger call budgets (see [limits](cloudflare-limits.md)). |
+| Where `serve` fits better | A team that needs to reach an instance on a private network (a Worker cannot), wants its data on its own machine, or has steady heavy use: one small server running `serve` has no per-call charges. |
 
 ## Prerequisites
 
 - A Cloudflare account (the Free plan works to try it) and Node.js 24 with pnpm, to run the setup from a checkout of this
   repository: `pnpm install`.
+- One free Cron Trigger on the account. The Worker uses one (purge and key rotation); the Free plan allows 5 per account,
+  shared by all its Workers, and setup stops with a clear message when none is left.
 - Sign in once: `pnpm --filter @mirakl-bridge/worker exec wrangler login`.
 - Decide the address. By default the Worker is served at `https://mirakl-bridge.<your-subdomain>.workers.dev`. For your
   own domain (it must be on your Cloudflare account) pass `--public-url https://mcp.example.com` to setup.
@@ -44,10 +49,16 @@ It does the following and tells you each step. It can be run again at any time: 
 never replaces a master key the Worker already has.
 
 1. Finds the D1 database `mirakl-bridge` or creates it.
-2. Writes `apps/worker/wrangler.deploy.jsonc` (git-ignored): the database id, `MB_PUBLIC_URL`, two Cron Triggers (a
-   daily purge, and a ten-minute key-rotation step that does nothing unless a rotation is under way) and Smart
+2. Writes `apps/worker/wrangler.deploy.jsonc` (git-ignored): the database id, `MB_PUBLIC_URL`, one Cron Trigger (every
+   ten minutes: a key-rotation step that does nothing unless a rotation is under way, and at 03:00 UTC the daily purge;
+   the Free plan allows 5 Cron Triggers per account, so it uses one) and Smart
    Placement (`"placement": { "mode": "smart" }`). One tool call makes several D1 queries and marketplace requests, so
    running the Worker near them rather than near the caller shortens a call; a `placement` you set yourself is kept.
+   Smart Placement moves the Worker only once it has seen enough traffic, which a small team may never send (on the
+   staging account it stayed at `INSUFFICIENT_INVOCATIONS`). In that case set the region yourself, near the location the
+   dashboard shows for your D1 database, for example `"placement": { "region": "aws:us-east-1" }` for eastern North
+   America, and deploy again. Measured on staging, with the database in eastern North America and callers in South
+   America, a simple tool call took 0.5 s instead of 1.9 s, and the largest report 1.9 s instead of 6.9 s.
 3. Deploys the Worker. Without `--public-url` the first deploy reports the `workers.dev` address and setup deploys again
    with it.
 4. If the Worker has no `MB_MASTER_KEY`, generates one, **writes it to `apps/worker/.mb-master-key.env`** (readable by
@@ -126,8 +137,18 @@ A Worker invocation on the Free plan has 10 ms of CPU and 50 subrequests (Cloudf
 - Scheduled work is split into small steps. The daily run purges audit rows older than `MB_AUDIT_RETENTION_DAYS` and
   expired limiter rows in batches of 500 (at most 10 batches per kind and run) and deletes an expired setup code; a
   rotation step re-wraps at most 8 credentials. Together they stay under 45 D1 queries.
-- <!-- TODO(lead): per-call budgets and plan presets from P3-03, the measured numbers from P3-09, and the limiter's
-  accuracy (P3-04, P3-11). -->
+- `MB_PLAN` (default `free`) sets the per-call budget to what fits one invocation: on Free, 5 upstream requests a call,
+  so that even the worst case (every request retried, a first OAuth exchange) stays under 50 subrequests including D1
+  queries; tools that may need more are hidden and `whoami` names them (on Free, three of the reports). On Paid, 20 by
+  default and up to 100. Details: [limits](cloudflare-limits.md).
+- CPU: most tool calls take 11–13 ms on Cloudflare (median), the reports 28–37 ms; the Free plan allows 10 ms, so some
+  calls fail there with `exceededCpu`. This is the main reason to choose Paid for regular use.
+- The per-device, per-person and per-credential limits are kept in D1, so they hold across all the isolates that serve the
+  Worker (measured in `apps/worker/test/two-isolates.test.ts`). Under bursts across many isolates the per-operation
+  pacing is approximate (it is checked, then recorded); the optional exact limiter (a Durable Object per credential,
+  `pnpm cf:setup --exact-limiter`) makes it exact and takes the gate's queries off D1 (a call with one upstream request
+  makes 5 D1 queries instead of 11). On staging it made calls 43% shorter and used 17% less Worker CPU (P3-11);
+  Durable Objects are on both plans, and their requests and storage are billed apart from the Worker's.
 
 ## 5. Rotating the master key
 

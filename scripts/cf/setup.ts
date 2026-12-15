@@ -165,12 +165,16 @@ function writePrivateFile(path: string, content: string, platform: string): void
 
 const REPO_ROOT = resolve(WORKER_DIR, '../..');
 
+function isInRepo(path: string): boolean {
+  const full = resolve(path);
+  return full === REPO_ROOT || full.startsWith(`${REPO_ROOT}${sep}`);
+}
+
 /** A key file inside the repository must match the git-ignored pattern `.mb-master-key*`; anywhere else is fine. */
 export function assertIgnoredKeyFile(path: string): void {
   const full = resolve(path);
-  const inRepo = full === REPO_ROOT || full.startsWith(`${REPO_ROOT}${sep}`);
   const base = full.slice(full.lastIndexOf(sep) + 1);
-  if (inRepo && !base.startsWith('.mb-master-key'))
+  if (isInRepo(full) && !base.startsWith('.mb-master-key'))
     throw new SetupError(
       'A key file inside the repository must be named .mb-master-key* so git ignores it (or put it outside the repository). Refusing to risk committing the master key.',
     );
@@ -290,7 +294,14 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
 
   const deploy = async (): Promise<string> => {
     const r = await wrangler.run(['deploy', ...configArgs]);
-    if (r.code !== 0) throw failure('Deploying the Worker', r);
+    if (r.code !== 0) {
+      // Wrangler puts the reason above its last lines; this one is common on the Free plan and has a clear remedy.
+      if (/code: 10072\]|cron triggers per account/i.test(`${r.stdout}\n${r.stderr}`))
+        throw new SetupError(
+          'Deploying the Worker failed: the account has no Cron Trigger left (the Workers Free plan allows 5 per account, and this Worker needs 1 for its purge and key rotation). Remove a Cron Trigger from another Worker, or move the account to Workers Paid, and run setup again.',
+        );
+      throw failure('Deploying the Worker', r);
+    }
     return `${r.stdout}\n${r.stderr}`;
   };
 
@@ -364,7 +375,11 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
       out(
         'MOVE IT INTO A PASSWORD MANAGER NOW and keep a copy outside this machine. Without it the stored Mirakl',
       );
-      out('secrets cannot be recovered. It is never printed and is not committed (the file is git-ignored).');
+      out(
+        isInRepo(keyFile)
+          ? 'secrets cannot be recovered. It is never printed and is not committed (the file is git-ignored).'
+          : 'secrets cannot be recovered. It is never printed.',
+      );
       if (platform === 'win32')
         out('On Windows the file mode is not enforced: restrict the file to your account yourself.');
     } else

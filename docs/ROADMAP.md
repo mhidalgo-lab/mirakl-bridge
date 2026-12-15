@@ -18,7 +18,7 @@
 | **0** | Foundations, spike | Docs, ADRs, research with public sources; API behaviour checked on a real instance | — | done (403, 429 and some import reports still open in P0-02) |
 | **1** | Core + stdio | `npx mirakl-bridge`: 14 read-only tools (orders, shipments, diagnosis, shops, offers, catalog model, reference data, imports), prompts, resource, CLI (`doctor`, snippets, setup mode), Claude Code plugin, CI and release | v0.1 | **released 0.1.0** (2026-12-11) |
 | **2** | Access model + self-hosted HTTP | `mirakl-bridge serve` on Node/Docker with SQLite: per-workspace URLs, per-device tokens, credentials encrypted at rest, operator grants narrowed to shops, pass-through keys, shared upstream rate limits, audit log, admin API and CLI | 0.3.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.3.0; P2-18 (live verification) open |
-| **3** | Cloudflare Worker | The same server on Workers + D1 within Free-plan limits, reachable from every device | next minor after 0.3.0 | planned |
+| **3** | Cloudflare Worker | The same server on Workers + D1 within Free-plan limits, reachable from every device | 0.4.0 | built; P3-12 (live checks, release) and P3-14 open |
 | **4** | Identity + admin panel | Google / GitHub / Cloudflare Access / OIDC sign-in; manage everything in the browser; members bring their own shop keys | the minor after Phase 3 | planned |
 | **5** | OAuth 2.1 for MCP clients | claude.ai web, Claude mobile and IDEs connect with OAuth; per-device sessions | v0.5 | planned |
 | **6** | Tool breadth | Messages, incidents, returns, refunds, order documents, offer and sync imports, offer exports, shop details and name resolution; composite reports (shop health, orders at risk, import triage, what changed); prompts, resources, LLM evals | shipped in 0.2.0 (the next minor after 0.1.0) | built; LLM evals (P6-18) and live verification (P6-20) open |
@@ -93,12 +93,14 @@ Same Hono app and core on Workers. No in-flight I/O shared between requests (L-2
 | P3-04 | [Rate limiting on Workers](tasks/phase-3/P3-04-rate-limiting-on-workers.md) | high | P3-02 | done |
 | P3-05 | [Cloudflare setup script](tasks/phase-3/P3-05-cloudflare-setup-script.md) | medium | P3-01, P3-02 | done |
 | P3-06 | [Worker test suite (workerd)](tasks/phase-3/P3-06-worker-test-suite-workerd.md) | high | P3-01 | done |
-| P3-07 | [Cloudflare docs (deploy, limits, costs, custom domain)](tasks/phase-3/P3-07-cloudflare-docs-deploy-limits-costs-custom-domain.md) | medium | P3-05 | todo |
+| P3-07 | [Cloudflare docs (deploy, limits, costs, custom domain)](tasks/phase-3/P3-07-cloudflare-docs-deploy-limits-costs-custom-domain.md) | medium | P3-05 | done |
 | P3-08 | [Scheduled jobs: audit purge and key rotation on D1](tasks/phase-3/P3-08-scheduled-jobs-audit-purge-and-key-rotation.md) | medium | P3-02 | done |
-| P3-09 | [CPU benchmark and cost check](tasks/phase-3/P3-09-cpu-benchmark-and-cost-check.md) | medium | P3-06 | todo |
+| P3-09 | [CPU benchmark and cost check](tasks/phase-3/P3-09-cpu-benchmark-and-cost-check.md) | medium | P3-06 | done |
 | P3-10 | [Self-hosted to Worker migration](tasks/phase-3/P3-10-self-hosted-to-worker-migration.md) | low | P3-02, P3-05 | done |
 | P3-11 | [Optional exact limiter on a Durable Object](tasks/phase-3/P3-11-optional-exact-limiter-on-a-durable-object.md) | low | P3-04 | doing |
-| P3-12 | [Phase 3 review and staging verification](tasks/phase-3/P3-12-phase-3-review-and-staging-verification.md) | high | all of the phase | todo |
+| P3-12 | [Phase 3 review and staging verification](tasks/phase-3/P3-12-phase-3-review-and-staging-verification.md) | high | all of the phase | doing |
+| P3-13 | [CPU per call on Workers](tasks/phase-3/P3-13-cpu-per-call-on-workers.md) | high | P3-09 | done |
+| P3-14 | [Further CPU reduction per call](tasks/phase-3/P3-14-further-cpu-reduction.md) | medium | P3-13 | todo |
 
 ### Phase 4: Identity + admin panel
 

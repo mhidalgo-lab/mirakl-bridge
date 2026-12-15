@@ -17,6 +17,7 @@ import {
   buildMcpServer,
   CORE_TOOLS,
   newRequestId,
+  requestScopeOf,
   type SharedServices,
   type ToolDefinition,
   ToolRegistry,
@@ -221,12 +222,15 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     // One JSON-RPC message per request (the current protocol revision has no batching). A batch would make one request
     // worth many calls and walk around the per-request limits above, so any array body is refused, a one-element one
     // included (simpler than unwrapping it and answering in the same shape). The body was capped by the app already.
+    // The body is read and parsed once, here; the SDK gets the parsed value (P3-13).
     let parsedBody: unknown;
+    let rawBody: string | undefined;
     if (req.method === 'POST') {
+      rawBody = await req.text();
       try {
-        parsedBody = await req.clone().json();
+        parsedBody = JSON.parse(rawBody);
       } catch {
-        // Not JSON: left for the SDK to refuse.
+        // Not JSON: the raw text goes to the SDK, which refuses it.
       }
       if (Array.isArray(parsedBody))
         return errorResponse(
@@ -286,6 +290,8 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     const hidden = catalogue.hiddenByBudget(selection).map((t) => t.name);
     const requestId = newRequestId(deps.random);
     const pending: Promise<void>[] = [];
+    // Only what this one request can reach is built (one JSON-RPC message per request, batches refused above).
+    const scope = requestScopeOf(parsedBody);
     const handler = createMcpHandler(
       () =>
         buildMcpServer({
@@ -300,6 +306,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
           onToolCall: (event) => {
             pending.push(appendAudit(storage, logger, toolAuditRow(event, access, clock.now())));
           },
+          ...(scope === undefined ? {} : { scope }),
         }),
       {
         onerror: (error) => logger.warn('mcp handler error', { requestId, error }),
@@ -319,9 +326,15 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     const headers = new Headers(req.headers);
     headers.delete('authorization');
     headers.delete(PASS_THROUGH_HEADER);
-    const forwarded = new Request(req, { headers, signal: c.get('signal') });
+    headers.delete('content-length'); // the body below is the text read above, which may re-encode differently
+    const forwarded = new Request(req.url, {
+      method: req.method,
+      headers,
+      signal: c.get('signal'),
+      ...(rawBody === undefined ? {} : { body: rawBody }),
+    });
     const res = await capResponse(
-      await handler.fetch(forwarded),
+      await handler.fetch(forwarded, parsedBody === undefined ? undefined : { parsedBody }),
       config.limits.maxResponseBytes,
       c.get('signal'),
     );

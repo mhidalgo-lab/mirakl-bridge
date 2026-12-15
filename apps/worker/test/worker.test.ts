@@ -5,6 +5,7 @@ import { createExecutionContext, createScheduledController, waitOnExecutionConte
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
+import { SCHEDULE_CRON } from '../src/crons.ts';
 import type { WorkerEnv } from '../src/env.ts';
 import worker from '../src/index.ts';
 import { mcpRequest, PUBLIC_URL, rpcResult, type SeededWorld, seedWorld } from './world.ts';
@@ -94,7 +95,10 @@ describe('worker scheduled', () => {
     expect(before.items.some((a) => a.at === old)).toBe(true);
     const ctx = createExecutionContext();
     await worker.scheduled(
-      createScheduledController({ cron: '17 3 * * *', scheduledTime: Date.now() }),
+      createScheduledController({
+        cron: SCHEDULE_CRON,
+        scheduledTime: new Date('2026-12-15T03:00:00Z').getTime(),
+      }),
       env as unknown as WorkerEnv,
     );
     await waitOnExecutionContext(ctx);

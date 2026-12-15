@@ -75,6 +75,8 @@ export { Secret } from './secret.ts';
 export {
   buildMcpServer,
   DEFAULT_SERVER_INFO,
+  type RequestScope,
+  requestScopeOf,
   SERVER_INSTRUCTIONS,
   type ToolCallEvent,
   toCallToolResult,
