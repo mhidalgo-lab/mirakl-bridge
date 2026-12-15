@@ -451,6 +451,13 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         map: mapCredential,
       });
     },
+    async countNotWrappedWith(kv) {
+      const rows = await driver.all({
+        sql: 'SELECT COUNT(*) AS n FROM credentials WHERE kv <> ?',
+        params: [kv],
+      });
+      return Number(rows[0]?.['n'] ?? 0);
+    },
     async delete(cid, opts) {
       if ((await credentials.get(cid)) === undefined) notFound('credential');
       const used = await one('SELECT COUNT(*) AS n FROM workspaces WHERE credential_id = ?', [cid], (r) =>
@@ -876,6 +883,74 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
           { audit: opts?.audit, guard },
         );
         return (res?.changes ?? 0) > 0;
+      },
+      async claim(input, now) {
+        need(/^[0-9a-f]{64}$/.test(input.hash), 'bootstrap.hash');
+        need(/^[0-9a-f]{64}$/.test(input.tokenHash), 'tokens.hash');
+        const email = input.email.trim().toLowerCase();
+        need(input.name.trim().length > 0 && input.name.length <= 200, 'users.name');
+        need(email.length > 3 && email.length <= 254 && email.includes('@'), 'users.email');
+        const uid = id('usr');
+        const tid = id('tkn');
+        const code: Guard = {
+          sql: `EXISTS (SELECT 1 FROM settings WHERE key = ? AND json_extract(value, '$.hash') = ? AND json_extract(value, '$.expiresAt') > ?)`,
+          params: [BOOTSTRAP_KEY, input.hash, now],
+        };
+        const first: Guard = {
+          sql: `(${code.sql}) AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner')`,
+          params: code.params,
+        };
+        const withUser: Guard = {
+          sql: `(${code.sql}) AND EXISTS (SELECT 1 FROM users WHERE id = ?)`,
+          params: [...code.params, uid],
+        };
+        const withToken: Guard = {
+          sql: `(${code.sql}) AND EXISTS (SELECT 1 FROM tokens WHERE id = ?)`,
+          params: [...code.params, tid],
+        };
+        const row = (action: string, extra: Partial<NewAuditRecord>): NewAuditRecord => ({
+          at: now,
+          kind: 'admin',
+          action,
+          outcome: 'ok',
+          ...(input.requestId === undefined ? {} : { requestId: input.requestId }),
+          ...extra,
+        });
+        const userValues: SqlValue[] = [uid, input.name, email, 'owner', now];
+        const tokenValues: SqlValue[] = [
+          tid,
+          'admin',
+          uid,
+          null,
+          'bootstrap',
+          input.tokenHash,
+          now,
+          input.tokenExpiresAt,
+        ];
+        let results: ReadonlyArray<{ readonly changes: number }>;
+        try {
+          results = await driver.batch([
+            auditStatement(row('bootstrap.consume', {}), first),
+            {
+              sql: `INSERT INTO users (id, name, email, role, created_at) SELECT ${userValues.map(() => '?').join(', ')} WHERE ${first.sql}`,
+              params: [...userValues, ...first.params],
+            },
+            auditStatement(row('owner.bootstrap', { targetId: uid }), withUser),
+            {
+              sql: `INSERT INTO tokens (id, kind, user_id, workspace_id, name, hash, created_at, expires_at) SELECT ${tokenValues.map(() => '?').join(', ')} WHERE ${withUser.sql}`,
+              params: [...tokenValues, ...withUser.params],
+            },
+            auditStatement(row('token.create', { targetId: tid, userId: uid }), withToken),
+            {
+              sql: `DELETE FROM settings WHERE key = ? AND EXISTS (SELECT 1 FROM tokens WHERE id = ?)`,
+              params: [BOOTSTRAP_KEY, tid],
+            },
+          ]);
+        } catch (e) {
+          throw mapDbError(e, 'create');
+        }
+        if (!results[1]?.changes) return undefined;
+        return { user: (await users.get(uid)) as UserRecord, token: (await tokens.get(tid)) as TokenRecord };
       },
       async purge(now) {
         const [res] = await write([

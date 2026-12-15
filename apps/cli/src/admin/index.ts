@@ -142,9 +142,16 @@ async function initRemote(
   } catch {
     throw new ConfigError('The server did not answer with JSON. Is MB_ADMIN_URL a mirakl-bridge server?');
   }
-  if (res.status !== 201 || json.token === undefined || json.user === undefined) {
+  const plain = (t: string): string => printable(t);
+  if (
+    res.status !== 201 ||
+    typeof json.token !== 'string' ||
+    !/^mba_[A-Za-z0-9_-]{43}$/.test(json.token) ||
+    json.user === undefined
+  ) {
+    // Server-supplied text is printed without control characters (it could carry terminal escape sequences).
     io.err(
-      `Error: ${json.error?.message ?? `The server answered ${res.status}.`}${json.error?.hint === undefined ? '' : `\n${json.error.hint}`}`,
+      `Error: ${plain(json.error?.message ?? `The server answered ${res.status}.`)}${json.error?.hint === undefined ? '' : `\n${plain(json.error.hint)}`}`,
     );
     return 1;
   }
@@ -152,7 +159,7 @@ async function initRemote(
   else if (flags['json'] === true) io.out(JSON.stringify({ user: json.user, token: json.token }, null, 2));
   else
     io.out(
-      `Created owner ${json.user.email} (${json.user.id}).\nAdmin token (valid 30 days, shown once, copy it now): ${json.token}\nUse it with MB_ADMIN_URL=${origin} and MB_ADMIN_TOKEN to manage this server.`,
+      `Created owner ${plain(String(json.user.email))} (${plain(String(json.user.id))}).\nAdmin token (valid 30 days, shown once, copy it now): ${json.token}\nUse it with MB_ADMIN_URL=${origin} and MB_ADMIN_TOKEN to manage this server.`,
     );
   return 0;
 }
@@ -241,6 +248,16 @@ async function keyRotate(io: AdminIo, args: readonly string[]): Promise<number> 
     process.removeListener('SIGTERM', onSignal);
     await runtime.close();
   }
+}
+
+/** Server-supplied text without control characters (it could carry terminal escape sequences), at most 500 long. */
+function printable(text: string): string {
+  let out = '';
+  for (const ch of text.slice(0, 500)) {
+    const c = ch.codePointAt(0) as number;
+    out += c < 0x20 || (c >= 0x7f && c <= 0x9f) ? ' ' : ch;
+  }
+  return out;
 }
 
 /** Names what is known; what the user typed is never echoed (it may be a secret typed in the wrong place). */

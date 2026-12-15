@@ -354,6 +354,8 @@ export interface Storage {
     ): Promise<boolean>;
     /** Credentials whose sealed secret uses a master key version other than `kv`, keyset paged (rotation). */
     listNotWrappedWith(kv: number, page?: PageRequest): Promise<Page<CredentialRecord>>;
+    /** How many credentials are on a master key version other than `kv`. */
+    countNotWrappedWith(kv: number): Promise<number>;
     /** Refused (conflict) while a workspace uses it. */
     delete(id: string, opts?: MutationOptions): Promise<void>;
   };
@@ -447,6 +449,23 @@ export interface Storage {
      * the delete applies. Returns whether this call consumed it. Of two concurrent calls at most one returns true.
      */
     consume(hash: string, now: number, opts?: MutationOptions): Promise<boolean>;
+    /**
+     * The whole first-owner step in ONE atomic batch: while the code is valid and no owner exists, creates the owner
+     * (`name`, `email`) and their admin token and deletes the code, with the audit rows `bootstrap.consume`,
+     * `owner.bootstrap` and `token.create` in the same batch. All or nothing: if any statement fails (for example the
+     * email is taken) nothing is written and the code stays usable. Returns undefined when the code is not valid.
+     */
+    claim(
+      input: {
+        hash: string;
+        name: string;
+        email: string;
+        tokenHash: string;
+        tokenExpiresAt: number;
+        requestId?: string;
+      },
+      now: number,
+    ): Promise<{ user: UserRecord; token: TokenRecord } | undefined>;
     /** Deletes an expired code (or one left behind by an owner that exists now). Returns whether a row went. */
     purge(now: number): Promise<boolean>;
   };

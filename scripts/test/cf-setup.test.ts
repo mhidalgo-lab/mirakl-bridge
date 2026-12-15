@@ -18,6 +18,8 @@ class FakeWrangler implements WranglerRunner {
   secrets = new Map<string, string>();
   deployed = 0;
   owners = 0;
+  credentials = 0;
+  noTable = false;
   setting: string | undefined;
   signedIn = true;
   secretListError: string | undefined;
@@ -54,6 +56,10 @@ class FakeWrangler implements WranglerRunner {
     }
     if (a === 'd1' && b === 'execute') {
       const sql = args[args.indexOf('--command') + 1] as string;
+      if (sql.includes('FROM credentials')) {
+        if (this.noTable) return this.bad('D1_ERROR: no such table: credentials: SQLITE_ERROR');
+        return this.ok(JSON.stringify([{ results: [{ n: this.credentials }], success: true }]));
+      }
       if (sql.startsWith('SELECT COUNT'))
         return this.ok(JSON.stringify([{ results: [{ n: this.owners }], success: true }]));
       if (sql.startsWith('INSERT INTO settings')) {
@@ -244,6 +250,28 @@ describe('cf:setup run again', () => {
     );
     expect(fw.count('secret', 'put')).toBe(0);
     expect(existsSync(join(dir, 'key.env'))).toBe(false);
+  });
+
+  it('refuses to generate a key when D1 already holds credentials, and keeps the secret absent', async () => {
+    fw.databases.push({ name: 'mirakl-bridge', uuid: DB_ID });
+    fw.credentials = 3;
+    await expect(runSetup(opts({ publicUrl: 'https://mcp.harbor-lane.example' }), deps())).rejects.toThrow(
+      /existing key/,
+    );
+    expect(fw.count('secret', 'put')).toBe(0);
+    expect(existsSync(join(dir, 'key.env'))).toBe(false);
+  });
+
+  it('generates a key when the credentials table does not exist yet (a first run)', async () => {
+    fw.noTable = true;
+    const r = await runSetup(opts(), deps());
+    expect(r.createdKey).toBe(true);
+  });
+
+  it('refuses a key file inside the repository that git would not ignore', async () => {
+    await expect(runSetup(opts({ keyFile: join(process.cwd(), 'oops-key.env') }), deps())).rejects.toThrow(
+      /git ignores/,
+    );
   });
 
   it('refuses when wrangler is not signed in', async () => {

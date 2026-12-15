@@ -178,6 +178,26 @@ describe('scheduled key rotation', () => {
     expect(fixed).toMatchObject({ ran: true, status: { state: 'complete', failedCount: 0 } });
   });
 
+  it('counts an unreadable credential once even when a run sees it twice', async () => {
+    const [bad] = await seedCredentials(1, K7, 'lost');
+    const runtime = await boot(K1);
+    const twice = {
+      version: 1,
+      state: 'running',
+      currentVersion: 2,
+      keys: [1, 2],
+      startedAt: NOW,
+      updatedAt: NOW,
+      rewrapped: 0,
+      failedCount: 1,
+      failed: [{ id: bad, name: 'lost0', code: 'unknown-version' }],
+    };
+    await storage.settings.set(ROTATION_STATUS_KEY, JSON.stringify(twice));
+    const report = await rotateOnce(runtime, NOW + 1);
+    expect(report.ran && report.status.failedCount).toBe(1);
+    expect(report.ran && report.status.failed).toHaveLength(1);
+  });
+
   it('shows administrators the status through the admin API', async () => {
     await seedCredentials(1, K7, 'lost');
     const runtime = await boot(K1);
@@ -195,6 +215,7 @@ describe('scheduled key rotation', () => {
       rotation: { state: string; failed: { id: string; name: string }[] };
     };
     expect(body.currentVersion).toBe(2);
+    expect((body as unknown as { onOtherVersion: number }).onOtherVersion).toBe(1);
     expect(body.knownVersions).toEqual([1, 2]);
     expect(body.rotation.state).toBe('attention');
     expect(body.rotation.failed[0]?.name).toBe('lost0');

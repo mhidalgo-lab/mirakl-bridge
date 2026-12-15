@@ -154,7 +154,15 @@ export function credentialRoutes(r: Router): void {
         rotation = null;
       }
     }
-    return { body: { currentVersion: keyring.current.version, knownVersions: keyring.versions(), rotation } };
+    const onOtherVersion = await storage.credentials.countNotWrappedWith(keyring.current.version);
+    return {
+      body: {
+        currentVersion: keyring.current.version,
+        knownVersions: keyring.versions(),
+        onOtherVersion,
+        rotation,
+      },
+    };
   });
 
   r.route('GET', '/credentials/:id', {}, async (q) => {

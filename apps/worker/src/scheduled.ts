@@ -2,7 +2,7 @@
 // Housekeeping on a Cron Trigger: the audit retention purge, expired limit rows and an expired bootstrap code (the
 // `serve` command does the same on a timer), and a step of master-key rotation (rotation.ts). Each run deletes in small
 // batches and stops after a bounded number of them, so one run stays within the per-invocation limits of the Free plan
-// (at most 20 purge queries, 1 for the bootstrap code, 12 for rotation); what is left waits for the next run.
+// (at most 20 purge queries, 1 for the bootstrap code, and 2n + 3 = 19 for a rotation step of 8 credentials); what is left waits for the next run.
 import type { WorkerRuntime } from './boot.ts';
 import { ROTATE_CRON } from './crons.ts';
 import { rotateOnce } from './rotation.ts';

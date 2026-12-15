@@ -2,16 +2,15 @@
 // The first owner by a one-time link (ADR-0021): `GET /admin/bootstrap` serves one self-contained page and
 // `POST /admin/api/v1/bootstrap` turns a one-time code into the first owner and their admin token. The code is made
 // by `pnpm cf:setup` and reaches the page in the URL fragment, so no server log or Referer ever sees it. Only the
-// SHA-256 hash of the code and its expiry are stored (`settings` row `bootstrap.code`); consuming it is one
-// conditional delete (storage), so it works once. Every refusal (wrong, used, expired, malformed, or an owner exists
+// SHA-256 hash of the code and its expiry are stored (`settings` row `bootstrap.code`); claiming it is one
+// atomic batch (storage `bootstrap.claim`: code, owner, token, audit), so it works once. Every refusal (wrong, used, expired, malformed, or an owner exists
 // already) is the same 401 (L-210) and counts toward the authentication-failure limit of the client address.
-import { hashToken } from '@mirakl-bridge/auth';
+import { hashToken, newToken } from '@mirakl-bridge/auth';
 import { ErrorCode, newRequestId } from '@mirakl-bridge/core';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppDeps } from '../deps.ts';
 import { recordAuthFailure, refuseBlockedAddress } from './api.ts';
-import { bootstrapOwner } from './bootstrap.ts';
 import { AdminCode, ApiError, fromStorage, fromZod, isStorageError } from './errors.ts';
 import { email, userName } from './schemas.ts';
 
@@ -68,50 +67,56 @@ export function bootstrapRoute(app: Hono, deps: AppDeps): void {
       if (!parsed.success) throw fromZod(parsed.error);
       const { code, name } = parsed.data;
       const hash = BOOTSTRAP_CODE_PATTERN.test(code) ? await hashToken(code) : undefined;
-      const consumed =
-        hash !== undefined &&
-        (await deps.storage.bootstrap.consume(hash, now, {
-          audit: { at: now, kind: 'admin', action: 'bootstrap.consume', outcome: 'ok', requestId },
-        }));
-      if (!consumed) {
+      // One atomic batch: code, owner, admin token and audit rows are written together or not at all, so a failure
+      // never leaves a spent code with no owner (or an owner with no token). A failure leaves the code usable.
+      const token = newToken('admin', deps.random);
+      let claimed: Awaited<ReturnType<typeof deps.storage.bootstrap.claim>>;
+      if (hash === undefined) claimed = undefined;
+      else {
+        try {
+          claimed = await deps.storage.bootstrap.claim(
+            {
+              hash,
+              name,
+              email: parsed.data.email,
+              tokenHash: await hashToken(token),
+              tokenExpiresAt: now + 30 * 24 * 60 * 60 * 1000,
+              requestId,
+            },
+            now,
+          );
+        } catch (error) {
+          deps.logger.error('the owner could not be created from the setup code', {
+            requestId,
+            error: error instanceof Error ? error.name : 'unknown',
+          });
+          throw new ApiError(
+            500,
+            ErrorCode.Internal,
+            `The owner could not be created. Reference: ${requestId}.`,
+            { hint: 'Nothing was changed and the link still works: try again.' },
+          );
+        }
+      }
+      if (claimed === undefined) {
         await recordAuthFailure(deps, address, now, requestId, 'bootstrap.refused');
         throw refusedCode();
       }
-      try {
-        const result = await bootstrapOwner(
-          deps.storage,
-          { name, email: parsed.data.email },
-          now,
-          deps.random,
-        );
-        deps.logger.info('first owner created through the setup link', { requestId });
-        c.header('x-request-id', requestId);
-        return c.json(
-          {
-            user: {
-              id: result.user.id,
-              name: result.user.name,
-              email: result.user.email,
-              role: result.user.role,
-            },
-            token: result.token,
-            tokenExpiresAt: result.tokenRecord.expiresAt,
+      deps.logger.info('first owner created through the setup link', { requestId });
+      c.header('x-request-id', requestId);
+      return c.json(
+        {
+          user: {
+            id: claimed.user.id,
+            name: claimed.user.name,
+            email: claimed.user.email,
+            role: claimed.user.role,
           },
-          201,
-        );
-      } catch (error) {
-        // The code is spent: a new link is needed. Nothing of the input is echoed.
-        deps.logger.error('the owner could not be created after the setup code was used', {
-          requestId,
-          error: error instanceof Error ? error.name : 'unknown',
-        });
-        throw new ApiError(
-          500,
-          ErrorCode.Internal,
-          `The owner could not be created. Reference: ${requestId}.`,
-          { hint: 'The link is spent. Ask the administrator to run the setup again for a new link.' },
-        );
-      }
+          token,
+          tokenExpiresAt: claimed.token.expiresAt,
+        },
+        201,
+      );
     } catch (e) {
       if (e instanceof ApiError) return errorBody(c, e, requestId);
       if (isStorageError(e)) return errorBody(c, fromStorage(e), requestId);

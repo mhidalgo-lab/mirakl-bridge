@@ -12,7 +12,7 @@
 // The master key, and any value that is a key or token, is never printed and never passed as an argument.
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CRONS } from '../../apps/worker/src/crons.ts';
 import type { WranglerRunner } from './wrangler.ts';
@@ -159,6 +159,19 @@ function writePrivateFile(path: string, content: string, platform: string): void
   if (platform !== 'win32') chmodSync(path, 0o600);
 }
 
+const REPO_ROOT = resolve(WORKER_DIR, '../..');
+
+/** A key file inside the repository must match the git-ignored pattern `.mb-master-key*`; anywhere else is fine. */
+export function assertIgnoredKeyFile(path: string): void {
+  const full = resolve(path);
+  const inRepo = full === REPO_ROOT || full.startsWith(`${REPO_ROOT}${sep}`);
+  const base = full.slice(full.lastIndexOf(sep) + 1);
+  if (inRepo && !base.startsWith('.mb-master-key'))
+    throw new SetupError(
+      'A key file inside the repository must be named .mb-master-key* so git ignores it (or put it outside the repository). Refusing to risk committing the master key.',
+    );
+}
+
 const MASTER_KEY_RE = /^v[1-9]\d{0,6}:[A-Za-z0-9_-]{43}$/;
 
 function keyFromFile(path: string): string | undefined {
@@ -195,6 +208,7 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
   const database = options.database ?? 'mirakl-bridge';
   const configPath = options.configPath ?? DEPLOY_CONFIG;
   const keyFile = options.keyFile ?? DEFAULT_KEY_FILE;
+  assertIgnoredKeyFile(keyFile);
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(name))
     throw new SetupError('The Worker name must be lower-case letters, digits and "-".');
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.test(database))
@@ -291,6 +305,20 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
     await deploy();
   }
 
+  const d1 = async (sql: string): Promise<unknown> => {
+    const r = await wrangler.run([
+      'd1',
+      'execute',
+      database,
+      '--remote',
+      '--json',
+      ...configArgs,
+      '--command',
+      sql,
+    ]);
+    if (r.code !== 0) throw failure('Running a D1 command', r);
+    return jsonOf(r.stdout);
+  };
   // 4. the master key
   const secrets = await wrangler.run(['secret', 'list', '--format', 'json', ...configArgs]);
   if (secrets.code !== 0) throw failure('Listing the Worker secrets', secrets);
@@ -304,6 +332,27 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
   } else {
     let key = keyFromFile(keyFile);
     if (key === undefined) {
+      // A new key would make every sealed credential already in D1 unreadable (a second machine, or a deleted secret).
+      const probe = await wrangler.run([
+        'd1',
+        'execute',
+        database,
+        '--remote',
+        '--json',
+        ...configArgs,
+        '--command',
+        'SELECT COUNT(*) AS n FROM credentials',
+      ]);
+      if (probe.code !== 0) {
+        if (!/no such table/i.test(`${probe.stdout}\n${probe.stderr}`))
+          throw failure('Checking the database for stored credentials', probe);
+      } else {
+        const rows = jsonOf<Array<{ results?: Array<{ n?: number }> }>>(probe.stdout);
+        if (Number(rows?.[0]?.results?.[0]?.n ?? 0) > 0)
+          throw new SetupError(
+            `The Worker has no MB_MASTER_KEY, but the database already holds stored credentials. A new key would make them unreadable, so setup stops. Supply the existing key: save it as MB_MASTER_KEY=v1:... in ${keyFile} (or pass --key-file with the file that holds it) and run setup again.`,
+          );
+      }
       key = `v1:${b64url(rand(32))}`;
       writePrivateFile(keyFile, `MB_MASTER_KEY=${key}\n`, platform);
       createdKey = true;
@@ -340,20 +389,6 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
     );
 
   // 6. the first owner
-  const d1 = async (sql: string): Promise<unknown> => {
-    const r = await wrangler.run([
-      'd1',
-      'execute',
-      database,
-      '--remote',
-      '--json',
-      ...configArgs,
-      '--command',
-      sql,
-    ]);
-    if (r.code !== 0) throw failure('Running a D1 command', r);
-    return jsonOf(r.stdout);
-  };
   let ownerLink = false;
   let ownerExists = false;
   if (options.skipOwnerLink !== true) {

@@ -173,6 +173,28 @@ describe('POST /admin/api/v1/bootstrap', () => {
     expect((await post(h, '{not json')).status).toBe(400);
   });
 
+  it('is all or nothing: a failure while creating the owner leaves the code usable and no owner behind', async () => {
+    const h = await harness();
+    await issue(h);
+    // the email is taken by a member, so the owner insert fails inside the batch
+    await h.storage.users.create(
+      { name: 'Eve', email: 'ada@harbor-lane.example', role: 'member' },
+      h.clock.now(),
+    );
+    const failed = await post(h, { code: CODE, ...person });
+    expect(failed.status).toBeGreaterThanOrEqual(400);
+    expect(await h.storage.users.count('owner')).toBe(0);
+    expect(await h.storage.tokens.list()).toMatchObject({ items: [] });
+    expect(await h.storage.settings.get('bootstrap.code')).toBeDefined();
+    expect(
+      (await h.storage.audit.list({ limit: 50 })).items.some((r) => r.action === 'bootstrap.consume'),
+    ).toBe(false);
+    const retry = await post(h, { code: CODE, name: 'Ada', email: 'ada2@harbor-lane.example' });
+    expect(retry.status).toBe(201);
+    expect(await h.storage.users.count('owner')).toBe(1);
+    expect((await h.storage.tokens.list()).items).toHaveLength(1);
+  });
+
   it('purges an expired code', async () => {
     const h = await harness();
     await issue(h);

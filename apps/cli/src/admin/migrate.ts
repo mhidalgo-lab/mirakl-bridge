@@ -10,7 +10,7 @@
 // Both files are sensitive (token hashes, sealed secrets, emails, audit): they are created with mode 0600, never
 // overwritten without --force, and never printed. Plaintext secrets are never produced: a data key passes through memory
 // from one wrapping to the other and nothing is decrypted. The SQL refuses a stale export (see storage/transfer.ts).
-import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import {
   credentialAad,
   KeyError,
@@ -44,9 +44,11 @@ export interface MigrateIo {
 const MAX_FILE_BYTES = 1024 * 1024 * 1024;
 
 /** Writes a new private file; an existing one is replaced only with --force. */
-function writePrivate(path: string, content: string, force: boolean): void {
+function writePrivate(path: string, content: string, force: boolean, warn: (text: string) => void): void {
+  // A replaced file must not keep the old file's mode: remove it, then create the new one exclusively with 0600.
+  if (force) rmSync(path, { force: true });
   try {
-    writeFileSync(path, content, { mode: 0o600, flag: force ? 'w' : 'wx' });
+    writeFileSync(path, content, { mode: 0o600, flag: 'wx' });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST')
       throw new UsageError(`${path} already exists. Choose another name or pass --force to replace it.`);
@@ -55,6 +57,7 @@ function writePrivate(path: string, content: string, force: boolean): void {
     );
   }
   if (process.platform !== 'win32') chmodSync(path, 0o600);
+  else warn('On Windows the file mode is not enforced: restrict the file to your account yourself.');
 }
 
 function countsLine(bundle: ExportBundle): string {
@@ -95,7 +98,7 @@ export async function exportCommand(io: MigrateIo, args: readonly string[]): Pro
   } finally {
     await driver.close();
   }
-  writePrivate(out, JSON.stringify(bundle), flags['force'] === true);
+  writePrivate(out, JSON.stringify(bundle), flags['force'] === true, io.err);
   io.out(`Exported ${countsLine(bundle)} to ${out} (mode 0600).`);
   io.err(
     'The file holds sealed secrets, token hashes, emails and the audit trail: keep it private and delete it after the import. It is only valid while this database is unchanged: keep the server stopped until the Worker works, and export again if anything was written meanwhile.',
@@ -243,7 +246,7 @@ export async function importSqlCommand(io: MigrateIo, args: readonly string[]): 
     if (error instanceof TransferError) throw new ConfigError(error.message);
     throw error;
   }
-  writePrivate(outFile, sql, flags['force'] === true);
+  writePrivate(outFile, sql, flags['force'] === true, io.err);
   io.out(
     `Wrote ${outFile} (mode 0600) with ${countsLine(moved)}; ${rows.length} secret(s) re-wrapped under the target key.`,
   );

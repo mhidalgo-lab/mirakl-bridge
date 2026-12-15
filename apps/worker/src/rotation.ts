@@ -60,17 +60,21 @@ export async function rotateOnce(runtime: WorkerRuntime, now: number): Promise<R
     maxRows: ROTATE_PER_RUN,
     ...(prior?.cursor === undefined ? {} : { after: prior.cursor }),
   });
-  const failed = [
+  // Deduplicated by id: overlapping or crashed runs can see the same row twice, and the status is last-writer-wins.
+  const byId = new Map<string, { id: string; name: string; code: (typeof result.failed)[number]['code'] }>();
+  for (const f of [
     ...(prior?.failed ?? []),
     ...result.failed.map((f) => ({ id: f.id, name: f.name, code: f.code })),
-  ];
+  ])
+    byId.set(f.id, f);
+  const failed = [...byId.values()];
   for (const f of result.failed)
     logger.warn('key rotation: a credential could not be re-wrapped', {
       credentialId: f.id,
       credential: f.name,
       code: f.code,
     });
-  const failedCount = (prior?.failedCount ?? 0) + result.failed.length;
+  const failedCount = failed.length;
   const rewrapped = (prior?.rewrapped ?? 0) + result.rewrapped;
   const status: RotationStatus = {
     version: 1,

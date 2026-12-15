@@ -208,6 +208,7 @@ export const COMMANDS: Record<string, Command> = {
       const s = (await call(ctx, 'GET', '/key-rotation')) as {
         currentVersion: number;
         knownVersions: number[];
+        onOtherVersion: number;
         rotation: null | {
           state: string;
           rewrapped: number;
@@ -221,6 +222,7 @@ export const COMMANDS: Record<string, Command> = {
         return;
       }
       ctx.out(`Master key: v${s.currentVersion} (known: ${s.knownVersions.map((v) => `v${v}`).join(', ')})`);
+      ctx.out(`Credentials on another key version than v${s.currentVersion}: ${s.onOtherVersion}`);
       if (s.rotation === null) {
         ctx.out(
           'Scheduled rotation: nothing recorded (it runs on a Worker while MB_MASTER_KEY_PREVIOUS is set).',
