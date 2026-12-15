@@ -325,7 +325,17 @@ describe.each<Era>(['legacy', 'modern'])(
         expect(row?.outcome).toBe(
           r.isError === true ? (codeOf(r) === 'MB_SHOP_NOT_GRANTED' ? 'refused' : 'error') : 'ok',
         );
-        const rowText = JSON.stringify(row);
+        // Random ids and times are left out: a request id like 6b567120016f07f2 contains "2001" by chance.
+        const {
+          seq: _seq,
+          at: _at,
+          requestId: _rid,
+          userId: _uid,
+          tokenId: _tid,
+          workspaceId: _wid,
+          ...fields
+        } = row ?? {};
+        const rowText = JSON.stringify(fields);
         for (const v of suppliedValues(c.args).filter((s) => s.length > 3)) expect(rowText).not.toContain(v);
 
         // The same call by the unnarrowed caller does show other shops' data: the case could have leaked.
