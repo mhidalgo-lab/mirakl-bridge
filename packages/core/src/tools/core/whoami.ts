@@ -75,7 +75,9 @@ export const whoami: ToolDefinition = defineTool({
     }
     if (grants.hiddenByBudget.length > 0) {
       notes.push(
-        `Hidden by the call budget (${ctx.budget.limit} upstream requests per call): ${grants.hiddenByBudget.join(', ')}. Raise MB_CALL_BUDGET to serve them.`,
+        grants.budgetReason === undefined
+          ? `Hidden by the call budget (${ctx.budget.limit} upstream requests per call): ${grants.hiddenByBudget.join(', ')}. Raise MB_CALL_BUDGET to serve them.`
+          : `Hidden by the call budget (${ctx.budget.limit} upstream requests per call; ${grants.budgetReason}): ${grants.hiddenByBudget.join(', ')}.`,
       );
     }
     const connections = ctx.connections.all().map((c) => ({
@@ -110,6 +112,7 @@ export const whoami: ToolDefinition = defineTool({
         callBudget: ctx.budget.limit,
         compositeGaps: gaps,
         hiddenByBudget: [...grants.hiddenByBudget],
+        ...(grants.budgetReason === undefined ? {} : { budgetReason: grants.budgetReason }),
       },
     });
   },

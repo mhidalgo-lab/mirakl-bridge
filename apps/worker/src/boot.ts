@@ -11,6 +11,7 @@ import { type AppDeps, createApp } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
 import { type D1DriverOptions, openD1Storage } from '@mirakl-bridge/storage-d1';
 import { parseWorkerEnv, type WorkerConfig, WorkerConfigError, type WorkerEnv } from './env.ts';
+import { durableGateStore, isLimiterNamespace, LIMITER_BINDING } from './limiter.ts';
 
 export interface WorkerRuntime {
   readonly config: WorkerConfig;
@@ -86,6 +87,8 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     }
     return address;
   };
+  const limiter = env[LIMITER_BINDING];
+  const exactLimiter = isLimiterNamespace(limiter) ? limiter : undefined;
   const deps: AppDeps = {
     storage,
     keyring,
@@ -100,8 +103,11 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     // A cancelled invocation may never release its lease: let it expire soon after one upstream request could end.
     // Waiting requests poll D1 every 300 ms (each pass is a few queries) for at most 3 s.
     gate: { leaseTtlMs: config.app.limits.requestTimeoutMs + 15_000, pollMs: 300, maxWaitMs: 3_000 },
+    ...(exactLimiter === undefined ? {} : { gateStore: durableGateStore(exactLimiter) }),
   };
   const app = createApp(deps);
+  if (exactLimiter !== undefined)
+    logger.info('the exact limiter is on: per-credential gate state lives in Durable Objects, not D1');
   if (config.app.testMode)
     logger.warn('MB_TEST_MODE is on: loopback instances are allowed. Never use this in production.');
   return { config, deps, storage, keyring, logger, app };

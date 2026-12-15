@@ -50,6 +50,8 @@ export interface BuildServerOptions {
   readonly onToolCall?: (event: ToolCallEvent) => void;
   /** Granted tools the call budget hides, named by `whoami` (registry.hiddenByBudget). */
   readonly hiddenByBudget?: readonly string[];
+  /** Host text that says why the budget is what it is (ToolGrants.budgetReason). */
+  readonly budgetReason?: string;
 }
 
 type JsonSchemaOptions = Parameters<StandardSchemaWithJSON['~standard']['jsonSchema']['input']>[0];
@@ -149,6 +151,7 @@ export function buildMcpServer({
   info = DEFAULT_SERVER_INFO,
   onToolCall,
   hiddenByBudget = [],
+  budgetReason,
 }: BuildServerOptions): McpServer {
   const server = new McpServer(
     { name: info.name, version: info.version },
@@ -158,6 +161,7 @@ export function buildMcpServer({
   const grants: ToolGrants = Object.freeze({
     composites: compositesOf(tools),
     hiddenByBudget: [...hiddenByBudget].sort(),
+    ...(budgetReason === undefined ? {} : { budgetReason }),
   });
   for (const def of tools) {
     server.registerTool(

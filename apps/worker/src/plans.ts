@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: Apache-2.0
+// Workers plan presets (P3-03, ADR-0020). One tool call is one Worker invocation, and a plan limits what one invocation
+// may do. The preset picks per-call limits so that the heaviest call it allows still fits, using the platform's
+// published limits (docs/RESEARCH.md, "Cloudflare Workers limits") and the D1 cost measured under workerd
+// (test/plans.test.ts; the numbers below are asserted there, so a change to the hot path fails a test, not a customer).
+import { DEFAULT_LIMITS, HARD_LIMITS } from '@mirakl-bridge/core';
+
+export type PlanName = 'free' | 'paid';
+
+/** Published per-invocation limits of a plan (RESEARCH.md has the sources). */
+export interface PlanPlatformLimits {
+  /** Queries to D1 in one invocation (D1 "Limits": 50 on Free, 1,000 on Paid). A batch counts as one query. */
+  readonly d1Queries: number;
+  /** Subrequests (fetch and platform services) in one invocation (Workers "Limits": 50 on Free, 10,000 on Paid). */
+  readonly subrequests: number;
+  /** CPU time in one invocation, milliseconds (10 on Free; 30,000 default on Paid). */
+  readonly cpuMs: number;
+}
+
+/**
+ * D1 queries of one tool call, measured with `meteredD1` against the real storage under workerd:
+ * a call that makes no upstream request costs `fixed` (token and workspace access in one query, the per-user and
+ * per-device window hits, the audit row); every upstream request adds `perRequest` (backoff read, lease batch and
+ * count, two window hits, release). A 429 adds one more (the credential pause), so the worst case is `perRequest + 1`.
+ */
+export const D1_COST = Object.freeze({
+  fixed: 5,
+  perRequest: 6,
+  perRequestWorst: 7,
+  /** The first call of a token in a minute also records the token's use and writes more rows. */
+  firstCallExtra: 2,
+});
+
+export interface PlanPreset {
+  readonly name: PlanName;
+  readonly label: string;
+  readonly platform: PlanPlatformLimits;
+  /** Default `callBudget` when `MB_CALL_BUDGET` is not set. */
+  readonly callBudget: number;
+  /** `MB_CALL_BUDGET` may tighten this, never exceed it. */
+  readonly maxCallBudget: number;
+  /** Default and ceiling of the upstream response cap, bytes. */
+  readonly responseBytes: number;
+  readonly maxResponseBytes: number;
+}
+
+/**
+ * The largest budget one invocation can pay for. Per upstream request: its D1 queries (worst case) plus the fetch
+ * itself, counted together because the platform pages disagree on whether platform-service calls share the 50 of
+ * Free, and the conservative reading costs one tool of cost 6 at most.
+ */
+export function derivedCallBudget(platform: PlanPlatformLimits): number {
+  const perRequest = D1_COST.perRequestWorst + 1;
+  const byD1 = Math.floor(
+    (platform.d1Queries - D1_COST.fixed - D1_COST.firstCallExtra) / D1_COST.perRequestWorst,
+  );
+  const bySubrequests = Math.floor(
+    (platform.subrequests - D1_COST.fixed - D1_COST.firstCallExtra) / perRequest,
+  );
+  return Math.max(1, Math.min(byD1, bySubrequests));
+}
+
+const FREE_PLATFORM: PlanPlatformLimits = { d1Queries: 50, subrequests: 50, cpuMs: 10 };
+const PAID_PLATFORM: PlanPlatformLimits = { d1Queries: 1_000, subrequests: 10_000, cpuMs: 30_000 };
+
+export const PLANS: Readonly<Record<PlanName, PlanPreset>> = Object.freeze({
+  free: {
+    name: 'free',
+    label: 'Free',
+    platform: FREE_PLATFORM,
+    callBudget: derivedCallBudget(FREE_PLATFORM),
+    maxCallBudget: derivedCallBudget(FREE_PLATFORM),
+    // 10 ms of CPU per invocation: parsing a response is CPU. 1 MiB of JSON is the most that is sensible here.
+    responseBytes: 1_048_576,
+    maxResponseBytes: 1_048_576,
+  },
+  paid: {
+    name: 'paid',
+    label: 'Paid',
+    platform: PAID_PLATFORM,
+    // The derived figure is above ADR-0009's own ceiling; the default stays the project default.
+    callBudget: DEFAULT_LIMITS.callBudget,
+    maxCallBudget: Math.min(derivedCallBudget(PAID_PLATFORM), HARD_LIMITS.callBudget),
+    responseBytes: DEFAULT_LIMITS.maxResponseBytes,
+    maxResponseBytes: HARD_LIMITS.maxResponseBytes,
+  },
+});
+
+export function isPlanName(value: string): value is PlanName {
+  return value === 'free' || value === 'paid';
+}
+
+/**
+ * The sentence `whoami` gives next to the tools a plan's budget hides. Fixed text. `explicit` is whether
+ * `MB_CALL_BUDGET` was set, which changes what the operator can do about it.
+ */
+export function budgetReason(plan: PlanPreset, budget: number, explicit: boolean): string {
+  if (explicit && budget < plan.maxCallBudget)
+    return `MB_CALL_BUDGET sets ${budget} upstream requests per call, below the ${plan.maxCallBudget} the ${plan.label} plan preset allows; raise it up to ${plan.maxCallBudget} to serve more tools`;
+  if (explicit) return `MB_CALL_BUDGET sets ${budget}, the most the ${plan.label} plan preset allows`;
+  return plan.name === 'free'
+    ? `the Free plan preset allows ${budget} upstream requests per call; MB_PLAN=paid on the Workers Paid plan allows more`
+    : `the Paid plan preset gives ${budget} upstream requests per call by default; set MB_CALL_BUDGET up to ${plan.maxCallBudget} to serve more tools`;
+}

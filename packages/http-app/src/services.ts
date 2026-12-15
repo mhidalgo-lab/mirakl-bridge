@@ -31,7 +31,7 @@ export function createSharedServices(deps: AppDeps): SharedServices {
     tokenCache: new TtlCache<string>({ max: 200, ttlMs: 60 * 60_000, clock: deps.clock }),
     upstreamGate: failClosed(
       createUpstreamGate(
-        deps.storage.limits,
+        deps.gateStore ?? deps.storage.limits,
         { ...deps.gate, concurrency: deps.config.concurrency },
         deps.clock,
       ),

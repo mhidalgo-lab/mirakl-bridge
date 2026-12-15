@@ -12,6 +12,7 @@ import {
 } from '@mirakl-bridge/core';
 import type { AppConfig } from '@mirakl-bridge/http-app';
 import type { D1DatabaseLike } from '@mirakl-bridge/storage-d1';
+import { budgetReason, isPlanName, PLANS, type PlanPreset } from './plans.ts';
 
 /** What the platform hands the Worker: the D1 binding, vars and secrets. Other bindings are ignored. */
 export interface WorkerEnv {
@@ -34,6 +35,7 @@ export const WORKER_ENV_KEYS = [
   'MB_PASS_THROUGH',
   'MB_TEST_MODE',
   'MB_TEST_ENDPOINT',
+  'MB_PLAN',
   'MB_CALL_BUDGET',
   'MB_CONCURRENCY',
   'MB_LIMITS_DEFAULT_ROWS',
@@ -53,6 +55,7 @@ const NOT_ON_WORKERS: Readonly<Record<string, string>> = {
 
 export interface WorkerConfig {
   readonly app: AppConfig;
+  readonly plan: PlanPreset;
   readonly masterKey: string | undefined;
   readonly masterKeyPrevious: string | undefined;
   readonly endpointOverride: string | undefined;
@@ -117,7 +120,44 @@ function publicUrl(value: string | undefined): string {
   return url.origin;
 }
 
-function limitsFrom(env: WorkerEnv): Limits {
+/** `MB_PLAN`: `free` (default) or `paid`. */
+function planFrom(env: WorkerEnv): PlanPreset {
+  const value = text(env, 'MB_PLAN')?.toLowerCase();
+  if (value === undefined) return PLANS.free;
+  if (!isPlanName(value)) throw new WorkerConfigError('MB_PLAN must be free or paid.');
+  return PLANS[value];
+}
+
+/** An explicit setting may tighten the preset, never exceed it; the message names the setting and the plan. */
+function within(plan: PlanPreset, name: string, value: number, ceiling: number, unit: string): number {
+  if (value > ceiling)
+    throw new WorkerConfigError(
+      `${name} is ${value}, above the ${ceiling} ${unit} the ${plan.label} plan preset allows (MB_PLAN=${plan.name}). Lower it${plan.name === 'free' ? ', or set MB_PLAN=paid if the Worker is on the Workers Paid plan' : ''}.`,
+    );
+  return value;
+}
+
+function limitsFrom(env: WorkerEnv, plan: PlanPreset): Limits {
+  const callBudget = within(
+    plan,
+    'MB_CALL_BUDGET',
+    int('MB_CALL_BUDGET', text(env, 'MB_CALL_BUDGET'), plan.callBudget, HARD_LIMITS.callBudget),
+    plan.maxCallBudget,
+    'upstream requests per call',
+  );
+  const maxResponseBytes = within(
+    plan,
+    'MB_LIMITS_RESPONSE_BYTES',
+    int(
+      'MB_LIMITS_RESPONSE_BYTES',
+      text(env, 'MB_LIMITS_RESPONSE_BYTES'),
+      plan.responseBytes,
+      HARD_LIMITS.maxResponseBytes,
+      65_536,
+    ),
+    plan.maxResponseBytes,
+    'bytes per upstream response',
+  );
   return {
     ...DEFAULT_LIMITS,
     defaultRows: int(
@@ -132,13 +172,7 @@ function limitsFrom(env: WorkerEnv): Limits {
       DEFAULT_LIMITS.maxRows,
       HARD_LIMITS.maxRows,
     ),
-    maxResponseBytes: int(
-      'MB_LIMITS_RESPONSE_BYTES',
-      text(env, 'MB_LIMITS_RESPONSE_BYTES'),
-      DEFAULT_LIMITS.maxResponseBytes,
-      HARD_LIMITS.maxResponseBytes,
-      65_536,
-    ),
+    maxResponseBytes,
     requestTimeoutMs: int(
       'MB_LIMITS_TIMEOUT_MS',
       text(env, 'MB_LIMITS_TIMEOUT_MS'),
@@ -146,12 +180,7 @@ function limitsFrom(env: WorkerEnv): Limits {
       HARD_LIMITS.requestTimeoutMs,
       1_000,
     ),
-    callBudget: int(
-      'MB_CALL_BUDGET',
-      text(env, 'MB_CALL_BUDGET'),
-      DEFAULT_LIMITS.callBudget,
-      HARD_LIMITS.callBudget,
-    ),
+    callBudget,
   };
 }
 
@@ -197,13 +226,16 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
   if (!['debug', 'info', 'warn', 'error'].includes(level))
     throw new WorkerConfigError('MB_LOG_LEVEL must be one of debug, info, warn, error.');
 
+  const plan = planFrom(env);
+  const limits = limitsFrom(env, plan);
   const app: AppConfig = {
     publicUrl: publicUrl(text(env, 'MB_PUBLIC_URL')),
     passThrough: flag('MB_PASS_THROUGH', text(env, 'MB_PASS_THROUGH')),
     testMode,
     allowedInstanceDomains,
     allowPrivateAddresses: false,
-    limits: limitsFrom(env),
+    limits,
+    budgetReason: budgetReason(plan, limits.callBudget, text(env, 'MB_CALL_BUDGET') !== undefined),
     concurrency: int('MB_CONCURRENCY', text(env, 'MB_CONCURRENCY'), DEFAULT_CONCURRENCY, MAX_CONCURRENCY),
     maxRequestBytes: 1_048_576,
     requestTimeoutMs: 120_000,
@@ -212,6 +244,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
   };
   return {
     app,
+    plan,
     masterKey: text(env, 'MB_MASTER_KEY'),
     masterKeyPrevious: text(env, 'MB_MASTER_KEY_PREVIOUS'),
     endpointOverride,

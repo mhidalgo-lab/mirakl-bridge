@@ -225,6 +225,38 @@ portal sign-in; the facts below are documented behaviour). Pages:
 - `GET /promotions` (PR01) exists for operators and sellers (states, types, dates, offset paging). **Verified.** Not
   used in Phase 6.
 
+## Cloudflare platform limits (Phase 3)
+
+Read in Cloudflare's public documentation in December 2026; they change, so the plan presets keep them in one place
+(`apps/worker/src/plans.ts`) and the tests assert the figures. **Verified** unless marked.
+
+| Limit | Workers Free | Workers Paid |
+|---|---|---|
+| CPU time per HTTP request | 10 ms | 30 s by default, 5 min at most (`limits.cpu_ms`) |
+| Subrequests per invocation (`fetch` and calls to platform services such as D1) | 50 | 10,000 |
+| D1 queries per Worker invocation | 50 | 1,000 |
+| D1 rows read per day / written per day | 5 million / 100,000 | included monthly: 25 billion / 50 million, then billed |
+| Memory per isolate | 128 MB | 128 MB |
+| Simultaneous outgoing connections per request | 6 | 6 |
+
+- Waiting for the network or the database does not count as CPU time; parsing, hashing and encrypting does.
+- A D1 `batch()` counts as one query towards the per-invocation limit, and each statement in it counts for rows.
+- The Workers limits page also lists a separate, higher allowance for subrequests to "internal services" on Free
+  (1,000), while the D1 page states 50 queries per invocation on Free. The two pages disagree on whether the Free
+  allowance of D1 queries and `fetch` calls is one pool, so the Free preset assumes they are one pool of 50
+  (**to-verify** on a Free account).
+- Rate Limiting binding (`ratelimits` in the configuration): `limit({ key })` answers `{ success }`; the period is 10 or
+  60 seconds; counters are local to one Cloudflare location, cached on the machine and synchronised in the
+  background, so the binding is permissive and eventually consistent and not an accounting system.
+- Durable Objects with SQLite storage are declared with a `new_sqlite_classes` migration; the object's SQL API is
+  synchronous (`ctx.storage.sql.exec`) and an object handles one request at a time. SQLite storage counts rows read and
+  written like D1 on the Free and Paid plans.
+
+Sources: <https://developers.cloudflare.com/workers/platform/limits/>,
+<https://developers.cloudflare.com/d1/platform/limits/>, <https://developers.cloudflare.com/workers/platform/pricing/>,
+<https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/>,
+<https://developers.cloudflare.com/durable-objects/best-practices/access-durable-objects-storage/>.
+
 ## Open questions for the spike
 
 1. Which credential kinds each instance accepts for operator calls. Bearer tokens and OAuth client credentials:

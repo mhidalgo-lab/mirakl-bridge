@@ -7,6 +7,8 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { defineProject } from 'vitest/config';
+import { FakeMirakl } from '../../packages/core/test/harness/index.ts';
+import { buildWorkerBundle } from './test/support/bundle.ts';
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const src = (pkg: string) => at(`../../packages/${pkg}/src/index.ts`);
@@ -31,6 +33,37 @@ export const SHARED_SUITES = [
   'packages/http-app/test/review-fixes.test.ts',
 ];
 
+/**
+ * Two more isolates of the Worker for the cross-isolate tests (P3-04): the real entry, bundled, as two separate Workers
+ * bound to the same D1 database as the Worker under test. They reach Mirakl through the fake instance below, which
+ * answers after UPSTREAM_DELAY_MS so that requests overlap in time.
+ */
+export const ISOLATES = ['isolate-a', 'isolate-b'] as const;
+const UPSTREAM_DELAY_MS = 600;
+const bundlePath = buildWorkerBundle(at('.'));
+const fakeUpstream = new FakeMirakl();
+const sharedDatabase = '00000000-0000-0000-0000-000000000000';
+
+const isolateWorker = (name: string) => ({
+  name,
+  compatibilityDate: '2026-12-01',
+  modules: [{ type: 'ESModule' as const, path: bundlePath }],
+  d1Databases: { DB: sharedDatabase },
+  bindings: {
+    MB_MASTER_KEY: TEST_MASTER_KEY,
+    MB_PUBLIC_URL: 'https://mcp.example.test',
+    MB_PLAN: 'paid',
+    MB_CONCURRENCY: '2',
+  },
+  outboundService: async (request: Request): Promise<Response> => {
+    await new Promise((resolve) => setTimeout(resolve, UPSTREAM_DELAY_MS));
+    return fakeUpstream.fetch(request.url, {
+      method: request.method,
+      headers: Object.fromEntries(request.headers),
+    });
+  },
+});
+
 export default defineProject({
   plugins: [
     cloudflareTest({
@@ -40,6 +73,8 @@ export default defineProject({
           MB_MASTER_KEY: TEST_MASTER_KEY,
           MB_PUBLIC_URL: 'https://mcp.example.test',
         },
+        serviceBindings: Object.fromEntries(ISOLATES.map((n) => [n.toUpperCase().replace('-', '_'), n])),
+        workers: ISOLATES.map(isolateWorker),
       },
     }),
   ],

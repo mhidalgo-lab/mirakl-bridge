@@ -4,4 +4,5 @@ export { createApp } from './app.ts';
 export { purgeAudit } from './audit.ts';
 export { checkInstances } from './boot.ts';
 export type { AppConfig, AppDeps, RateLimits } from './deps.ts';
+export { clientBucket } from './security.ts';
 export { createSharedServices } from './services.ts';

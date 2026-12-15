@@ -165,6 +165,7 @@ export async function harness(
             ),
             hint: '…',
             ...(role === 'seller' ? { shopId: 2001 } : {}),
+            ...(authKind === 'oauth2' ? { clientId: 'client-harbor' } : {}),
           },
           now,
         );

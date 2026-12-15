@@ -116,3 +116,57 @@ export async function rpcResult(res: Response): Promise<{ result?: unknown; erro
   const data = text.startsWith('{') ? text : (/^data: (.*)$/m.exec(text)?.[1] ?? '{}');
   return JSON.parse(data) as { result?: unknown; error?: unknown };
 }
+
+/** Another member of the seeded workspace with `devices` device tokens. */
+export async function addMember(
+  world: SeededWorld,
+  name: string,
+  devices = 1,
+  now = Date.now(),
+): Promise<{ userId: string; tokens: string[] }> {
+  const user = await world.storage.users.create(
+    { name, email: `${name.toLowerCase()}@example.test`, role: 'member' },
+    now,
+  );
+  await world.storage.grants.create(
+    {
+      workspaceId: world.workspaceId,
+      userId: user.id,
+      groups: ALL_GROUPS,
+      customerData: false,
+      accounting: false,
+    },
+    now,
+  );
+  const tokens: string[] = [];
+  for (let i = 0; i < devices; i++) {
+    const token = newToken('device');
+    await world.storage.tokens.create(
+      {
+        kind: 'device',
+        userId: user.id,
+        workspaceId: world.workspaceId,
+        name: `device-${i}`,
+        hash: await hashToken(token),
+        expiresAt: now + 86_400_000,
+      },
+      now,
+    );
+    tokens.push(token);
+  }
+  return { userId: user.id, tokens };
+}
+
+/** An MCP request for a given token. */
+export function mcpRequestFor(world: SeededWorld, token: string, body: unknown, id = 1): Request {
+  return new Request(`${PUBLIC_URL}/w/${world.slug}/mcp`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'cf-connecting-ip': '203.0.113.7',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id, ...(body as object) }),
+  });
+}
