@@ -6,6 +6,16 @@ export default defineProject({
   resolve: {
     alias: {
       '@mirakl-bridge/core': fileURLToPath(new URL('../../packages/core/src/index.ts', import.meta.url)),
+      '@mirakl-bridge/storage': fileURLToPath(
+        new URL('../../packages/storage/src/index.ts', import.meta.url),
+      ),
+      '@mirakl-bridge/storage-sqlite': fileURLToPath(
+        new URL('../../packages/storage-sqlite/src/index.ts', import.meta.url),
+      ),
+      '@mirakl-bridge/auth': fileURLToPath(new URL('../../packages/auth/src/index.ts', import.meta.url)),
+      '@mirakl-bridge/http-app': fileURLToPath(
+        new URL('../../packages/http-app/src/index.ts', import.meta.url),
+      ),
     },
   },
   test: { name: 'cli', testTimeout: 30_000 },

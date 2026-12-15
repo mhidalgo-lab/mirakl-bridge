@@ -6,5 +6,6 @@ const result = await main(process.argv.slice(2), {
   env: process.env,
   out: (text) => process.stdout.write(`${text}\n`),
   err: (text) => process.stderr.write(`${text}\n`),
+  stdin: process.stdin,
 });
 if (result !== 'serving') process.exitCode = result;

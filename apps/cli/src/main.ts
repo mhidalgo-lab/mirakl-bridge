@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createLogger, outboundFetch, VERSION } from '@mirakl-bridge/core';
+import { runAdmin } from './admin/index.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { doctor } from './doctor.ts';
+import { runServe } from './serve/index.ts';
 import { CLIENTS, type Client, snippet } from './snippets.ts';
 import { startStdio } from './stdio.ts';
 
@@ -9,6 +11,8 @@ export interface Io {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly out: (text: string) => void;
   readonly err: (text: string) => void;
+  /** Standard input, for `admin` commands that read a secret. */
+  readonly stdin?: NodeJS.ReadableStream & { isTTY?: boolean; setRawMode?(mode: boolean): unknown };
 }
 
 const USAGE = `mirakl-bridge ${VERSION} — unofficial, read-only MCP server for Mirakl marketplaces (not affiliated with Mirakl)
@@ -18,11 +22,16 @@ Usage:
   mirakl-bridge doctor               Check the configuration and connection (read-only)
   mirakl-bridge config snippet <client>
                                          Print a client configuration (${CLIENTS.join(', ')})
+  mirakl-bridge serve                Run the team server (HTTP; MB_DATABASE, MB_MASTER_KEY, MB_PUBLIC_URL, ...)
+  mirakl-bridge admin <resource> <verb>
+                                         Manage a team server: init, instance, credential, workspace, grant,
+                                         token, user, audit, key (run \`admin help\`)
   mirakl-bridge version              Print the version
   mirakl-bridge help                 This text
 
-Configuration comes from MB_* environment variables or an MB_CONFIG YAML file;
-see https://github.com/mhidalgo-lab/mirakl-bridge/blob/main/docs/guide/configuration.md`;
+Configuration of stdio comes from MB_* environment variables or an MB_CONFIG YAML file;
+see https://github.com/mhidalgo-lab/mirakl-bridge/blob/main/docs/guide/configuration.md
+The team server is set up as in https://github.com/mhidalgo-lab/mirakl-bridge/blob/main/docs/guide/self-hosting.md`;
 
 /** Exit code, or 'serving' while the stdio server runs. */
 export async function main(argv: readonly string[], io: Io): Promise<number | 'serving'> {
@@ -67,8 +76,18 @@ export async function main(argv: readonly string[], io: Io): Promise<number | 's
         startStdio(config);
         return 'serving';
       }
+      case 'serve': {
+        if (rest.length > 0) {
+          io.err('mirakl-bridge serve takes no arguments: it is configured with MB_* environment variables.');
+          return 2;
+        }
+        await runServe(io.env);
+        return 'serving';
+      }
+      case 'admin':
+        return await runAdmin(rest, { env: io.env, out: io.out, err: io.err, stdin: io.stdin });
       default:
-        io.err(`Unknown command "${command.slice(0, 40)}".\n\n${USAGE}`);
+        io.err(`Unknown command.\n\n${USAGE}`);
         return 2;
     }
   } catch (error) {

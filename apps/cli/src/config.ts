@@ -61,7 +61,7 @@ export const ENV_KEYS = [
 ] as const;
 
 /** Names used by the live suite and the repository scripts, never by the server. */
-const IGNORED_PREFIXES = ['MB_LIVE_', 'MB_DENYLIST'];
+export const IGNORED_PREFIXES = ['MB_LIVE_', 'MB_DENYLIST'];
 
 export interface ServerConfig {
   readonly kind: 'ready';
@@ -84,11 +84,11 @@ export interface SetupConfig {
 
 export type LoadedConfig = ServerConfig | SetupConfig;
 
-type Env = Readonly<Record<string, string | undefined>>;
+export type Env = Readonly<Record<string, string | undefined>>;
 
-const present = (v: string | undefined): v is string => v !== undefined && v.trim() !== '';
+export const present = (v: string | undefined): v is string => v !== undefined && v.trim() !== '';
 
-function list(value: string | undefined): string[] | undefined {
+export function list(value: string | undefined): string[] | undefined {
   if (!present(value)) return undefined;
   return value
     .split(',')
@@ -96,7 +96,7 @@ function list(value: string | undefined): string[] | undefined {
     .filter(Boolean);
 }
 
-function int(name: string, value: string | undefined, def: number, max: number, min = 1): number {
+export function int(name: string, value: string | undefined, def: number, max: number, min = 1): number {
   if (!present(value)) return def;
   const n = Number(value);
   if (!Number.isInteger(n) || n < min || n > max)
@@ -104,29 +104,43 @@ function int(name: string, value: string | undefined, def: number, max: number, 
   return n;
 }
 
-function oneOf<T extends string>(name: string, value: string | undefined, allowed: readonly T[], def: T): T {
+export function oneOf<T extends string>(
+  name: string,
+  value: string | undefined,
+  allowed: readonly T[],
+  def: T,
+): T {
   if (!present(value)) return def;
   if (!(allowed as readonly string[]).includes(value))
     throw new ConfigError(`${name} must be one of ${allowed.join(', ')}.`);
   return value as T;
 }
 
-function checkUnknownEnv(env: Env, referenced: ReadonlySet<string> = new Set()): void {
+/** Fails on any MB_* name that is not in `keys` (or referenced by a config file), listing the valid ones. */
+export function checkKnownEnv(
+  env: Env,
+  keys: readonly string[],
+  referenced: ReadonlySet<string> = new Set(),
+): void {
   const unknown = Object.keys(env).filter(
     (k) =>
       k.startsWith('MB_') &&
-      !(ENV_KEYS as readonly string[]).includes(k) &&
+      !keys.includes(k) &&
       !referenced.has(k) &&
       !IGNORED_PREFIXES.some((p) => k.startsWith(p)),
   );
   if (unknown.length > 0) {
     throw new ConfigError(
-      `Unknown setting${unknown.length === 1 ? '' : 's'} ${unknown.join(', ')}. Valid: ${ENV_KEYS.join(', ')}.`,
+      `Unknown setting${unknown.length === 1 ? '' : 's'} ${unknown.join(', ')}. Valid: ${keys.join(', ')}.`,
     );
   }
 }
 
-function limitsFrom(env: Env, fileBudget?: number): Limits {
+function checkUnknownEnv(env: Env, referenced: ReadonlySet<string> = new Set()): void {
+  checkKnownEnv(env, ENV_KEYS, referenced);
+}
+
+export function limitsFrom(env: Env, fileBudget?: number): Limits {
   return {
     ...DEFAULT_LIMITS,
     defaultRows: int(
@@ -184,7 +198,7 @@ function groupsFrom(env: Env, connections: readonly Connection[]): ToolGroup[] {
   return names as ToolGroup[];
 }
 
-function endpointOverrideFrom(env: Env): string | undefined {
+export function endpointOverrideFrom(env: Env): string | undefined {
   const v = env['MB_TEST_ENDPOINT'];
   if (!present(v)) return undefined;
   if (!isLoopbackEndpoint(v)) {
@@ -196,7 +210,7 @@ function endpointOverrideFrom(env: Env): string | undefined {
 }
 
 /** `true` or `false` (also yes/no, 1/0, on/off); unset is false. */
-function flag(name: string, value: unknown): boolean {
+export function flag(name: string, value: unknown): boolean {
   if (value === undefined || value === null || value === '') return false;
   if (typeof value === 'boolean') return value;
   const v = String(value).trim().toLowerCase();

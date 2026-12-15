@@ -1,0 +1,203 @@
+# Docker image of the team server (docs/dev/releasing.md, docs/guide/self-hosting.md).
+#   check     every pull request and push to main: build the image (no push) and run `pnpm smoke:docker`
+#   scan      the same image against known vulnerabilities: reported on every run, failing (weekly run) on fixable
+#             HIGH or CRITICAL ones
+#   publish   manual (workflow_dispatch, version = an existing GitHub Release): refuse when the image has a fixable
+#             CRITICAL vulnerability, push to GHCR with provenance and SBOM, sign by digest with cosign (keyless), verify. Off until MB_RELEASE_ENABLED is 'true'; approval in the
+#             `release` environment.
+# The GitHub Release is created by release.yml with the workflow token, which cannot start other workflows, so the
+# image is released by running this workflow after it.
+name: Docker
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish as an image, for example 0.3.0 (its GitHub Release must exist)'
+        required: true
+        type: string
+  schedule:
+    - cron: '17 5 * * 1' # new advisories for the base image: scan weekly even without changes
+
+permissions: {}
+
+concurrency:
+  group: docker-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Build and smoke test
+    if: github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          push: false
+          provenance: false
+          tags: mirakl-bridge:ci
+      # CI=true is set by GitHub: the script fails instead of skipping when Docker is missing.
+      - run: pnpm smoke:docker --image mirakl-bridge:ci
+
+  scan:
+    name: Scan for known vulnerabilities
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          push: false
+          provenance: false
+          tags: mirakl-bridge:ci
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: mirakl-bridge:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          # Report on pull requests and pushes (a fixable finding in the base image is not the change's fault and only a
+          # new base digest, which Renovate proposes, fixes it); fail on the weekly run so that it is seen.
+          exit-code: ${{ github.event_name == 'schedule' && '1' || '0' }}
+
+  publish:
+    name: Push, sign and verify the image
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      vars.MB_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: release
+      url: https://github.com/${{ github.repository }}/pkgs/container/mirakl-bridge
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+      id-token: write # cosign keyless signing (Sigstore)
+    concurrency:
+      group: docker-publish
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Check the version
+        run: '[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::bad version"; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/v${{ inputs.version }}
+          persist-credentials: false
+      - name: The checked-out version is the one asked for, and it has a GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(node -p 'require("./apps/cli/package.json").version')" = "$VERSION" \
+            || { echo "::error::apps/cli/package.json at v${VERSION} says another version"; exit 1; }
+          gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Build once locally and smoke test exactly that, then push (the second build reuses the layers).
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          push: false
+          provenance: false
+          tags: mirakl-bridge:release-candidate
+      - run: pnpm smoke:docker --image mirakl-bridge:release-candidate
+      # Nothing with a fixable CRITICAL vulnerability is pushed (pull requests and the weekly scan only report).
+      - name: Refuse to publish an image with a fixable CRITICAL vulnerability
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: mirakl-bridge:release-candidate
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - id: names
+        name: Image name and tags
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mirakl-bridge"
+          tags="${image}:${VERSION}"
+          # Only a stable version moves :latest.
+          [[ "$VERSION" == *-* ]] || tags="${tags}"$'\n'"${image}:latest"
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          { echo 'tags<<EOF'; echo "$tags"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: ${{ steps.names.outputs.tags }}
+          provenance: mode=max
+          sbom: true
+          labels: |
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign by digest (keyless) and verify
+        env:
+          IMAGE: ${{ steps.names.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no image digest"; exit 1; }
+          cosign sign --yes "${IMAGE}@${DIGEST}"
+          cosign verify "${IMAGE}@${DIGEST}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/docker.yml@refs/heads/main"
+      - name: The provenance and the SBOM are attached
+        env:
+          IMAGE: ${{ steps.names.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          docker buildx imagetools inspect "${IMAGE}@${DIGEST}" --format '{{json .Provenance}}' | grep -q SLSA
+          docker buildx imagetools inspect "${IMAGE}@${DIGEST}" --format '{{json .SBOM}}' | grep -q SPDX
+          echo "::notice::${IMAGE}@${DIGEST} is pushed, signed, with provenance and SBOM"

@@ -18,6 +18,16 @@ Releases are automated by `.github/workflows/release.yml` and **off** until the 
    publishes `server.json` to the MCP Registry, signed in with GitHub OIDC. Each step skips what already exists, so
    the same command finishes any partly done release.
 
+5. The container image (`docker/Dockerfile`, workflow `docker.yml`) is released after step 4. The GitHub Release is
+   created with the workflow token, which cannot start other workflows, so run it by hand once the Release exists:
+   `gh workflow run docker.yml --ref main -f version=<x.y.z>`. The `publish` job (environment `release`, needs
+   approval, and `MB_RELEASE_ENABLED=true`) checks out tag `v<x.y.z>`, builds the image, runs `pnpm smoke:docker` on it,
+   scans it with Trivy and **stops without pushing when the image has a fixable CRITICAL vulnerability** (update the
+   base image digest first; an unfixed one does not block), pushes `ghcr.io/<owner>/mirakl-bridge:<x.y.z>` (and `:latest` for a stable version) with SLSA provenance
+   (`mode=max`) and an SBOM, signs the digest with cosign (keyless, Sigstore) and verifies the signature and
+   attestations. Pull requests and pushes to `main` only build the image and run the smoke test (no push) and report
+   the scan; the weekly run fails on fixable HIGH or CRITICAL findings.
+
 `server.json`'s description must stay within 100 characters, which the MCP Registry enforces;
 `release.ts sync-version --check` (part of `pnpm lint`) checks it.
 
@@ -30,7 +40,10 @@ Releases are automated by `.github/workflows/release.yml` and **off** until the 
    - **Publishing access**: require two-factor authentication and disallow tokens.
 2. GitHub: environment `release` with you as required reviewer, limited to the `main` branch; then the repository
    variable `MB_RELEASE_ENABLED=true`.
-3. The MCP Registry needs no setup: `registry` signs in with GitHub OIDC, which grants the `io.github.mhidalgo-lab/*`
+3. The image: the repository's **Packages** settings must let Actions write the `mirakl-bridge` package (the first push
+   creates it as private: after it, make the package public in **Package settings**, link it to the repository and
+   keep **Manage Actions access** at write for this repository). The `release` environment is reused.
+4. The MCP Registry needs no setup: `registry` signs in with GitHub OIDC, which grants the `io.github.mhidalgo-lab/*`
    namespace, and the registry checks the npm package's `mcpName`.
 
 The `live` environment (variable `MB_LIVE_URL`, secret `MB_LIVE_API_KEY`) waits for a test instance that may be used
@@ -54,4 +67,9 @@ npm deprecate mirakl-bridge@0.0.1 "Placeholder; use 0.1.0 or later"
 node scripts/release.ts sync-version --check
 node scripts/release.ts plan
 pnpm build && pnpm check:package && pnpm smoke:stdio
+pnpm smoke:docker          # builds docker/Dockerfile and tests it (skips with a message when Docker is missing)
 ```
+
+The base images in `docker/Dockerfile` are pinned by digest (Renovate proposes new digests). To update one by hand,
+read the digest with `docker buildx imagetools inspect <image>:<tag>`, change the `FROM` line and its comment, and run
+`pnpm smoke:docker`.
