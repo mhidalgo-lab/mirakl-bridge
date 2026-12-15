@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-export { adminApi, bootstrapOwner } from './admin/index.ts';
+export { adminApi, BOOTSTRAP_CODE_PATTERN, bootstrapOwner } from './admin/index.ts';
 export { createApp } from './app.ts';
 export { purgeAudit } from './audit.ts';
 export { checkInstances } from './boot.ts';

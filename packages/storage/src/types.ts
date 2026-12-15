@@ -433,5 +433,22 @@ export interface Storage {
     get(key: string): Promise<string | undefined>;
     set(key: string, value: string, opts?: MutationOptions): Promise<void>;
   };
+  /**
+   * The one-time bootstrap code of the first owner (ADR-0021): only the SHA-256 hash of the code and its expiry are
+   * stored, in the `settings` row `bootstrap.code`. `Cloudflare setup` writes that row with SQL; `issue` is the same
+   * write for tests and tools.
+   */
+  readonly bootstrap: {
+    /** Replaces any earlier code. `hash` is 64 lower-case hex characters; `expiresAt` is epoch milliseconds. */
+    issue(hash: string, expiresAt: number): Promise<void>;
+    /**
+     * Single use: deletes the code in one conditional statement that holds only while the hash matches, the code has
+     * not expired and no owner exists yet; with `opts.audit` the audit row is written in the same batch and only when
+     * the delete applies. Returns whether this call consumed it. Of two concurrent calls at most one returns true.
+     */
+    consume(hash: string, now: number, opts?: MutationOptions): Promise<boolean>;
+    /** Deletes an expired code (or one left behind by an owner that exists now). Returns whether a row went. */
+    purge(now: number): Promise<boolean>;
+  };
   close(): Promise<void>;
 }

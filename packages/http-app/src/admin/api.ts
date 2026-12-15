@@ -144,7 +144,11 @@ const AUTH_WINDOW_MS = 60_000;
 const addressKey = (address: string): string => address.slice(0, 64);
 
 /** A client address that failed to authenticate too often is refused before any token lookup. */
-async function refuseBlockedAddress(deps: AppDeps, address: string | undefined, now: number): Promise<void> {
+export async function refuseBlockedAddress(
+  deps: AppDeps,
+  address: string | undefined,
+  now: number,
+): Promise<void> {
   if (address === undefined) return;
   const until = await deps.storage.limits.backoffUntil(`aaf:${addressKey(address)}`, now);
   if (until === undefined || until <= now) return;
@@ -160,11 +164,12 @@ async function refuseBlockedAddress(deps: AppDeps, address: string | undefined, 
  * client lock everyone out) and leaves a throttled `auth` audit row, at most one per address per minute. Neither the
  * token nor its hash is recorded. Never changes the answer: a failure here is logged and swallowed.
  */
-async function recordAuthFailure(
+export async function recordAuthFailure(
   deps: AppDeps,
   address: string | undefined,
   now: number,
   requestId: string,
+  action = 'admin.token.refused',
 ): Promise<void> {
   try {
     const { storage, config } = deps;
@@ -182,7 +187,7 @@ async function recordAuthFailure(
       await storage.audit.append({
         at: now,
         kind: 'auth',
-        action: 'admin.token.refused',
+        action,
         outcome: 'refused',
         errorCode: AdminCode.Unauthenticated,
         requestId,

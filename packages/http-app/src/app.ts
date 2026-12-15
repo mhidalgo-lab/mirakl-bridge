@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// The team server as one Hono app (P2-06): `/healthz`, `/w/<slug>/mcp`, `/admin/api/v1/*`, nothing else. Built from
+// The team server as one Hono app (P2-06): `/healthz`, `/w/<slug>/mcp`, `/admin/api/v1/*`, the one-time `/admin/bootstrap` page (ADR-0021), nothing else. Built from
 // `AppDeps` only; the host (Node `serve` command, Phase 3 Worker) serves `app.fetch`.
 
 import { isLoopbackEndpoint } from '@mirakl-bridge/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { adminApi } from './admin/index.ts';
+import { adminApi, bootstrapPage } from './admin/index.ts';
 import { HttpCode } from './codes.ts';
 import type { AppDeps } from './deps.ts';
 import { errorResponse } from './http.ts';
@@ -88,6 +88,7 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
 
   app.get('/healthz', (c) => c.text('ok'));
   app.all('/w/:slug/mcp', mcpRoute(deps, services, catalogue));
+  app.get('/admin/bootstrap', () => bootstrapPage(deps));
   app.route('/admin/api/v1', adminApi(deps, services));
 
   app.notFound(() => errorResponse(404, 'MB_NOT_FOUND', 'Not found.'));

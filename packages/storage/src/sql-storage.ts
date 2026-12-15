@@ -53,6 +53,8 @@ export interface SqlStorageOptions {
   readonly random?: (n: number) => Uint8Array;
 }
 
+/** The `settings` row that holds the hash and expiry of the one-time bootstrap code (ADR-0021). */
+export const BOOTSTRAP_KEY = 'bootstrap.code';
 const LABEL = /^[a-z][a-z0-9_-]{0,31}$/;
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const ID = /^[a-z]{2,8}_[a-z0-9_]{1,64}$/;
@@ -845,6 +847,44 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
           ],
           { audit: opts?.audit },
         );
+      },
+    },
+    bootstrap: {
+      async issue(hash, expiresAt) {
+        need(/^[0-9a-f]{64}$/.test(hash), 'bootstrap.hash');
+        need(isInt(expiresAt), 'bootstrap.expiresAt');
+        await write([
+          {
+            sql: 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+            params: [BOOTSTRAP_KEY, JSON.stringify({ hash, expiresAt })],
+          },
+        ]);
+      },
+      async consume(hash, now, opts) {
+        if (!/^[0-9a-f]{64}$/.test(hash)) return false;
+        const guard: Guard = {
+          sql: `EXISTS (SELECT 1 FROM settings WHERE key = ? AND json_extract(value, '$.hash') = ? AND json_extract(value, '$.expiresAt') > ?) AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner')`,
+          params: [BOOTSTRAP_KEY, hash, now],
+        };
+        const [res] = await write(
+          [
+            {
+              sql: `DELETE FROM settings WHERE key = ? AND json_extract(value, '$.hash') = ? AND json_extract(value, '$.expiresAt') > ? AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner')`,
+              params: [BOOTSTRAP_KEY, hash, now],
+            },
+          ],
+          { audit: opts?.audit, guard },
+        );
+        return (res?.changes ?? 0) > 0;
+      },
+      async purge(now) {
+        const [res] = await write([
+          {
+            sql: `DELETE FROM settings WHERE key = ? AND (json_extract(value, '$.expiresAt') <= ? OR EXISTS (SELECT 1 FROM users WHERE role = 'owner'))`,
+            params: [BOOTSTRAP_KEY, now],
+          },
+        ]);
+        return (res?.changes ?? 0) > 0;
       },
     },
     close: () => driver.close(),

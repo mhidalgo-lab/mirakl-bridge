@@ -66,7 +66,8 @@ export function withSecurityHeaders(res: Response, pub: PublicUrl, mcp: boolean)
       headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
     else headers.delete('strict-transport-security');
     if (!mcp) {
-      headers.set('content-security-policy', CSP);
+      // A route that needs a looser policy (the bootstrap page) sets its own; everything else gets the closed one.
+      if (!headers.has('content-security-policy')) headers.set('content-security-policy', CSP);
       headers.set('x-frame-options', 'DENY');
     }
   };

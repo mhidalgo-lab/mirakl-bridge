@@ -31,6 +31,7 @@ export const SHARED_SUITES = [
   'packages/http-app/test/admin-credentials.test.ts',
   'packages/http-app/test/admin-resources.test.ts',
   'packages/http-app/test/review-fixes.test.ts',
+  'packages/http-app/test/bootstrap-link.test.ts',
 ];
 
 /**
