@@ -47,6 +47,7 @@ jobs:
       - run: pnpm smoke:serve
       - run: pnpm check:guide
       - run: pnpm eval:router
+      - run: pnpm bench:worker
       - run: pnpm check:package
 
   os:

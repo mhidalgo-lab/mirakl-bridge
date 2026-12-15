@@ -1,7 +1,7 @@
 {
   "name": "mirakl-bridge-monorepo",
   "private": true,
-  "description": "Unofficial, read-only MCP server for Mirakl marketplaces \u2014 monorepo root",
+  "description": "Unofficial, read-only MCP server for Mirakl marketplaces — monorepo root",
   "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@12.26.0",
@@ -28,7 +28,8 @@
     "smoke:serve": "node scripts/smoke-serve.ts",
     "smoke:docker": "node scripts/smoke-docker.ts",
     "check:guide": "node scripts/check-guide.ts",
-    "cf:setup": "node scripts/cf-setup.ts"
+    "cf:setup": "node scripts/cf-setup.ts",
+    "bench:worker": "vitest run --config apps/worker/bench/vitest.config.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

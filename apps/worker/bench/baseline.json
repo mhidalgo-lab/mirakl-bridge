@@ -1,0 +1,120 @@
+{
+  "note": "Per tool call, steady state, against the fake marketplace. Counts must not grow; see bench.test.ts.",
+  "tools": {
+    "whoami": {
+      "upstream": 2,
+      "dbCalls": 17,
+      "cpuMs": 5.77
+    },
+    "search_orders": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 3.86
+    },
+    "get_order": {
+      "upstream": 2.066666666666667,
+      "dbCalls": 17.4,
+      "cpuMs": 5.59
+    },
+    "diagnose_order": {
+      "upstream": 2,
+      "dbCalls": 17,
+      "cpuMs": 7.85
+    },
+    "list_shipments": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 3.99
+    },
+    "list_returns": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 4.49
+    },
+    "list_offers": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 4.26
+    },
+    "get_offer": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 4.69
+    },
+    "get_product_offers": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 4.96
+    },
+    "list_shops": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 4.06
+    },
+    "get_shop": {
+      "upstream": 2,
+      "dbCalls": 17,
+      "cpuMs": 8.8
+    },
+    "list_hierarchies": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 5.29
+    },
+    "list_product_attributes": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 3.7
+    },
+    "list_value_lists": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 3.97
+    },
+    "list_reference_data": {
+      "upstream": 0.06666666666666667,
+      "dbCalls": 5.4,
+      "cpuMs": 2.95
+    },
+    "list_product_imports": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 4.97
+    },
+    "get_import_status": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 3.04
+    },
+    "list_threads": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 3.19
+    },
+    "get_thread": {
+      "upstream": 1,
+      "dbCalls": 11,
+      "cpuMs": 4.75
+    },
+    "report_shop_health": {
+      "upstream": 6,
+      "dbCalls": 41,
+      "cpuMs": 6.52
+    },
+    "report_orders_at_risk": {
+      "upstream": 4,
+      "dbCalls": 29,
+      "cpuMs": 5.55
+    },
+    "report_import_triage": {
+      "upstream": 2,
+      "dbCalls": 17,
+      "cpuMs": 8.93
+    },
+    "report_what_changed": {
+      "upstream": 6,
+      "dbCalls": 41,
+      "cpuMs": 7.35
+    }
+  }
+}
