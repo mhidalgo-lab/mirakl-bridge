@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: Apache-2.0
+// The team server as one Hono app (P2-06): `/healthz`, `/w/<slug>/mcp`, `/admin/api/v1/*`, nothing else. Built from
+// `AppDeps` only; the host (Node `serve` command, Phase 3 Worker) serves `app.fetch`.
+
+import { isLoopbackEndpoint } from '@mirakl-bridge/core';
+import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { adminApi } from './admin/index.ts';
+import { HttpCode } from './codes.ts';
+import type { AppDeps } from './deps.ts';
+import { errorResponse } from './http.ts';
+import { type AppVariables, buildCatalogue, mcpRoute } from './mcp.ts';
+import { checkHostAndOrigin, parsePublicUrl, withSecurityHeaders } from './security.ts';
+import { createSharedServices } from './services.ts';
+
+class RequestTimeout extends Error {}
+
+const MCP_PATH = /^\/w\/[^/]+\/mcp$/;
+
+export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
+  const pub = parsePublicUrl(deps.config.publicUrl);
+  if (
+    deps.endpointOverride !== undefined &&
+    !(deps.config.testMode && isLoopbackEndpoint(deps.endpointOverride))
+  )
+    throw new Error('endpointOverride is only allowed in test mode and only to a loopback address.');
+  const services = createSharedServices(deps); // once per app
+  const catalogue = buildCatalogue();
+  const app = new Hono<{ Variables: AppVariables }>();
+
+  // Outermost: security headers on every response, errors included.
+  app.use('*', async (c, next) => {
+    await next();
+    c.res = withSecurityHeaders(c.res, pub, MCP_PATH.test(new URL(c.req.url).pathname));
+  });
+
+  // DNS-rebinding defence (L-205). /healthz is exempt: it reveals nothing and orchestrators call it by address.
+  app.use('*', async (c, next) => {
+    if (new URL(c.req.url).pathname !== '/healthz') {
+      const refusal = checkHostAndOrigin(
+        pub,
+        c.req.header('host') ?? new URL(c.req.url).host,
+        c.req.header('origin') ?? null,
+      );
+      if (refusal !== undefined) return refusal;
+    }
+    await next();
+  });
+
+  // Per-request time limit, with an abort signal the MCP call receives.
+  app.use('*', async (c, next) => {
+    const controller = new AbortController();
+    c.set('signal', controller.signal);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new RequestTimeout());
+      }, deps.config.requestTimeoutMs);
+    });
+    const run = next();
+    run.catch(() => undefined);
+    try {
+      await Promise.race([run, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  // Request body cap, enforced while the body is read.
+  app.use(
+    '*',
+    bodyLimit({
+      maxSize: deps.config.maxRequestBytes,
+      onError: () =>
+        errorResponse(413, HttpCode.PayloadTooLarge, 'The request is larger than this server accepts.', {
+          hint: 'Send a smaller request.',
+        }),
+    }),
+  );
+
+  app.get('/healthz', (c) => c.text('ok'));
+  app.all('/w/:slug/mcp', mcpRoute(deps, services, catalogue));
+  app.route('/admin/api/v1', adminApi(deps, services));
+
+  app.notFound(() => errorResponse(404, 'MB_NOT_FOUND', 'Not found.'));
+  app.onError((error) => {
+    if (error instanceof RequestTimeout)
+      return errorResponse(504, HttpCode.RequestTimeout, 'The request took longer than this server allows.', {
+        hint: 'Ask for less data and try again.',
+      });
+    // Never the error's own text: it may hold a value from the request or from upstream.
+    deps.logger.error('unhandled error', { error });
+    return errorResponse(500, 'MB_INTERNAL', 'The server could not complete the request.');
+  });
+  return app;
+}

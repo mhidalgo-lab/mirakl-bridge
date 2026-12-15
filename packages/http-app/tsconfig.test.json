@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "lib": ["es2023", "dom"],
+    "resolveJsonModule": true,
+    "isolatedDeclarations": false,
+    "customConditions": [],
+    "paths": {
+      "@mirakl-bridge/core": ["../core/src/index.ts"],
+      "@mirakl-bridge/storage": ["../storage/src/index.ts"],
+      "@mirakl-bridge/auth": ["../auth/src/index.ts"],
+      "@mirakl-bridge/storage-sqlite": ["../storage-sqlite/src/index.ts"]
+    }
+  },
+  "include": ["src", "test"]
+}

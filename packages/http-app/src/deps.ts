@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+// What the host (the `serve` command on Node, the Worker in Phase 3) hands the app. The app keeps no module state:
+// everything a request needs comes from here or from storage (ADR-0005, AGENTS.md rule 3).
+import type { Keyring } from '@mirakl-bridge/auth';
+import type { Clock, FetchLike, Limits, Logger, Random } from '@mirakl-bridge/core';
+import type { Storage } from '@mirakl-bridge/storage';
+
+/** Per-person and per-device request limits of this server (P2-07), per minute. */
+export interface RateLimits {
+  /** MCP requests per user per minute, across their devices. */
+  readonly perUserPerMinute: number;
+  /** MCP requests per device token per minute. */
+  readonly perDevicePerMinute: number;
+  /** Admin API requests per admin token per minute. */
+  readonly perAdminPerMinute: number;
+  /** Requests refused for authentication per client address per minute before further attempts are refused. */
+  readonly authFailuresPerMinute: number;
+}
+
+export interface AppConfig {
+  /** `MB_PUBLIC_URL`: the origin clients use. Drives the Host/Origin checks and HSTS (https only). */
+  readonly publicUrl: string;
+  /** `MB_PASS_THROUGH`: pass-through workspaces are served (P2-14). */
+  readonly passThrough: boolean;
+  /** `MB_TEST_MODE`: loopback instances allowed (tests only). */
+  readonly testMode: boolean;
+  /** `MB_ALLOWED_INSTANCE_DOMAINS` (P2-15). */
+  readonly allowedInstanceDomains: readonly string[];
+  /** `MB_ALLOW_PRIVATE_ADDRESSES` (P2-15). */
+  readonly allowPrivateAddresses: boolean;
+  /** Per-call limits handed to core (ADR-0009). */
+  readonly limits: Limits;
+  /** Upstream requests in flight per credential, across processes (P2-07). */
+  readonly concurrency: number;
+  /** Largest request body accepted, in bytes. */
+  readonly maxRequestBytes: number;
+  /** Time limit of one HTTP request, in milliseconds. */
+  readonly requestTimeoutMs: number;
+  readonly rateLimits: RateLimits;
+  /** `MB_AUDIT_RETENTION_DAYS`. */
+  readonly auditRetentionDays: number;
+}
+
+export interface AppDeps {
+  readonly storage: Storage;
+  readonly keyring: Keyring;
+  readonly config: AppConfig;
+  /** Outbound fetch for Mirakl (core `outboundFetch` or a test fake); redirects are never followed. */
+  readonly fetch: FetchLike;
+  readonly clock: Clock;
+  readonly random: Random;
+  readonly logger: Logger;
+  /** Test only: every upstream request goes to this loopback endpoint (core `isLoopbackEndpoint`; needs testMode). */
+  readonly endpointOverride?: string;
+  /**
+   * Host hook for P2-15: resolves an instance host and reports whether any address is private (the Node host uses
+   * DNS; core has none). Absent: only literal addresses are checked.
+   */
+  readonly resolvesToPrivate?: (hostname: string) => Promise<boolean>;
+  /**
+   * Host hook: the address of the real client, for the auth-failure limit. Node: the socket's remote address, or, when
+   * the socket belongs to a configured trusted proxy (`MB_TRUSTED_PROXIES`), the client that proxy reports; Workers:
+   * the `CF-Connecting-IP` header. Never read from a forwarding header the host does not control.
+   *
+   * Contract: return `undefined` when there is no real client address to give (a proxy the host does not trust, a
+   * request that did not arrive from the network). The app also ignores a loopback, private, link-local or
+   * unspecified address as "not a real client" (`clientBucket` in security.ts): the failure limit then never blocks,
+   * because a shared bucket would let one client lock everyone out; it only throttles the audit rows of refusals
+   * (one per minute). IPv6 clients are bucketed by /64. Nothing else keys a lock-out on an address.
+   */
+  readonly clientAddress?: (request: Request, env: unknown) => string | undefined;
+}

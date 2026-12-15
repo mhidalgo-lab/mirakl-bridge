@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: Apache-2.0
+// `/w/<slug>/mcp`: authentication (P2-05), limits (P2-07), the per-request MCP server (ADR-0005), audit (P2-08) and
+// pass-through keys (P2-14). Every request builds its own server from its own resolved access: nothing is shared
+// between requests except `services` (counters and completed cache values, L-201) and the immutable tool catalogue.
+
+import {
+  bearerToken,
+  hashToken,
+  isLive,
+  passThroughSecret,
+  ResolveError,
+  resolveAccess,
+  timingSafeEqualHex,
+  tokenKind,
+} from '@mirakl-bridge/auth';
+import {
+  buildMcpServer,
+  CORE_TOOLS,
+  newRequestId,
+  type SharedServices,
+  type ToolDefinition,
+  ToolRegistry,
+  TtlCache,
+} from '@mirakl-bridge/core';
+import type { AccessRow, NewAuditRecord } from '@mirakl-bridge/storage';
+import { createMcpHandler } from '@modelcontextprotocol/server';
+import type { Context } from 'hono';
+import { appendAudit, toolAuditRow, unofferedToolCalls, unofferedToolRow } from './audit.ts';
+import { instancePolicyProblems } from './boot.ts';
+import { HttpCode } from './codes.ts';
+import type { AppDeps } from './deps.ts';
+import { errorResponse, retryAfterSeconds, unauthorized } from './http.ts';
+import { capResponse, clientBucket } from './security.ts';
+import { toolContext } from './services.ts';
+
+const WINDOW_MS = 60_000;
+const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+/** The caller's own Mirakl key: visible ASCII of the characters keys and tokens use, 512 at most. */
+const PASS_THROUGH_RE = /^[A-Za-z0-9._~+/=:-]{1,512}$/;
+export const PASS_THROUGH_HEADER = 'x-mirakl-authorization';
+
+export type AppVariables = { signal: AbortSignal };
+
+/** Immutable after this call: definitions only (never request data), so one catalogue serves every request. */
+export function buildCatalogue(): ToolRegistry {
+  const registry = new ToolRegistry();
+  for (const tool of CORE_TOOLS) registry.register(tool);
+  return registry;
+}
+
+function unavailable(): Response {
+  return errorResponse(503, HttpCode.WorkspaceUnavailable, 'This workspace is not available right now.', {
+    hint: 'Tell the administrator of this server.',
+  });
+}
+
+function busy(): Response {
+  return errorResponse(
+    503,
+    HttpCode.ServerBusy,
+    'This server could not complete the check for your request.',
+    {
+      hint: 'Try again in a few seconds.',
+      headers: { 'retry-after': '5' },
+    },
+  );
+}
+
+export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: ToolRegistry) {
+  const { storage, config, clock, logger } = deps;
+  // Completed values only: when a token was last touched by this process.
+  const touched = new TtlCache<true>({ max: 5_000, ttlMs: WINDOW_MS, clock });
+
+  const refuse = async (
+    reason: string,
+    address: string | undefined,
+    slug: string,
+    row?: AccessRow,
+  ): Promise<Response> => {
+    // The reason is for the operator's log, never for the client: every refusal answers the same way.
+    logger.info('request refused', {
+      reason,
+      workspace: slug,
+      ...(address === undefined ? {} : { address }),
+    });
+    const now = clock.now();
+    try {
+      // Only a real client address counts failures towards a lock-out. Without one (a proxy the host does not know,
+      // loopback, private) nothing is blocked: a shared bucket would let one client lock everybody out.
+      const bucket = clientBucket(address);
+      if (bucket !== undefined) {
+        const key = `af:${bucket}`;
+        const hit = await storage.limits.hit(key, config.rateLimits.authFailuresPerMinute, WINDOW_MS, now);
+        if (!hit.allowed) await storage.limits.setBackoff(key, hit.resetAt);
+      }
+      // At most one `token.refused` row per client address (one shared key for the route when there is none; never a value from the request) and minute: anonymous
+      // failures must not flood storage. The row has no count field (schema); the log line above is per failure.
+      const auditKey = `ar:${bucket ?? 'route'}`;
+      if ((await storage.limits.hit(auditKey, 1, WINDOW_MS, now)).allowed) {
+        const audit: NewAuditRecord = {
+          at: now,
+          kind: 'auth',
+          action: 'token.refused',
+          outcome: 'refused',
+          errorCode: HttpCode.Unauthenticated,
+          ...(row === undefined
+            ? {}
+            : { userId: row.user.id, tokenId: row.token.id, workspaceId: row.workspace.id }),
+        };
+        await appendAudit(storage, logger, audit);
+      }
+    } catch (error) {
+      logger.error('could not record a refusal', { error });
+    }
+    return unauthorized();
+  };
+
+  return async (c: Context<{ Variables: AppVariables }>): Promise<Response> => {
+    const req = c.req.raw;
+    const slug = c.req.param('slug') ?? '';
+    const address = deps.clientAddress?.(req, c.env);
+    const now = clock.now();
+
+    try {
+      // A client address that failed too often is refused before any token lookup, so guessing gets nothing.
+      const bucket = clientBucket(address);
+      if (bucket !== undefined) {
+        const until = await storage.limits.backoffUntil(`af:${bucket}`, now);
+        if (until !== undefined && until > now)
+          return errorResponse(429, 'MB_RATE_LIMITED', 'Too many failed attempts from this address.', {
+            hint: `Wait ${retryAfterSeconds(until, now)} s before trying again.`,
+            headers: { 'retry-after': String(retryAfterSeconds(until, now)) },
+            fields: { limit: 'authentication', retryAfterSeconds: retryAfterSeconds(until, now) },
+          });
+      }
+    } catch (error) {
+      logger.error('limit store unavailable', { error });
+      return busy();
+    }
+
+    const token = bearerToken(req.headers.get('authorization'));
+    if (token === undefined || tokenKind(token) !== 'device' || !SLUG_RE.test(slug))
+      return refuse('malformed credentials or workspace name', address, slug.slice(0, 40));
+    const hash = await hashToken(token);
+    let row: AccessRow | undefined;
+    try {
+      row = await storage.access(hash, slug, now);
+    } catch (error) {
+      logger.error('access lookup failed', { error });
+      return busy();
+    }
+    if (row === undefined)
+      return refuse('no live token, enabled user and grant for this workspace', address, slug);
+    if (
+      row.token.kind !== 'device' ||
+      !isLive(row.token, now) ||
+      !timingSafeEqualHex(row.token.hash, hash) ||
+      row.workspace.slug !== slug ||
+      row.user.disabledAt !== undefined
+    )
+      return refuse('inconsistent access row', address, slug, row);
+
+    // Authenticated from here on. Pass-through (P2-14).
+    const passThrough = row.workspace.mode === 'pass-through';
+    const keyHeader = req.headers.get(PASS_THROUGH_HEADER);
+    if (!passThrough && keyHeader !== null)
+      return errorResponse(
+        400,
+        HttpCode.PassThroughNotAllowed,
+        'This workspace does not take a Mirakl key from the caller.',
+        {
+          hint: 'Remove the X-Mirakl-Authorization header: this workspace uses a credential stored on the server.',
+        },
+      );
+    if (passThrough && !config.passThrough) return unavailable();
+    if (passThrough && (keyHeader === null || !PASS_THROUGH_RE.test(keyHeader)))
+      return refuse('missing or malformed pass-through key', address, slug, row);
+
+    // Per-device then per-user limits, before anything is built (P2-07).
+    const userId = row.user.id;
+    try {
+      for (const [limit, key, max] of [
+        ['device', `d:${row.token.id}`, config.rateLimits.perDevicePerMinute],
+        ['person', `u:${userId}`, config.rateLimits.perUserPerMinute],
+      ] as const) {
+        const hit = await storage.limits.hit(key, max, WINDOW_MS, now);
+        if (hit.allowed) continue;
+        const wait = retryAfterSeconds(hit.resetAt, now);
+        // One audit row per token and minute, so a client that keeps hammering cannot flood the log.
+        if ((await storage.limits.hit(`ra:${row.token.id}`, 1, WINDOW_MS, now)).allowed)
+          await appendAudit(storage, logger, {
+            at: now,
+            kind: 'auth',
+            action: 'rate.refused',
+            outcome: 'refused',
+            userId,
+            tokenId: row.token.id,
+            workspaceId: row.workspace.id,
+            errorCode: 'MB_RATE_LIMITED',
+            ...(passThrough ? { passThrough: true } : {}),
+          });
+        return errorResponse(
+          429,
+          'MB_RATE_LIMITED',
+          limit === 'device'
+            ? 'This device made too many requests this minute.'
+            : 'You made too many requests this minute, across all your devices.',
+          {
+            hint: `Wait ${wait} s and try again.`,
+            headers: { 'retry-after': String(wait) },
+            fields: { limit, retryAfterSeconds: wait },
+          },
+        );
+      }
+    } catch (error) {
+      // Fail closed: a request whose limits cannot be checked is not served.
+      logger.error('limit store unavailable', { error });
+      return busy();
+    }
+
+    // One JSON-RPC message per request (the current protocol revision has no batching). A batch would make one request
+    // worth many calls and walk around the per-request limits above, so any array body is refused, a one-element one
+    // included (simpler than unwrapping it and answering in the same shape). The body was capped by the app already.
+    let parsedBody: unknown;
+    if (req.method === 'POST') {
+      try {
+        parsedBody = await req.clone().json();
+      } catch {
+        // Not JSON: left for the SDK to refuse.
+      }
+      if (Array.isArray(parsedBody))
+        return errorResponse(
+          400,
+          'MB_INPUT_INVALID',
+          'Send one JSON-RPC message per request: batches are not accepted.',
+          { hint: 'Send each message in its own POST.' },
+        );
+    }
+
+    // At most once a minute per token and process; never fails the request.
+    if (touched.get(row.token.id) === undefined) {
+      touched.set(row.token.id, true);
+      try {
+        await storage.tokens.touch(row.token.id, now);
+      } catch (error) {
+        logger.warn('could not record token use', { error });
+      }
+    }
+
+    let access: Awaited<ReturnType<typeof resolveAccess>>;
+    try {
+      access = await resolveAccess(row, deps.keyring, {
+        now,
+        ...(passThrough ? { passThroughKey: passThroughSecret(keyHeader as string) } : {}),
+      });
+      if (instancePolicyProblems(deps, row.instance).length > 0)
+        throw new ResolveError('invalid-connection', 'The instance is outside this server’s policy.');
+    } catch (error) {
+      logger.error('workspace cannot be served', {
+        workspace: slug,
+        code: error instanceof ResolveError ? error.code : 'unseal-or-policy',
+      });
+      return unavailable();
+    }
+
+    const selection = {
+      groups: access.groups,
+      roles: [access.connection.role],
+      maxCost: config.limits.callBudget,
+      shopScoped: access.shopScoped,
+    };
+    const tools: ToolDefinition[] = catalogue.select(selection);
+    const hidden = catalogue.hiddenByBudget(selection).map((t) => t.name);
+    const requestId = newRequestId(deps.random);
+    const pending: Promise<void>[] = [];
+    const handler = createMcpHandler(
+      () =>
+        buildMcpServer({
+          tools,
+          hiddenByBudget: hidden,
+          contextFor: () =>
+            toolContext(deps, services, [access.connection], {
+              signal: c.get('signal'),
+              callerKey: `u:${userId}`,
+            }),
+          onToolCall: (event) => {
+            pending.push(appendAudit(storage, logger, toolAuditRow(event, access, clock.now())));
+          },
+        }),
+      {
+        onerror: (error) => logger.warn('mcp handler error', { requestId, error }),
+        maxRequestBodySize: config.maxRequestBytes,
+      },
+    );
+
+    // Calls to tools this caller is not offered never reach a handler: audit them here as refusals (P2-12). The body
+    // was already capped by the app and parsed above.
+    if (parsedBody !== undefined) {
+      const offered = new Set(tools.map((t) => t.name));
+      for (const name of unofferedToolCalls(parsedBody, offered))
+        pending.push(appendAudit(storage, logger, unofferedToolRow(name, access, clock.now(), requestId)));
+    }
+
+    // The SDK needs neither the device token nor the caller's Mirakl key: it never sees them.
+    const headers = new Headers(req.headers);
+    headers.delete('authorization');
+    headers.delete(PASS_THROUGH_HEADER);
+    const forwarded = new Request(req, { headers, signal: c.get('signal') });
+    const res = await capResponse(
+      await handler.fetch(forwarded),
+      config.limits.maxResponseBytes,
+      c.get('signal'),
+    );
+    // Every call has finished by now (its answer is read to the end): wait for its audit rows.
+    await Promise.allSettled(pending);
+    return res;
+  };
+}

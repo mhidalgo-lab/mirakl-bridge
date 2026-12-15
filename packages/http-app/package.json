@@ -1,0 +1,39 @@
+{
+  "name": "@mirakl-bridge/http-app",
+  "version": "0.0.0",
+  "description": "The team server as one Hono app: per-workspace MCP endpoints, admin API, limits and audit (web runtime)",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
+  },
+  "miraklBridge": {
+    "runtime": "web"
+  },
+  "dependencies": {
+    "@mirakl-bridge/auth": "workspace:*",
+    "@mirakl-bridge/core": "workspace:*",
+    "@mirakl-bridge/storage": "workspace:*",
+    "@modelcontextprotocol/server": "2.4.0",
+    "hono": "4.13.24",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@mirakl-bridge/storage-sqlite": "workspace:*",
+    "@modelcontextprotocol/client": "2.4.0",
+    "tsdown": "0.23.8"
+  }
+}
