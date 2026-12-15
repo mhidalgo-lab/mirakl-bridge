@@ -42,7 +42,12 @@ export const SERVE_ENV_KEYS = [
 ] as const;
 
 /** Names the `admin` commands read: serve's (local mode opens the same database) and the remote target. */
-export const ADMIN_ENV_KEYS = [...SERVE_ENV_KEYS, 'MB_ADMIN_URL', 'MB_ADMIN_TOKEN'] as const;
+export const ADMIN_ENV_KEYS = [
+  ...SERVE_ENV_KEYS,
+  'MB_ADMIN_URL',
+  'MB_ADMIN_TOKEN',
+  'MB_TARGET_MASTER_KEY',
+] as const;
 
 export const DEFAULT_LISTEN = '127.0.0.1:8787';
 /** Public URL assumed by local admin commands, which never serve a request from outside. */

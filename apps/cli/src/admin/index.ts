@@ -2,14 +2,16 @@
 // `mirakl-bridge admin <resource> <verb>`: manage a team server, either its local database or a remote server.
 // stdout carries the command's result only (a table, or JSON with --json); progress and prompts go to stderr.
 import { generateMasterKey, KeyError, rotateCredentials } from '@mirakl-bridge/auth';
+import { outboundFetch } from '@mirakl-bridge/core';
 import { bootstrapOwner } from '@mirakl-bridge/http-app';
 import { ConfigError, type Env } from '../config.ts';
 import { adminLogger, loadKeys, openRuntime } from '../serve/boot.ts';
 import { parseServeEnv } from '../serve/env.ts';
 import { type FlagSpec, parseFlags, rejectSecretFlags, UsageError } from './args.ts';
 import { COMMANDS, type Ctx, parseCommand } from './commands.ts';
-import type { TtyLike } from './secret.ts';
-import { ApiFailure, chooseTarget, openTransport } from './transport.ts';
+import { exportCommand, importSqlCommand } from './migrate.ts';
+import { readSecret, type TtyLike } from './secret.ts';
+import { ApiFailure, chooseTarget, openTransport, remoteOrigin } from './transport.ts';
 
 export interface AdminIo {
   readonly env: Env;
@@ -26,6 +28,11 @@ environment variable (--secret-env NAME), never from the command line.
 
 Setup (local only):
   admin init --name NAME --email EMAIL [--token-only]   Create the first owner and print their admin token once
+  admin init --remote --name NAME --email EMAIL         Same on a Worker, with the one-time setup code read from standard input
+                                                        (MB_ADMIN_URL names the server; no admin token yet)
+  export --out FILE [--skip-audit] [--force]            Export this database (MB_DATABASE) for a move to a Worker (docs/guide/cloudflare.md)
+  import-sql --in FILE --out FILE [--target-key-file F] Re-wrap an export's secrets under the Worker's key (MB_TARGET_MASTER_KEY)
+                                                        and write the SQL for "wrangler d1 execute --file"
   key generate [--version N]                            Print a new MB_MASTER_KEY value
   key rotate                                            Re-wrap stored secrets under MB_MASTER_KEY (old keys in MB_MASTER_KEY_PREVIOUS)
 
@@ -39,11 +46,11 @@ const INIT_FLAGS: FlagSpec = { name: 'string', email: 'string', 'token-only': 'b
 async function init(io: AdminIo, args: readonly string[]): Promise<number> {
   const { flags, positionals } = parseFlags(args, INIT_FLAGS);
   if (positionals.length > 0) throw new UsageError('admin init takes options only.');
-  if (flags['remote'] === true) throw new UsageError('admin init works on the local database only.');
   const name = flags['name'];
   const email = flags['email'];
   if (typeof name !== 'string' || typeof email !== 'string')
     throw new UsageError('admin init needs --name NAME and --email EMAIL (the first owner).');
+  if (flags['remote'] === true) return initRemote(io, flags, name, email);
   const config = parseServeEnv(io.env, { mode: 'admin' });
   if (config.masterKey === undefined)
     throw new ConfigError(
@@ -94,6 +101,60 @@ async function init(io: AdminIo, args: readonly string[]): Promise<number> {
   } finally {
     await runtime.close();
   }
+}
+
+/**
+ * The first owner of a Worker: the one-time code `pnpm cf:setup` made (the part after `#` of its link) is read from
+ * standard input, never from an argument, and sent to the server's bootstrap endpoint. For machines without a browser.
+ */
+async function initRemote(
+  io: AdminIo,
+  flags: Record<string, unknown>,
+  name: string,
+  email: string,
+): Promise<number> {
+  const url = io.env['MB_ADMIN_URL'];
+  if (url === undefined || url.trim() === '')
+    throw new ConfigError(
+      'MB_ADMIN_URL is not set. Set it to the address of the server, for example https://mirakl-bridge.example.com.',
+    );
+  const origin = remoteOrigin(url.trim());
+  const code = await readSecret({ stdin: true }, io.env, io.stdin, (t) => io.err(t.replace(/\n$/, '')));
+  let res: Response;
+  try {
+    res = await outboundFetch(`${origin}/admin/api/v1/bootstrap`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ code, name, email }),
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch {
+    throw new ConfigError('The server could not be reached (MB_ADMIN_URL).');
+  }
+  const raw = await res.text();
+  let json: {
+    error?: { message?: string; hint?: string };
+    token?: string;
+    user?: { email: string; id: string };
+  } = {};
+  try {
+    json = JSON.parse(raw) as typeof json;
+  } catch {
+    throw new ConfigError('The server did not answer with JSON. Is MB_ADMIN_URL a mirakl-bridge server?');
+  }
+  if (res.status !== 201 || json.token === undefined || json.user === undefined) {
+    io.err(
+      `Error: ${json.error?.message ?? `The server answered ${res.status}.`}${json.error?.hint === undefined ? '' : `\n${json.error.hint}`}`,
+    );
+    return 1;
+  }
+  if (flags['tokenOnly'] === true) io.out(json.token);
+  else if (flags['json'] === true) io.out(JSON.stringify({ user: json.user, token: json.token }, null, 2));
+  else
+    io.out(
+      `Created owner ${json.user.email} (${json.user.id}).\nAdmin token (valid 30 days, shown once, copy it now): ${json.token}\nUse it with MB_ADMIN_URL=${origin} and MB_ADMIN_TOKEN to manage this server.`,
+    );
+  return 0;
 }
 
 function keyGenerate(io: AdminIo, args: readonly string[]): number {
@@ -186,7 +247,8 @@ async function keyRotate(io: AdminIo, args: readonly string[]): Promise<number> 
 function unknownCommand(first: string | undefined, second: string | undefined): string {
   const resources = [...new Set(Object.keys(COMMANDS).map((n) => n.split(' ')[0]))];
   const known = (name: string | undefined): boolean => name !== undefined && resources.includes(name);
-  if (!known(first)) return `Unknown resource. Resources: ${[...resources, 'init', 'key'].join(', ')}.`;
+  if (!known(first))
+    return `Unknown resource. Resources: ${[...new Set([...resources, 'init', 'key', 'export', 'import-sql'])].join(', ')}.`;
   const verbs = Object.keys(COMMANDS)
     .filter((n) => n.startsWith(`${first} `))
     .map((n) => n.split(' ')[1]);
@@ -204,6 +266,8 @@ export async function runAdmin(args: readonly string[], io: AdminIo): Promise<nu
     if (first === 'init') return await init(io, args.slice(1));
     if (first === 'key' && second === 'generate') return keyGenerate(io, args.slice(2));
     if (first === 'key' && second === 'rotate') return await keyRotate(io, args.slice(2));
+    if (first === 'export') return await exportCommand(io, args.slice(1));
+    if (first === 'import-sql') return await importSqlCommand(io, args.slice(1));
     const found = parseCommand(args);
     if (found === undefined)
       throw new UsageError(`${unknownCommand(first, second)} Run \`mirakl-bridge admin help\`.`);

@@ -4,4 +4,20 @@ export { newId } from './ids.ts';
 export { createLimitStore, LIMIT_TABLES } from './limits.ts';
 export { MIGRATIONS, type Migration, SCHEMA_VERSION } from './migrations.ts';
 export { BOOTSTRAP_KEY, createSqlStorage, type SqlStorageOptions } from './sql-storage.ts';
+export {
+  bundleCounts,
+  DEFAULT_MAX_AGE_MS,
+  EXPORT_FORMAT,
+  EXPORT_VERSION,
+  type ExportBundle,
+  exportDatabase,
+  parseBundle,
+  type RenderOptions,
+  renderImportSql,
+  sqlStatements,
+  type TableData,
+  TRANSFER_TABLES,
+  TransferError,
+  type TransferTable,
+} from './transfer.ts';
 export * from './types.ts';

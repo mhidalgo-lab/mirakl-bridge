@@ -27,7 +27,7 @@ export {
   type RotationStatus,
   rotateCredentials,
 } from './rotate.ts';
-export { rewrap, seal, sealedVersion, unseal } from './seal.ts';
+export { rewrap, rewrapBetween, seal, sealedVersion, unseal } from './seal.ts';
 export {
   ADMIN_TOKEN_PREFIX,
   bearerToken,
