@@ -17,8 +17,8 @@ Cron triggers for retention purge and batched master-key rotation within Free-pl
 
 ## Done
 
-`apps/worker/src/rotation.ts` and `scheduled.ts`: two Cron Triggers (`17 3 * * *` purge plus a step; `*/10 * * * *` a step
-only). While `MB_MASTER_KEY_PREVIOUS` is set, each step re-wraps at most 8 credentials (`rotateCredentials` gained
+`apps/worker/src/rotation.ts` and `scheduled.ts`: one Cron Trigger (`*/10 * * * *`, a step every run, the purge in the
+03:00 UTC run; one trigger because the Free plan allows 5 per account, found on staging in P3-12). While `MB_MASTER_KEY_PREVIOUS` is set, each step re-wraps at most 8 credentials (`rotateCredentials` gained
 `maxRows`/`after`), `2n + 3` D1 queries, inside the Free plan's 10 ms CPU and 50-subrequest limits; the purge adds at most
 21. Progress and a cursor live in the `rotation.status` setting, so any isolate resumes. Unreadable credentials are
 listed (id, label, code) in the status, logged by id and label, written as an audit row `key.rotate` with outcome

@@ -220,3 +220,15 @@ request waits for another's release: on Workers the shared leases in storage kee
 app through `openSqliteStorage(':memory:')`; the Worker's test project aliases that one module to a D1 shim that empties
 the database per harness, and the same 13 suites run on workerd unchanged. *Applied:* `apps/worker/vitest.config.ts`,
 `apps/worker/test/d1-shim.ts`.
+
+**L-221 Account-wide platform quotas are shared with Workers you do not own.** Per-invocation limits can be tested in
+isolation; account-wide ones (5 Cron Triggers on the Workers Free plan) depend on whatever else the account runs, and
+the first real deploy found the account already full. Use as few account-wide resources as possible: one trigger that
+runs every job on its own schedule beats one per job. Recognise the platform's refusal in the setup script and say
+what to do, because the tool's own output cuts the reason off. *Applied:* `apps/worker/src/crons.ts` (one trigger),
+`scripts/cf/setup.ts` (the Cron Trigger message), ADR-0021.
+
+**L-222 Measure CPU where it is billed, and profile where you can.** The Node bench said 4–6 ms a call; workerd said
+11–17 ms for the same code, mostly code not yet compiled in isolates that see few requests. A Node profile still found
+the waste (a whole MCP server built per message, a body parsed twice), and fixing it helped on both. Neither number
+alone was enough. *Applied:* `apps/worker/bench/` (CI counts, staging CPU), P3-13.
