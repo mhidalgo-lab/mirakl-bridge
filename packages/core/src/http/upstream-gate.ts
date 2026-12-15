@@ -33,6 +33,12 @@ export interface GateStore {
   release(key: string, leaseId: string): Promise<void>;
   setBackoff(key: string, until: number): Promise<void>;
   backoffUntil(key: string, now: number): Promise<number | undefined>;
+  /**
+   * A store for one credential's keys, when state is kept per credential (the Worker's exact limiter, P3-11). The gate
+   * asks for it with the real credential id, so nothing has to parse a key to find its credential (ids may contain
+   * colons). Absent: the store serves every key itself.
+   */
+  forCredential?(credentialId: string): GateStore;
 }
 
 export interface OperationPacing {
@@ -104,7 +110,7 @@ function refusal(
   });
 }
 
-export function createUpstreamGate(store: GateStore, policy: GatePolicy, clock: Clock): UpstreamGate {
+export function createUpstreamGate(rootStore: GateStore, policy: GatePolicy, clock: Clock): UpstreamGate {
   const concurrency = positiveInt(
     'Gate concurrency',
     policy.concurrency ?? DEFAULT_CONCURRENCY,
@@ -135,6 +141,7 @@ export function createUpstreamGate(store: GateStore, policy: GatePolicy, clock: 
 
   return {
     async enter(credentialId, operationCode, callerKey) {
+      const store = rootStore.forCredential?.(credentialId) ?? rootStore;
       const pacing = policy.operationPacing?.[operationCode] ?? defaultPacing;
       const deadline = clock.now() + maxWaitMs;
       const ccKey = `cc:${credentialId}`;
@@ -230,6 +237,7 @@ export function createUpstreamGate(store: GateStore, policy: GatePolicy, clock: 
     },
 
     async backoff(credentialId, _operationCode, retryAfterMs) {
+      const store = rootStore.forCredential?.(credentialId) ?? rootStore;
       const wait = Math.min(MAX_GATE_BACKOFF_MS, Math.max(0, retryAfterMs ?? defaultBackoffMs));
       if (wait === 0) return;
       try {

@@ -55,6 +55,17 @@ describe('edge throttle', () => {
     expect(b.keys).toEqual(['203.0.113.9', '198.51.100.4']);
   });
 
+  it('keys an IPv6 client by its /64 and never throttles a shared (private or loopback) address', async () => {
+    const b = binding(() => true);
+    await edgeThrottle(req('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), { EDGE_RATE_LIMIT: b });
+    await edgeThrottle(req('2001:db8:1:2::1'), { EDGE_RATE_LIMIT: b });
+    await edgeThrottle(req('2001:db8:1:3::1'), { EDGE_RATE_LIMIT: b });
+    expect(b.keys).toEqual(['2001:db8:1:2::/64', '2001:db8:1:2::/64', '2001:db8:1:3::/64']);
+    await edgeThrottle(req('10.0.0.1'), { EDGE_RATE_LIMIT: b });
+    await edgeThrottle(req('::1'), { EDGE_RATE_LIMIT: b });
+    expect(b.keys).toHaveLength(3);
+  });
+
   it('continues when the binding fails', async () => {
     const lines: string[] = [];
     const broken: RateLimitBinding = {

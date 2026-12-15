@@ -235,7 +235,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     allowedInstanceDomains,
     allowPrivateAddresses: false,
     limits,
-    budgetReason: budgetReason(plan, limits.callBudget),
+    budgetReason: budgetReason(plan, limits.callBudget, text(env, 'MB_CALL_BUDGET') !== undefined),
     concurrency: int('MB_CONCURRENCY', text(env, 'MB_CONCURRENCY'), DEFAULT_CONCURRENCY, MAX_CONCURRENCY),
     maxRequestBytes: 1_048_576,
     requestTimeoutMs: 120_000,

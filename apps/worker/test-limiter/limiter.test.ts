@@ -3,17 +3,13 @@
 // credential, no gate state in D1, the concurrency cap, and fail-closed behaviour.
 
 import { env } from 'cloudflare:workers';
+import type { GateStore } from '@mirakl-bridge/core';
 import { meteredD1 } from '@mirakl-bridge/storage-d1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
 import { bootRuntime } from '../src/boot.ts';
 import type { WorkerEnv } from '../src/env.ts';
-import {
-  credentialOfGateKey,
-  durableGateStore,
-  isLimiterNamespace,
-  type LimiterNamespace,
-} from '../src/limiter.ts';
+import { durableGateStore, isLimiterNamespace, type LimiterNamespace } from '../src/limiter.ts';
 import { D1_COST } from '../src/plans.ts';
 import { mcpRequest, rpcResult, type SeededWorld, seedWorld } from '../test/world.ts';
 
@@ -27,18 +23,27 @@ describe('the binding', () => {
     expect(isLimiterNamespace({})).toBe(false);
   });
 
-  it('maps every gate key to its credential and refuses other keys', () => {
-    expect(credentialOfGateKey('cc:crd_1')).toBe('crd_1');
-    expect(credentialOfGateKey('bo:crd_1')).toBe('crd_1');
-    expect(credentialOfGateKey('op:crd_1:OR11')).toBe('crd_1');
-    expect(credentialOfGateKey('uc:crd_1:u:usr_9:OR11')).toBe('crd_1');
-    for (const bad of ['u:usr_1', 'af:1.2.3.4', 'cc:', '', 'xx:crd_1'])
-      expect(() => credentialOfGateKey(bad), bad).toThrow();
+  it('refuses to serve a key without a credential id', () => {
+    const store = durableGateStore(namespace);
+    expect(() => store.acquire('cc:crd_1', 1, 1000, T0)).toThrow(/credential id is required/);
+    expect(() => store.forCredential?.('')).toThrow();
   });
 });
 
 describe('the gate store on Durable Objects', () => {
-  const store = durableGateStore(namespace);
+  const root = durableGateStore(namespace);
+  const store = new Proxy({} as ReturnType<typeof root.forCredential & (() => never)>, {
+    get:
+      (_t, method: string) =>
+      (key: string, ...args: unknown[]) => {
+        const credential = /^[a-z]+:([^:]+)/.exec(key)?.[1] ?? '';
+        const scoped = root.forCredential?.(credential) as unknown as Record<
+          string,
+          (...a: unknown[]) => unknown
+        >;
+        return scoped[method]?.(key, ...args);
+      },
+  }) as unknown as GateStore;
 
   it('counts a fixed window, restarts it and keeps keys apart', async () => {
     const r = [];
@@ -64,6 +69,16 @@ describe('the gate store on Durable Objects', () => {
     await store.release('cc:crd_l', a.leaseId as string);
     expect(await store.acquire('cc:crd_l', 2, 1000, T0 + 3)).toMatchObject({ acquired: true, held: 2 });
     expect(await store.acquire('cc:crd_l', 2, 1000, T0 + 5000)).toMatchObject({ acquired: true, held: 1 });
+  });
+
+  it('gives two pass-through credential ids (which contain colons) two objects', async () => {
+    const a = root.forCredential?.('pt:wsp_1:usr_a') as GateStore;
+    const b = root.forCredential?.('pt:wsp_1:usr_b') as GateStore;
+    await a.acquire('cc:pt:wsp_1:usr_a', 1, 60_000, T0);
+    expect((await a.acquire('cc:pt:wsp_1:usr_a', 1, 60_000, T0)).acquired).toBe(false);
+    expect((await b.acquire('cc:pt:wsp_1:usr_b', 1, 60_000, T0)).acquired).toBe(true);
+    // The same key in the other person's object is untouched, proving the objects are separate.
+    expect((await b.acquire('cc:pt:wsp_1:usr_a', 1, 60_000, T0)).acquired).toBe(true);
   });
 
   it('is one object per credential: another credential has its own leases and pause', async () => {

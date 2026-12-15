@@ -66,3 +66,30 @@ describe('stateless serving', () => {
     expect(textOf(ra)).not.toContain('pine-shop');
   });
 });
+
+describe('call budget and OAuth', () => {
+  it('keeps one request of the budget for the token exchange: tools that would not fit are not offered', async () => {
+    const h = await harness({
+      limits: { callBudget: 5 },
+      config: { budgetReason: 'the Free plan preset allows 5 upstream requests per call' },
+    });
+    const bearer = await h.seed({ slug: 'harbor-lane', authKind: 'bearer' });
+    const oauth = await h.seed({ slug: 'harbor-oauth', authKind: 'oauth2' });
+    const names = async (s: typeof bearer) => {
+      const c = await h.connect(s, 'modern');
+      const out = (await c.listTools()).tools.map((t) => t.name);
+      return { out, c };
+    };
+    const b = await names(bearer);
+    expect(b.out).toContain('get_order'); // cost 5 fits a budget of 5
+    const o = await names(oauth);
+    expect(o.out).not.toContain('get_order');
+    expect(o.out).toContain('search_orders'); // cost 3
+    const who = textOf(await o.c.callTool({ name: 'whoami', arguments: { probe: false } }));
+    expect(who).toContain('get_order');
+    expect(who).toContain('kept for the OAuth token exchange');
+    expect(who).toContain('the Free plan preset allows 5 upstream requests per call');
+    await b.c.close();
+    await o.c.close();
+  });
+});

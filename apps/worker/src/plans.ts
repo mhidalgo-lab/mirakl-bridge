@@ -90,11 +90,15 @@ export function isPlanName(value: string): value is PlanName {
   return value === 'free' || value === 'paid';
 }
 
-/** The sentence `whoami` gives next to the tools a plan's budget hides. Fixed text. */
-export function budgetReason(plan: PlanPreset, budget: number): string {
-  return budget < plan.maxCallBudget
-    ? `MB_CALL_BUDGET sets ${budget}, below the ${plan.label} plan preset's ${plan.maxCallBudget}; raise it up to ${plan.maxCallBudget} to serve more tools`
-    : plan.name === 'free'
-      ? `the Free plan preset allows ${budget} upstream requests per call (set MB_PLAN=paid on the Workers Paid plan for more)`
-      : `the Paid plan preset allows ${budget} upstream requests per call`;
+/**
+ * The sentence `whoami` gives next to the tools a plan's budget hides. Fixed text. `explicit` is whether
+ * `MB_CALL_BUDGET` was set, which changes what the operator can do about it.
+ */
+export function budgetReason(plan: PlanPreset, budget: number, explicit: boolean): string {
+  if (explicit && budget < plan.maxCallBudget)
+    return `MB_CALL_BUDGET sets ${budget} upstream requests per call, below the ${plan.maxCallBudget} the ${plan.label} plan preset allows; raise it up to ${plan.maxCallBudget} to serve more tools`;
+  if (explicit) return `MB_CALL_BUDGET sets ${budget}, the most the ${plan.label} plan preset allows`;
+  return plan.name === 'free'
+    ? `the Free plan preset allows ${budget} upstream requests per call; MB_PLAN=paid on the Workers Paid plan allows more`
+    : `the Paid plan preset gives ${budget} upstream requests per call by default; set MB_CALL_BUDGET up to ${plan.maxCallBudget} to serve more tools`;
 }

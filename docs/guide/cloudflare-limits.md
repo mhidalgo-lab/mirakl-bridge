@@ -50,7 +50,11 @@ Requests that fail authentication still cost D1 queries. Two layers can refuse a
 
    The Worker then asks the binding before it boots, keyed by `CF-Connecting-IP`, and answers 429 `MB_RATE_LIMITED`
    with `Retry-After: 10` when it says no. The counters are per Cloudflare location and approximate; the binding is a
-   flood guard, not an accounting system. Without the binding nothing changes.
+   flood guard, not an accounting system. IPv6 clients count by their /64. Without the binding nothing changes.
+
+   The throttle counts every request, authenticated ones included, so size it for the busiest address: a team behind
+   one office NAT or proxy shares one allowance, and a limit tuned for strangers will throttle them. The same holds
+   for a WAF rule that matches `/w/`.
 
 A request refused by either layer never reaches D1.
 

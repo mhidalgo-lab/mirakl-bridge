@@ -36,6 +36,25 @@ describe('presets', () => {
   });
 });
 
+describe('budget reason', () => {
+  it('is worded for the preset default, a tighter explicit value and the ceiling', () => {
+    const reason = (e: Record<string, unknown>) => parseWorkerEnv({ ...base, ...e }).app.budgetReason;
+    expect(reason({})).toBe(
+      'the Free plan preset allows 5 upstream requests per call; MB_PLAN=paid on the Workers Paid plan allows more',
+    );
+    expect(reason({ MB_PLAN: 'paid' })).toBe(
+      'the Paid plan preset gives 20 upstream requests per call by default; set MB_CALL_BUDGET up to 100 to serve more tools',
+    );
+    expect(reason({ MB_PLAN: 'paid', MB_CALL_BUDGET: 8 })).toMatch(
+      /^MB_CALL_BUDGET sets 8 upstream requests per call, below the 100 the Paid plan preset allows/,
+    );
+    expect(reason({ MB_PLAN: 'paid', MB_CALL_BUDGET: 100 })).toBe(
+      'MB_CALL_BUDGET sets 100, the most the Paid plan preset allows',
+    );
+    expect(reason({ MB_CALL_BUDGET: 5 })).toBe('MB_CALL_BUDGET sets 5, the most the Free plan preset allows');
+  });
+});
+
 describe('settings', () => {
   it('default to Free and read MB_PLAN', () => {
     expect(parseWorkerEnv(base).plan.name).toBe('free');

@@ -21,13 +21,45 @@ beforeAll(async () => {
   world = await seedWorld();
 });
 
+interface IsolateResponse {
+  status: number;
+  // biome-ignore lint/suspicious/noExplicitAny: parsed JSON-RPC of a test
+  json: any;
+  headers: Headers;
+}
 /** Sends the request to the next isolate in turn. */
-async function send(token: string, body: unknown): Promise<{ status: number; json: any; headers: Headers }> {
-  const res = await isolates[n++ % 2]!.fetch(mcpRequestFor(world, token, body, n));
+async function send(token: string | undefined, body: unknown): Promise<IsolateResponse> {
+  if (token === undefined) throw new Error('no token');
+  const isolate = isolates[n++ % 2];
+  if (isolate === undefined) throw new Error('no isolate');
+  const res = await isolate.fetch(mcpRequestFor(world, token, body, n));
   const text = await res.text();
   const data = text.startsWith('{') ? text : (/^data: (.*)$/m.exec(text)?.[1] ?? '{}');
   return { status: res.status, json: JSON.parse(data), headers: res.headers };
 }
+/**
+ * Runs `scenario` with a fresh member's tokens and returns its last (refused) response. The counters are fixed windows
+ * of 60 s that open at the first request, so a scenario slower than that sees the window roll over and the limit never
+ * trips. Elapsed time is measured from before the first request: under 55 s no roll-over is possible and the caller's
+ * assertion must hold; otherwise the run proves nothing and is repeated with a fresh member (new counters).
+ */
+async function withinOneWindow(
+  name: string,
+  devices: number,
+  scenario: (tokens: string[]) => Promise<IsolateResponse>,
+): Promise<IsolateResponse> {
+  let last: IsolateResponse | undefined;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const { tokens } = await addMember(world, `${name}${attempt}`, devices);
+    const started = Date.now();
+    last = await scenario(tokens as string[]);
+    if (last.status === 429 || Date.now() - started < 55_000) return last;
+  }
+  throw new Error(
+    'the run was slower than one 60 s window three times in a row; the limit cannot be shown here',
+  );
+}
+
 const whoami = { method: 'tools/call', params: { name: 'whoami', arguments: { probe: false } } };
 const searchOrders = { method: 'tools/call', params: { name: 'search_orders', arguments: { limit: 1 } } };
 const toolError = (r: { json: any }) =>
@@ -44,21 +76,24 @@ describe('two isolates, one D1 database', { timeout: 120_000 }, () => {
   });
 
   it('holds the per-device limit across isolates', async () => {
-    const { tokens } = await addMember(world, 'Dev', 1);
     // 120 per minute per device in all, however the requests are spread.
-    for (let i = 0; i < 120; i++) expect((await send(tokens[0]!, { method: 'tools/list' })).status).toBe(200);
-    const refused = await send(tokens[0]!, { method: 'tools/list' });
+    const refused = await withinOneWindow('Dev', 1, async (tokens) => {
+      for (let i = 0; i < 120; i++)
+        expect((await send(tokens[0], { method: 'tools/list' })).status).toBe(200);
+      return send(tokens[0], { method: 'tools/list' });
+    });
     expect(refused.status).toBe(429);
     expect(refused.json.error.code).toBe('MB_RATE_LIMITED');
     expect(JSON.stringify(refused.json)).toContain('device');
   });
 
   it('holds the per-person limit across devices and isolates', async () => {
-    const { tokens } = await addMember(world, 'Pat', 3);
     // 3 devices x 100 = 300, the person's whole minute; each device stays under its own 120.
-    for (let i = 0; i < 300; i++)
-      expect((await send(tokens[i % 3]!, { method: 'tools/list' })).status, `request ${i}`).toBe(200);
-    const refused = await send(tokens[0]!, { method: 'tools/list' });
+    const refused = await withinOneWindow('Pat', 3, async (tokens) => {
+      for (let i = 0; i < 300; i++)
+        expect((await send(tokens[i % 3], { method: 'tools/list' })).status, `request ${i}`).toBe(200);
+      return send(tokens[0], { method: 'tools/list' });
+    });
     expect(refused.status).toBe(429);
     expect(JSON.stringify(refused.json)).toContain('person');
   });

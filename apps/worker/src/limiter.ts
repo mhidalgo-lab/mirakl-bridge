@@ -100,24 +100,31 @@ export function isLimiterNamespace(value: unknown): value is LimiterNamespace {
 }
 
 /**
- * The credential a gate key belongs to. Keys are `cc:<credential>`, `bo:<credential>`, `op:<credential>:<code>` and
- * `uc:<credential>:<caller>:<code>` (core's upstream gate). Anything else is refused, so a key can never reach the wrong
- * object or a shared one.
+ * The upstream gate's store, on one Durable Object per credential. The gate asks for `forCredential(id)` with the real
+ * credential id (ids such as `pt:<workspace>:<user>` contain colons, so nothing is parsed out of keys); the unscoped
+ * store refuses, so a key can never reach a shared or wrong object. Errors reach the gate, which fails closed.
  */
-export function credentialOfGateKey(key: string): string {
-  const m = /^(?:cc|bo|op|uc):([^:]+)(?::|$)/.exec(key);
-  if (m?.[1] === undefined) throw new Error('limiter: not a gate key');
-  return m[1];
-}
-
-/** The upstream gate's store, on one Durable Object per credential. Errors reach the gate, which fails closed. */
 export function durableGateStore(namespace: LimiterNamespace): GateStore {
-  const stub = (key: string): LimiterStub => namespace.get(namespace.idFromName(credentialOfGateKey(key)));
+  const bound = (credentialId: string): GateStore => {
+    if (credentialId === '') throw new Error('limiter: empty credential id');
+    const stub = namespace.get(namespace.idFromName(credentialId));
+    return {
+      hit: (key, limit, windowMs, now) => stub.hit(key, limit, windowMs, now),
+      acquire: (key, max, ttlMs, now) => stub.acquire(key, max, ttlMs, now),
+      release: (key, leaseId) => stub.release(key, leaseId),
+      setBackoff: (key, until) => stub.setBackoff(key, until),
+      backoffUntil: (key, now) => stub.backoffUntil(key, now),
+    };
+  };
+  const unscoped = (): never => {
+    throw new Error('limiter: a credential id is required');
+  };
   return {
-    hit: (key, limit, windowMs, now) => stub(key).hit(key, limit, windowMs, now),
-    acquire: (key, max, ttlMs, now) => stub(key).acquire(key, max, ttlMs, now),
-    release: (key, leaseId) => stub(key).release(key, leaseId),
-    setBackoff: (key, until) => stub(key).setBackoff(key, until),
-    backoffUntil: (key, now) => stub(key).backoffUntil(key, now),
+    hit: unscoped,
+    acquire: unscoped,
+    release: unscoped,
+    setBackoff: unscoped,
+    backoffUntil: unscoped,
+    forCredential: bound,
   };
 }

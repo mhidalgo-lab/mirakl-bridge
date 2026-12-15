@@ -263,10 +263,23 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       return unavailable();
     }
 
+    // An OAuth2 connection may have to exchange its token first, and the exchange spends one request of the call budget
+    // without being part of any tool's declared cost (ADR-0009). Keep one request back so that every tool offered can
+    // finish even when the token cache is cold.
+    const oauth = access.connection.auth.kind === 'oauth2';
+    const toolCostCeiling = Math.max(0, config.limits.callBudget - (oauth ? 1 : 0));
+    const budgetReason = oauth
+      ? [
+          config.budgetReason,
+          `one request of every call is kept for the OAuth token exchange, so tools may cost at most ${toolCostCeiling}`,
+        ]
+          .filter((r) => r !== undefined)
+          .join('; ')
+      : config.budgetReason;
     const selection = {
       groups: access.groups,
       roles: [access.connection.role],
-      maxCost: config.limits.callBudget,
+      maxCost: toolCostCeiling,
       shopScoped: access.shopScoped,
     };
     const tools: ToolDefinition[] = catalogue.select(selection);
@@ -278,7 +291,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
         buildMcpServer({
           tools,
           hiddenByBudget: hidden,
-          ...(config.budgetReason === undefined ? {} : { budgetReason: config.budgetReason }),
+          ...(budgetReason === undefined ? {} : { budgetReason }),
           contextFor: () =>
             toolContext(deps, services, [access.connection], {
               signal: c.get('signal'),
