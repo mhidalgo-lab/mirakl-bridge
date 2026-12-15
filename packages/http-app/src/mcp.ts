@@ -278,6 +278,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
         buildMcpServer({
           tools,
           hiddenByBudget: hidden,
+          ...(config.budgetReason === undefined ? {} : { budgetReason: config.budgetReason }),
           contextFor: () =>
             toolContext(deps, services, [access.connection], {
               signal: c.get('signal'),

@@ -4,5 +4,5 @@
     "types": ["node"],
     "lib": ["es2023", "dom"]
   },
-  "include": ["src", "test", "vitest.config.ts"]
+  "include": ["src", "test", "test-limiter", "vitest.config.ts", "vitest.limiter.config.ts"]
 }

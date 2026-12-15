@@ -2,7 +2,11 @@
 // The Cloudflare Worker (Phase 3): the same Hono app as `mirakl-bridge serve`, on D1 (ADR-0012, ADR-0019). `fetch`
 // boots the isolate once (boot.ts) and hands the request to the app; `scheduled` runs the housekeeping jobs.
 import { bootRuntime, IsolateBoot } from './boot.ts';
+import { edgeThrottle } from './edge.ts';
 import type { WorkerEnv } from './env.ts';
+
+export { CredentialLimiter } from './limiter.ts';
+
 import { runScheduled } from './scheduled.ts';
 
 /** The part of the platform's ExecutionContext the Worker uses. */
@@ -38,6 +42,9 @@ export function notReady(retryAfterMs: number): Response {
 
 export default {
   async fetch(request: Request, env: WorkerEnv, ctx: WorkerContext): Promise<Response> {
+    // Before the boot and before any D1 query: a request refused at the edge costs no database work.
+    const throttled = await edgeThrottle(request, env);
+    if (throttled !== undefined) return throttled;
     const boot = await isolate.get(env);
     if (!boot.ok) return notReady(boot.retryAfterMs);
     return boot.runtime.app.fetch(request, env, ctx);

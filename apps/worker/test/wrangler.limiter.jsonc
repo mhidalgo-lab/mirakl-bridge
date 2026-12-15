@@ -1,0 +1,17 @@
+// Test-only configuration of the exact limiter project (P3-11): the committed wrangler.jsonc has no LIMITER binding, the
+// limiter is off by default. `pnpm cf:setup --exact-limiter` writes this binding and migration into the deployed copy.
+{
+  "name": "mirakl-bridge-limiter-test",
+  "main": "../src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mirakl-bridge",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "LIMITER", "class_name": "CredentialLimiter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CredentialLimiter"] }],
+  "vars": { "MB_PUBLIC_URL": "http://127.0.0.1:8787" }
+}

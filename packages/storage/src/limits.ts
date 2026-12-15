@@ -8,6 +8,30 @@ const posInt = (n: number, what: string): void => {
     throw new StorageError('invalid', `${what} must be a positive integer`);
 };
 
+/**
+ * The limit tables in their final shape, for a store that is not the main database (the exact limiter's Durable
+ * Object, P3-11). The main database gets the same tables from the migrations above all else.
+ */
+export const LIMIT_TABLES: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS limit_windows (
+    key TEXT PRIMARY KEY NOT NULL,
+    window_start INTEGER NOT NULL,
+    count INTEGER NOT NULL,
+    allowed INTEGER NOT NULL,
+    window_ms INTEGER NOT NULL DEFAULT 3600000
+  )`,
+  `CREATE TABLE IF NOT EXISTS limit_leases (
+    id TEXT PRIMARY KEY NOT NULL,
+    key TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS limit_leases_key ON limit_leases (key, expires_at)',
+  `CREATE TABLE IF NOT EXISTS limit_backoff (
+    key TEXT PRIMARY KEY NOT NULL,
+    until INTEGER NOT NULL
+  )`,
+];
+
 export function createLimitStore(driver: SqlDriver, newLeaseId: (prefix: string) => string): LimitStore {
   const count = async (key: string, now: number): Promise<number> => {
     const rows = await driver.all({
