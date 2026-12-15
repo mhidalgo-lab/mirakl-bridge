@@ -9,6 +9,7 @@ import { readCapped, readJsonPrefix, throwIfStopped, timeLimitError } from '../h
 import { noRedirects } from '../outbound.ts';
 import { USER_AGENT } from '../version.ts';
 import type { Connection } from './connection.ts';
+import { trimTrailingSlashes } from './endpoints.ts';
 
 /** Renew this long before the token says it expires. */
 export const TOKEN_EXPIRY_MARGIN_MS = 60_000;
@@ -23,7 +24,7 @@ export function tokenEndpoint(ctx: ToolContext, conn: Connection): string | unde
   if (conn.auth.kind !== 'oauth2') return undefined;
   return ctx.endpointOverride === undefined
     ? conn.auth.tokenUrl
-    : `${ctx.endpointOverride.replace(/\/+$/, '')}/oauth/token`;
+    : `${trimTrailingSlashes(ctx.endpointOverride)}/oauth/token`;
 }
 
 /** Forgets a cached token (after a 401, so the next call exchanges again). */

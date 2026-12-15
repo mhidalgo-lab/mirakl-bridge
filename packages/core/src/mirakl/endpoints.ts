@@ -4,6 +4,13 @@
 // once at startup, never from a request. Redirects are never followed (outbound.ts). The OAuth token endpoint is
 // stricter: an https host under mirakl.net, because the client secret is sent there.
 
+/** Drops trailing `/` characters in linear time (a `/\/+$/` regex backtracks on long runs of slashes). */
+export function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
+  return value.slice(0, end);
+}
+
 /** Token endpoints of the Mirakl authentication server (docs/RESEARCH.md §2). */
 export const KNOWN_TOKEN_URLS: readonly string[] = Object.freeze([
   'https://auth.mirakl.net/oauth/token',
@@ -37,7 +44,7 @@ export function isMiraklHost(hostname: string): boolean {
 export function normaliseApiBase(raw: string): string {
   const u = parse(raw.trim());
   if (u === undefined) return raw.trim();
-  const path = u.pathname.replace(/\/+$/, '');
+  const path = trimTrailingSlashes(u.pathname);
   const withApi = /\/api$/.test(path) ? path : `${path}/api`;
   return `${u.protocol}//${u.host}${withApi}`;
 }

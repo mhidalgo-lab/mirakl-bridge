@@ -20,6 +20,7 @@ import { redact } from '../redact.ts';
 import { USER_AGENT } from '../version.ts';
 import { authorization, forgetToken } from './auth.ts';
 import type { Connection, Role } from './connection.ts';
+import { trimTrailingSlashes } from './endpoints.ts';
 import type { Operation, ParamSpec } from './operations.ts';
 
 export type QueryValue = string | number | boolean | readonly (string | number)[] | undefined;
@@ -148,7 +149,7 @@ export function buildUrl(base: string, op: Operation, role: Role, input: CallInp
     for (const encoded of encodeValue(op, name, spec, value)) params.append(name, encoded);
   }
   const qs = params.toString();
-  return `${base.replace(/\/+$/, '')}${path}${qs === '' ? '' : `?${qs}`}`;
+  return `${trimTrailingSlashes(base)}${path}${qs === '' ? '' : `?${qs}`}`;
 }
 
 /** Mirakl error bodies: `{message, status}` or `{errors: [{code, field, message}]}` (shapes vary by API). */
@@ -180,7 +181,7 @@ type Attempt =
 export function apiBaseFor(ctx: ToolContext, conn: Connection): string {
   return ctx.endpointOverride === undefined
     ? conn.apiBase
-    : `${ctx.endpointOverride.replace(/\/+$/, '')}/api`;
+    : `${trimTrailingSlashes(ctx.endpointOverride)}/api`;
 }
 
 /**
