@@ -17,8 +17,8 @@ describe('parseWorkerEnv', () => {
   });
 
   it('reads JSON vars (numbers and booleans) as text', () => {
-    const c = parseWorkerEnv({ ...base, MB_CALL_BUDGET: 8, MB_PASS_THROUGH: true });
-    expect(c.app.limits.callBudget).toBe(8);
+    const c = parseWorkerEnv({ ...base, MB_CALL_BUDGET: 4, MB_PASS_THROUGH: true });
+    expect(c.app.limits.callBudget).toBe(4);
     expect(c.app.passThrough).toBe(true);
   });
 

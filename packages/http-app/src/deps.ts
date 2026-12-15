@@ -2,7 +2,7 @@
 // What the host (the `serve` command on Node, the Worker in Phase 3) hands the app. The app keeps no module state:
 // everything a request needs comes from here or from storage (ADR-0005, AGENTS.md rule 3).
 import type { Keyring } from '@mirakl-bridge/auth';
-import type { Clock, FetchLike, GatePolicy, Limits, Logger, Random } from '@mirakl-bridge/core';
+import type { Clock, FetchLike, GatePolicy, GateStore, Limits, Logger, Random } from '@mirakl-bridge/core';
 import type { Storage } from '@mirakl-bridge/storage';
 
 /** Per-person and per-device request limits of this server (P2-07), per minute. */
@@ -30,6 +30,8 @@ export interface AppConfig {
   readonly allowPrivateAddresses: boolean;
   /** Per-call limits handed to core (ADR-0009). */
   readonly limits: Limits;
+  /** Why `limits.callBudget` is what it is, named by `whoami` next to the tools it hides (the Worker's plan preset). */
+  readonly budgetReason?: string;
   /** Upstream requests in flight per credential, across processes (P2-07). */
   readonly concurrency: number;
   /** Largest request body accepted, in bytes. */
@@ -80,4 +82,10 @@ export interface AppDeps {
    * request, because a cancelled invocation may never release it, and waiting requests poll storage less often.
    */
   readonly gate?: Pick<GatePolicy, 'leaseTtlMs' | 'maxWaitMs' | 'pollMs'>;
+  /**
+   * Host hook: where the per-credential upstream gate keeps its state (leases, pacing windows, back-off). Default: the
+   * storage's limit tables. The Worker's optional exact limiter passes a Durable Object per credential (P3-11). The
+   * per-person and per-device limits and the authentication-failure limit always use the storage.
+   */
+  readonly gateStore?: GateStore;
 }

@@ -23,3 +23,4 @@ See ADR-0001 for when an ADR is needed.
 | [0017](0017-phase-6-groups-and-accounting.md) | Tool groups for Phase 6; accounting data is opt-in per connection |
 | [0018](0018-team-server-contracts.md) | Team server contracts (Phase 2) |
 | [0019](0019-worker-contracts.md) | Cloudflare Worker contracts (Phase 3) |
+| [0020](0020-worker-limits.md) | Worker limits: plan presets, edge throttle and the exact limiter (Phase 3) |

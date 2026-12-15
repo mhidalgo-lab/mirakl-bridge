@@ -15,6 +15,11 @@ export interface ToolGrants {
   readonly composites: readonly CompositeGrant[];
   /** Tools the call budget hides (declared cost above it), sorted. */
   readonly hiddenByBudget: readonly string[];
+  /**
+   * Why the budget is what it is, when the host sets it for a reason `whoami` should name (a Worker plan preset, for
+   * example "the Free plan preset allows 5 upstream requests per call"). Fixed text of the host, never request data.
+   */
+  readonly budgetReason?: string;
 }
 
 export interface CompositeGap {

@@ -125,11 +125,12 @@ describe('whoami and composite grants', () => {
     expect(compositeGaps([], ['search_orders'])).toEqual([]);
   });
 
-  async function whoamiWith(tools: ToolDefinition[], hidden: string[]) {
+  async function whoamiWith(tools: ToolDefinition[], hidden: string[], budgetReason?: string) {
     const fake = new FakeMirakl();
     const server = buildMcpServer({
       tools,
       hiddenByBudget: hidden,
+      ...(budgetReason === undefined ? {} : { budgetReason }),
       contextFor: () => testContext({ fetch: fake.fetch }),
     });
     const [a, b] = InMemoryTransport.createLinkedPair();
@@ -156,6 +157,18 @@ describe('whoami and composite grants', () => {
     expect(r.text).toContain('report_synth reads through get_import_status, list_shops');
     expect(r.text).toContain('Hidden by the call budget');
     expect(r.text).toContain('list_offers');
+  });
+
+  it("names the host's reason for the budget instead of suggesting MB_CALL_BUDGET", async () => {
+    const reason = 'the Free plan preset allows 5 upstream requests per call';
+    const r = await whoamiWith([whoami], ['import_triage'], reason);
+    expect(r.structured['budgetReason']).toBe(reason);
+    expect(r.text).toContain(reason);
+    expect(r.text).toContain('import_triage');
+    expect(r.text).not.toContain('Raise MB_CALL_BUDGET');
+    const plain = await whoamiWith([whoami], ['import_triage']);
+    expect(plain.structured['budgetReason']).toBeUndefined();
+    expect(plain.text).toContain('Raise MB_CALL_BUDGET');
   });
 
   it('is quiet when every part is held, and works with no composites at all', async () => {
