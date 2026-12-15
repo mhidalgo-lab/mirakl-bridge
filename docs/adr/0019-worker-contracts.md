@@ -1,6 +1,6 @@
 # ADR-0019: Cloudflare Worker contracts (Phase 3)
 
-- Status: accepted
+- Status: accepted (scheduled jobs are extended by [ADR-0021](0021-worker-operations.md): two Cron Triggers, rotation steps)
 - Date: 2026-12-15
 
 ## Context
