@@ -31,6 +31,7 @@ export const SHARED_SUITES = [
   'packages/http-app/test/admin-credentials.test.ts',
   'packages/http-app/test/admin-resources.test.ts',
   'packages/http-app/test/review-fixes.test.ts',
+  'packages/http-app/test/bootstrap-link.test.ts',
 ];
 
 /**
@@ -69,6 +70,8 @@ export default defineProject({
     cloudflareTest({
       wrangler: { configPath: at('./wrangler.jsonc') },
       miniflare: {
+        // A second D1 database stands in for the `serve` database in the migration round trip (test/migration.test.ts).
+        d1Databases: ['SRC'],
         bindings: {
           MB_MASTER_KEY: TEST_MASTER_KEY,
           MB_PUBLIC_URL: 'https://mcp.example.test',

@@ -113,6 +113,11 @@ export function remoteSettings(env: Env): RemoteSettings {
     throw new ConfigError(
       'The remote target needs MB_ADMIN_URL (the address of the server, for example https://mirakl-bridge.example.com) and MB_ADMIN_TOKEN (an admin token).',
     );
+  return { origin: remoteOrigin(url), token: token.trim() };
+}
+
+/** The validated origin of MB_ADMIN_URL (https; http only for loopback). */
+export function remoteOrigin(url: string): string {
   let parsed: URL;
   try {
     parsed = new URL(url.trim());
@@ -125,7 +130,7 @@ export function remoteSettings(env: Env): RemoteSettings {
     );
   if (parsed.username !== '' || parsed.password !== '' || parsed.search !== '' || parsed.hash !== '')
     throw new ConfigError('MB_ADMIN_URL must not contain credentials, a query or a fragment.');
-  return { origin: parsed.origin, token: token.trim() };
+  return parsed.origin;
 }
 
 export function openRemote(

@@ -200,6 +200,41 @@ export interface Command {
 const GROUP_HELP = `groups: comma-separated tool groups (default ${DEFAULT_GROUPS.join(',')})`;
 
 export const COMMANDS: Record<string, Command> = {
+  'key status': {
+    flags: {},
+    usage: "key status   (master key versions and the Worker's scheduled rotation, remote or local)",
+    async run(ctx, p) {
+      noArgs(p);
+      const s = (await call(ctx, 'GET', '/key-rotation')) as {
+        currentVersion: number;
+        knownVersions: number[];
+        onOtherVersion: number;
+        rotation: null | {
+          state: string;
+          rewrapped: number;
+          failedCount: number;
+          updatedAt: number;
+          failed: Array<{ id: string; name: string; code: string }>;
+        };
+      };
+      if (ctx.json) {
+        ctx.out(JSON.stringify(s, null, 2));
+        return;
+      }
+      ctx.out(`Master key: v${s.currentVersion} (known: ${s.knownVersions.map((v) => `v${v}`).join(', ')})`);
+      ctx.out(`Credentials on another key version than v${s.currentVersion}: ${s.onOtherVersion}`);
+      if (s.rotation === null) {
+        ctx.out(
+          'Scheduled rotation: nothing recorded (it runs on a Worker while MB_MASTER_KEY_PREVIOUS is set).',
+        );
+        return;
+      }
+      ctx.out(
+        `Scheduled rotation: ${s.rotation.state}; ${s.rotation.rewrapped} re-wrapped, ${s.rotation.failedCount} unreadable; last run ${new Date(s.rotation.updatedAt).toISOString()}`,
+      );
+      for (const f of s.rotation.failed) ctx.out(`  unreadable: ${f.name} (${f.id}): ${f.code}`);
+    },
+  },
   'instance add': {
     flags: { name: 'string', url: 'string', environment: 'string', 'token-url': 'string' },
     usage:

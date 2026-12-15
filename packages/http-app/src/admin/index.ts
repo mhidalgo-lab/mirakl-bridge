@@ -5,6 +5,7 @@ import type { SharedServices } from '@mirakl-bridge/core';
 import { Hono } from 'hono';
 import type { AppDeps } from '../deps.ts';
 import { createRouter } from './api.ts';
+import { bootstrapRoute } from './bootstrap-link.ts';
 import { credentialRoutes } from './credentials.ts';
 import { ApiError } from './errors.ts';
 import { instanceRoutes } from './instances.ts';
@@ -13,9 +14,11 @@ import { userRoutes } from './users.ts';
 import { workspaceRoutes } from './workspaces.ts';
 
 export { bootstrapOwner } from './bootstrap.ts';
+export { BOOTSTRAP_CODE_PATTERN, bootstrapPage } from './bootstrap-link.ts';
 
 export function adminApi(deps: AppDeps, services: SharedServices): Hono {
   const app = new Hono();
+  bootstrapRoute(app, deps);
   const router = createRouter(app, deps, services);
   userRoutes(router);
   instanceRoutes(router);

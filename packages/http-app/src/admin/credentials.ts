@@ -2,7 +2,7 @@
 // /credentials. Secrets arrive only in the bodies of POST /credentials and PUT /credentials/:id/secret. They are wrapped
 // in `Secret` at once, sealed with the credential id, probed against the instance (P2-13) and never shown again: the
 // API returns the last four characters (`hint`) and what the probe found (`validation`).
-import { credentialAad, seal, unseal } from '@mirakl-bridge/auth';
+import { credentialAad, ROTATION_STATUS_KEY, seal, unseal } from '@mirakl-bridge/auth';
 import {
   type Connection,
   DEFAULT_TOKEN_URL,
@@ -140,6 +140,29 @@ export function credentialRoutes(r: Router): void {
       ...(f.instanceId === undefined ? {} : { instanceId: f.instanceId }),
     });
     return { body: listBody(page, credentialView) };
+  });
+
+  // Which master key versions this server holds and what the scheduled rotation (Worker) last recorded: ids, labels and
+  // codes only (ADR-0021). `rotation` is null when no rotation was ever recorded (the `serve` command rotates by hand).
+  r.route('GET', '/key-rotation', {}, async () => {
+    const text = await storage.settings.get(ROTATION_STATUS_KEY);
+    let rotation: unknown = null;
+    if (text !== undefined) {
+      try {
+        rotation = JSON.parse(text);
+      } catch {
+        rotation = null;
+      }
+    }
+    const onOtherVersion = await storage.credentials.countNotWrappedWith(keyring.current.version);
+    return {
+      body: {
+        currentVersion: keyring.current.version,
+        knownVersions: keyring.versions(),
+        onOtherVersion,
+        rotation,
+      },
+    };
   });
 
   r.route('GET', '/credentials/:id', {}, async (q) => {

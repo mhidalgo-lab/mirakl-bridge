@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Housekeeping on a Cron Trigger: the audit retention purge and expired limit rows (the `serve` command does the same
-// on a timer). Each run deletes in small batches and stops after a bounded number of them, so one run stays within the
-// per-invocation limits of the Free plan; what is left waits for the next run.
+// Housekeeping on a Cron Trigger: the audit retention purge, expired limit rows and an expired bootstrap code (the
+// `serve` command does the same on a timer), and a step of master-key rotation (rotation.ts). Each run deletes in small
+// batches and stops after a bounded number of them, so one run stays within the per-invocation limits of the Free plan
+// (at most 20 purge queries, 1 for the bootstrap code, and 2n + 3 = 19 for a rotation step of 8 credentials); what is left waits for the next run.
 import type { WorkerRuntime } from './boot.ts';
+import { ROTATE_CRON } from './crons.ts';
+import { rotateOnce } from './rotation.ts';
 
 /** Rows per DELETE and DELETEs per kind and run. */
 export const PURGE_BATCH = 500;
@@ -13,6 +16,7 @@ const DAY_MS = 86_400_000;
 export interface PurgeReport {
   readonly auditDeleted: number;
   readonly limitRowsDeleted: number;
+  readonly bootstrapCodePurged: boolean;
   /** A batch came back full on the last allowed pass: more rows wait for the next run. */
   readonly more: boolean;
 }
@@ -37,8 +41,8 @@ async function drain(
 }
 
 /**
- * One run of the purge. The two parts fail separately: a failed audit purge still lets expired limit rows go, and
- * the error is thrown after both have been tried.
+ * One run of the purge. The parts fail separately: a failed audit purge still lets expired limit rows and an expired
+ * bootstrap code go, and the first error is thrown after every part has been tried.
  */
 export async function purgeOnce(
   runtime: WorkerRuntime,
@@ -61,19 +65,57 @@ export async function purgeOnce(
   } catch (error) {
     failure ??= error;
   }
+  let bootstrapCodePurged = false;
+  try {
+    bootstrapCodePurged = await storage.bootstrap.purge(now);
+  } catch (error) {
+    failure ??= error;
+  }
   if (failure !== undefined) throw failure;
-  return { auditDeleted: audit[0], limitRowsDeleted: limits[0], more: audit[1] || limits[1] };
+  return {
+    auditDeleted: audit[0],
+    limitRowsDeleted: limits[0],
+    bootstrapCodePurged,
+    more: audit[1] || limits[1],
+  };
 }
 
 export async function runScheduled(
   runtime: WorkerRuntime,
   controller: { readonly cron: string; readonly scheduledTime: number },
 ): Promise<void> {
-  const report = await purgeOnce(runtime, runtime.deps.clock.now());
-  runtime.logger.info('scheduled purge', {
-    cron: controller.cron,
-    auditDeleted: report.auditDeleted,
-    limitRowsDeleted: report.limitRowsDeleted,
-    more: report.more,
-  });
+  const { logger } = runtime;
+  const now = runtime.deps.clock.now();
+  let failure: unknown;
+  // The rotation cron does the rotation step only; any other cron (the daily one, or a manual trigger) does the purge
+  // too. One job failing never stops the other: the error is thrown at the end so the invocation shows as failed.
+  if (controller.cron !== ROTATE_CRON) {
+    try {
+      const report = await purgeOnce(runtime, now);
+      logger.info('scheduled purge', {
+        cron: controller.cron,
+        auditDeleted: report.auditDeleted,
+        limitRowsDeleted: report.limitRowsDeleted,
+        bootstrapCodePurged: report.bootstrapCodePurged,
+        more: report.more,
+      });
+    } catch (error) {
+      logger.error('scheduled purge failed', { error: error instanceof Error ? error.name : 'error' });
+      failure = error;
+    }
+  }
+  try {
+    const report = await rotateOnce(runtime, now);
+    if (report.ran)
+      logger.info('scheduled key rotation', {
+        cron: controller.cron,
+        state: report.status.state,
+        rewrapped: report.status.rewrapped,
+        unreadable: report.status.failedCount,
+      });
+  } catch (error) {
+    logger.error('scheduled key rotation failed', { error: error instanceof Error ? error.name : 'error' });
+    failure ??= error;
+  }
+  if (failure !== undefined) throw failure;
 }

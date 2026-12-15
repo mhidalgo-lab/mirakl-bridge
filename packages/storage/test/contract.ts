@@ -544,6 +544,45 @@ export function describeStorageContract(name: string, make: () => Promise<Storag
       });
     });
 
+    // ------------------------------------------------------------------------------------------------ bootstrap code
+    describe('bootstrap code', () => {
+      const h1 = 'a'.repeat(64);
+      const h2 = 'b'.repeat(64);
+
+      it('is consumed once, only while live, with its audit row in the same batch', async () => {
+        await s.bootstrap.issue(h1, T0 + 1000);
+        expect(await s.bootstrap.consume(h2, T0)).toBe(false); // wrong hash
+        expect(await s.bootstrap.consume(h1, T0 + 1000)).toBe(false); // expired at its expiry
+        expect(await s.audit.list()).toMatchObject({ items: [] });
+        expect(await s.bootstrap.consume(h1, T0, { audit: audit({ action: 'bootstrap.consume' }) })).toBe(
+          true,
+        );
+        expect(await s.bootstrap.consume(h1, T0)).toBe(false); // spent
+        expect((await s.audit.list()).items.map((r) => r.action)).toEqual(['bootstrap.consume']);
+      });
+
+      it('writes no audit row when the code is refused, and refuses once an owner exists', async () => {
+        await s.bootstrap.issue(h1, T0 + 1000);
+        expect(await s.bootstrap.consume(h2, T0, { audit: audit({ action: 'bootstrap.consume' }) })).toBe(
+          false,
+        );
+        expect((await s.audit.list()).items).toHaveLength(0);
+        await mkUser('owner@harbor-lane.example', 'owner');
+        expect(await s.bootstrap.consume(h1, T0)).toBe(false);
+        expect(await s.bootstrap.purge(T0)).toBe(true); // a code left behind an existing owner goes
+        expect(await s.settings.get('bootstrap.code')).toBeUndefined();
+      });
+
+      it('issues a new code over an old one and refuses a malformed hash', async () => {
+        await s.bootstrap.issue(h1, T0 + 1000);
+        await s.bootstrap.issue(h2, T0 + 1000);
+        expect(await s.bootstrap.consume(h1, T0)).toBe(false);
+        expect(await s.bootstrap.consume(h2, T0)).toBe(true);
+        await rejects(s.bootstrap.issue('xyz', T0), 'invalid');
+        expect(await s.bootstrap.consume('xyz', T0)).toBe(false);
+      });
+    });
+
     // ------------------------------------------------------------------------------------------------ audit
     describe('audit', () => {
       it('appends with a rising seq and lists newest first with filters', async () => {

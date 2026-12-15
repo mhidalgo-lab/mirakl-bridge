@@ -354,6 +354,8 @@ export interface Storage {
     ): Promise<boolean>;
     /** Credentials whose sealed secret uses a master key version other than `kv`, keyset paged (rotation). */
     listNotWrappedWith(kv: number, page?: PageRequest): Promise<Page<CredentialRecord>>;
+    /** How many credentials are on a master key version other than `kv`. */
+    countNotWrappedWith(kv: number): Promise<number>;
     /** Refused (conflict) while a workspace uses it. */
     delete(id: string, opts?: MutationOptions): Promise<void>;
   };
@@ -432,6 +434,40 @@ export interface Storage {
   readonly settings: {
     get(key: string): Promise<string | undefined>;
     set(key: string, value: string, opts?: MutationOptions): Promise<void>;
+  };
+  /**
+   * The one-time bootstrap code of the first owner (ADR-0021): only the SHA-256 hash of the code and its expiry are
+   * stored, in the `settings` row `bootstrap.code`. `Cloudflare setup` writes that row with SQL; `issue` is the same
+   * write for tests and tools.
+   */
+  readonly bootstrap: {
+    /** Replaces any earlier code. `hash` is 64 lower-case hex characters; `expiresAt` is epoch milliseconds. */
+    issue(hash: string, expiresAt: number): Promise<void>;
+    /**
+     * Single use: deletes the code in one conditional statement that holds only while the hash matches, the code has
+     * not expired and no owner exists yet; with `opts.audit` the audit row is written in the same batch and only when
+     * the delete applies. Returns whether this call consumed it. Of two concurrent calls at most one returns true.
+     */
+    consume(hash: string, now: number, opts?: MutationOptions): Promise<boolean>;
+    /**
+     * The whole first-owner step in ONE atomic batch: while the code is valid and no owner exists, creates the owner
+     * (`name`, `email`) and their admin token and deletes the code, with the audit rows `bootstrap.consume`,
+     * `owner.bootstrap` and `token.create` in the same batch. All or nothing: if any statement fails (for example the
+     * email is taken) nothing is written and the code stays usable. Returns undefined when the code is not valid.
+     */
+    claim(
+      input: {
+        hash: string;
+        name: string;
+        email: string;
+        tokenHash: string;
+        tokenExpiresAt: number;
+        requestId?: string;
+      },
+      now: number,
+    ): Promise<{ user: UserRecord; token: TokenRecord } | undefined>;
+    /** Deletes an expired code (or one left behind by an owner that exists now). Returns whether a row went. */
+    purge(now: number): Promise<boolean>;
   };
   close(): Promise<void>;
 }

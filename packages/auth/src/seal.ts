@@ -154,6 +154,28 @@ export async function rewrap(
   }
 }
 
+/**
+ * Re-wraps the data key of `sealed` from one keyring to another: opens it with `from` (the key version it names) and
+ * wraps it under `to`'s current key. For moving a database between deployments that hold different master keys. Only
+ * `dk` and `kv` change; the secret's ciphertext is untouched and no plaintext secret is ever produced.
+ */
+export async function rewrapBetween(
+  from: Keyring,
+  to: Keyring,
+  sealed: SealedSecret,
+  aad: string,
+  random: Random = webCryptoRandom,
+): Promise<SealedSecret> {
+  const p = parse(sealed);
+  const dataKeyBytes = await unwrap(masterKeyFor(from, p.kv), p.dk, aad);
+  try {
+    const dk = await wrap(masterKeyFor(to, to.current.version), dataKeyBytes, aad, random);
+    return { v: 1, kv: to.current.version, dk, iv: sealed.iv, ct: sealed.ct };
+  } finally {
+    dataKeyBytes.fill(0);
+  }
+}
+
 export function sealedVersion(sealed: SealedSecret): number {
   return sealed.kv;
 }

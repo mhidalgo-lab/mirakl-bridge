@@ -27,7 +27,8 @@
     "spike:instance": "node spikes/instance/run.ts",
     "smoke:serve": "node scripts/smoke-serve.ts",
     "smoke:docker": "node scripts/smoke-docker.ts",
-    "check:guide": "node scripts/check-guide.ts"
+    "check:guide": "node scripts/check-guide.ts",
+    "cf:setup": "node scripts/cf-setup.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

@@ -1,6 +1,6 @@
 # ADR-0018: Team server contracts (Phase 2)
 
-- Status: accepted
+- Status: accepted (the URL list is amended by [ADR-0021](0021-worker-operations.md): `GET /admin/bootstrap` is also served)
 - Date: 2026-12-14
 
 ## Context

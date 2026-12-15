@@ -18,6 +18,8 @@ See also: [logging](logging.md), [data protection](data-protection.md), [threat 
 | Device and admin tokens | 32 random bytes from the platform generator | `packages/auth/src/tokens.ts` (`newToken`) | access to a workspace, access to the admin API |
 | Token storage and lookup | SHA-256 of the whole token string, lower-case hex | `tokens.ts` (`hashToken`) | tokens at rest |
 | Token comparison | constant-time loop over equal-length hex | `tokens.ts` (`timingSafeEqualHex`), used in `packages/http-app/src/mcp.ts` and `admin/api.ts` | timing leaks |
+| Moving a database between master keys | Re-wrap of the data key only (`rewrapBetween`): unwrap with the old key, wrap with the new, same associated data | `packages/auth/src/seal.ts`; `apps/cli/src/admin/migrate.ts` | secrets stay sealed during a `serve` to Worker migration |
+| One-time first-owner code | 32 random bytes (base64url); only its SHA-256 and a 1-hour expiry are stored; consumed by one conditional delete | `packages/http-app/src/admin/bootstrap-link.ts`; `packages/storage` `bootstrap.consume` | the first-owner link (ADR-0021) |
 | Record and request ids | random, not secret | `packages/storage/src/ids.ts`, core `newRequestId` | uniqueness only |
 | Transport | TLS, terminated by the reverse proxy (inbound) and by the platform `fetch` (outbound) | deployment; `packages/core/src/outbound.ts` | everything in transit |
 
@@ -174,3 +176,19 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
   grants or workspaces (not forge sealed secrets, which are authenticated). Protect the file.
 - Token lookup by an unsalted SHA-256 assumes tokens come only from `newToken`. A deployment that imported tokens of weak
   origin would need a different design; none is possible through the CLI or API.
+
+## 10. Worker operations (ADR-0021)
+
+- **Master key on Cloudflare.** `pnpm cf:setup` draws 32 random bytes from the Node platform generator, saves
+  `MB_MASTER_KEY=v1:...` to `apps/worker/.mb-master-key.env` (mode 0600, created exclusively, git-ignored) and hands it to
+  `wrangler secret put` through standard input, never an argument. It is never printed. The file is the owner's to move
+  into a password manager; the Worker secret is the copy the Worker uses.
+- **First-owner code.** A fresh 256-bit code per run; the link `https://<url>/admin/bootstrap#<code>` is printed once (the
+  one secret the script prints, accepted by the owner), the code never travels in a request line, header or log (the
+  browser sends it in a POST body), D1 holds only its hash and expiry, and it is single-use and valid one hour. Every
+  refusal is one 401 and counts toward the authentication-failure limit.
+- **Scheduled rotation.** The same `rewrap` as the CLI, in steps of 8 credentials, with the cursor and a list of unreadable
+  credentials (id, label, error code; never key material) in the `rotation.status` setting.
+- **Migration files.** The export bundle and the import SQL hold token hashes, sealed secrets, emails and the audit
+  trail but no plaintext secret and no master key: data keys are re-wrapped in memory between two wrappings. Both are
+  created with mode 0600, never printed, and meant to be deleted after use.
