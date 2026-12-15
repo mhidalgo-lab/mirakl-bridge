@@ -4,7 +4,7 @@
 // batches and stops after a bounded number of them, so one run stays within the per-invocation limits of the Free plan
 // (at most 20 purge queries, 1 for the bootstrap code, and 2n + 3 = 19 for a rotation step of 8 credentials); what is left waits for the next run.
 import type { WorkerRuntime } from './boot.ts';
-import { ROTATE_CRON } from './crons.ts';
+import { purgesOn } from './crons.ts';
 import { rotateOnce } from './rotation.ts';
 
 /** Rows per DELETE and DELETEs per kind and run. */
@@ -87,9 +87,9 @@ export async function runScheduled(
   const { logger } = runtime;
   const now = runtime.deps.clock.now();
   let failure: unknown;
-  // The rotation cron does the rotation step only; any other cron (the daily one, or a manual trigger) does the purge
-  // too. One job failing never stops the other: the error is thrown at the end so the invocation shows as failed.
-  if (controller.cron !== ROTATE_CRON) {
+  // Every run does a rotation step; the 03:00 UTC run (and any other cron, such as a manual trigger) purges too. One job
+  // failing never stops the other: the error is thrown at the end so the invocation shows as failed.
+  if (purgesOn(controller.cron, controller.scheduledTime)) {
     try {
       const report = await purgeOnce(runtime, now);
       logger.info('scheduled purge', {
