@@ -6,8 +6,8 @@
 # Stage 2 is distroless (no shell, no package manager), non-root, and runs with a read-only root filesystem: the only
 # writable path is the /data volume (the SQLite database and its -wal/-shm files).
 
-# node:24-bookworm-slim
-FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS build
+# node:24-trixie-slim (Debian 13, the same release as the runtime stage)
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS build
 # Keep in step with "packageManager" in package.json.
 ARG PNPM_VERSION=12.26.0
 RUN npm install --global --ignore-scripts "pnpm@${PNPM_VERSION}"
@@ -18,8 +18,9 @@ RUN pnpm install --frozen-lockfile \
  && pnpm --filter mirakl-bridge deploy --prod /out \
  && mkdir -p /data-skel
 
-# gcr.io/distroless/nodejs24-debian12:nonroot (uid/gid 65532)
-FROM gcr.io/distroless/nodejs24-debian12:nonroot@sha256:14d42e2511532589a7c7e01a753667a74fcc96266e137e8125006b87b0c32d0a
+# gcr.io/distroless/nodejs24-debian13:nonroot (uid/gid 65532). Debian 13: the debian12 image carried fixable CRITICAL
+# OpenSSL findings that the publish gate refuses.
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe
 
 LABEL org.opencontainers.image.title="mirakl-bridge" \
       org.opencontainers.image.description="Unofficial, read-only MCP server for Mirakl marketplaces: the team server (HTTP)" \
