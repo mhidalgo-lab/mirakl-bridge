@@ -44,8 +44,10 @@ It does the following and tells you each step. It can be run again at any time: 
 never replaces a master key the Worker already has.
 
 1. Finds the D1 database `mirakl-bridge` or creates it.
-2. Writes `apps/worker/wrangler.deploy.jsonc` (git-ignored): the database id, `MB_PUBLIC_URL` and two Cron Triggers (a
-   daily purge, and a ten-minute key-rotation step that does nothing unless a rotation is under way).
+2. Writes `apps/worker/wrangler.deploy.jsonc` (git-ignored): the database id, `MB_PUBLIC_URL`, two Cron Triggers (a
+   daily purge, and a ten-minute key-rotation step that does nothing unless a rotation is under way) and Smart
+   Placement (`"placement": { "mode": "smart" }`). One tool call makes several D1 queries and marketplace requests, so
+   running the Worker near them rather than near the caller shortens a call; a `placement` you set yourself is kept.
 3. Deploys the Worker. Without `--public-url` the first deploy reports the `workers.dev` address and setup deploys again
    with it.
 4. If the Worker has no `MB_MASTER_KEY`, generates one, **writes it to `apps/worker/.mb-master-key.env`** (readable by

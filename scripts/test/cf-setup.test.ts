@@ -125,6 +125,7 @@ describe('cf:setup first run', () => {
     expect(c.vars.MB_PUBLIC_URL).toBe('https://mirakl-bridge.harbor-lane.workers.dev');
     expect(c.triggers.crons).toEqual([PURGE_CRON, ROTATE_CRON]);
     expect(c.workers_dev).toBe(true);
+    expect(c.placement).toEqual({ mode: 'smart' });
     expect(c.durable_objects).toBeUndefined();
     expect(fw.deployed).toBe(2); // the first reports the address, the second carries it
     expect(fw.secrets.get('MB_MASTER_KEY')).toMatch(/^v1:[A-Za-z0-9_-]{43}$/);
@@ -206,6 +207,14 @@ describe('cf:setup run again', () => {
     expect(keyFile()).toBe(key);
     expect(readFileSync(join(dir, 'wrangler.deploy.jsonc'), 'utf8')).toBe(configBefore);
     expect(lines.join('\n')).not.toContain('/admin/bootstrap#');
+  });
+
+  it('keeps a placement the operator set', async () => {
+    await runSetup(opts(), deps());
+    const path = join(dir, 'wrangler.deploy.jsonc');
+    writeFileSync(path, JSON.stringify({ ...config(), placement: { region: 'aws:us-east-1' } }));
+    await runSetup(opts(), deps());
+    expect(config().placement).toEqual({ region: 'aws:us-east-1' });
   });
 
   it('keeps the exact limiter binding once set, without the flag', async () => {

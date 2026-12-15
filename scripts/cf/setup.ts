@@ -128,6 +128,10 @@ export function buildConfig(i: ConfigInput): Record<string, unknown> {
   config['name'] = i.name;
   config['d1_databases'] = [{ binding: 'DB', database_name: i.database, database_id: i.databaseId }];
   config['triggers'] = { crons: [...CRONS] };
+  // Smart Placement runs the Worker near D1 and the marketplace instead of near the caller: a call makes several D1
+  // round trips and upstream requests, so that saves more than the caller's single round trip costs. A placement the
+  // operator set is kept.
+  if (config['placement'] === undefined) config['placement'] = { mode: 'smart' };
   const vars = { ...((config['vars'] as Record<string, unknown> | undefined) ?? {}) };
   if (i.publicUrl === undefined) delete vars['MB_PUBLIC_URL'];
   else vars['MB_PUBLIC_URL'] = i.publicUrl;
