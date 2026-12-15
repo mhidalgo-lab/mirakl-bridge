@@ -1586,7 +1586,9 @@ describe.each<Era>(['legacy', 'modern'])('concurrency (%s era)', (era) => {
     const who = (t: { token: string; slug: string }) =>
       w.h
         .mcp(`/w/${t.slug}/mcp`, t.token, rpc('tools/call', { name: 'whoami', arguments: { probe: false } }))
-        .then((r) => r.text());
+        .then((r) => r.text())
+        // Random hex ids (request id, envelope ids) can contain any digits: leave them out of the shop checks.
+        .then((text) => text.replace(/[0-9a-f]{16,}/g, '-'));
     const batch = await Promise.all(
       Array.from({ length: 40 }, (_, i) =>
         who([w.tok.u1A, w.tok.u2A, w.tok.u3B, w.tok.u4S][i % 4] as { token: string; slug: string }).then(

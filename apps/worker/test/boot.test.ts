@@ -3,7 +3,14 @@
 // growing pause after a failure.
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { BOOT_BACKOFF_MS, BOOT_WAIT_MS, bootRuntime, IsolateBoot, type WorkerRuntime } from '../src/boot.ts';
+import {
+  BOOT_BACKOFF_MS,
+  BOOT_WAIT_MS,
+  bootRuntime,
+  cfConnectingIp,
+  IsolateBoot,
+  type WorkerRuntime,
+} from '../src/boot.ts';
 import type { WorkerEnv } from '../src/env.ts';
 
 const fakeRuntime = { config: {} } as unknown as WorkerRuntime;
@@ -73,6 +80,30 @@ describe('IsolateBoot', () => {
     expect(c.now()).toBeGreaterThanOrEqual(1_000_000 + BOOT_WAIT_MS);
   });
 
+  it('never lets a late, stale boot overwrite a newer result', async () => {
+    const c = clock();
+    let boots = 0;
+    let failFirst: ((e: Error) => void) | undefined;
+    const isolate = new IsolateBoot(
+      async () => {
+        boots++;
+        if (boots === 1)
+          return new Promise<WorkerRuntime>((_, reject) => {
+            failFirst = reject;
+          });
+        return fakeRuntime;
+      },
+      { now: c.now, sleep: c.sleep, log: () => {} },
+    );
+    const first = isolate.get({}); // slow; the next request gives up waiting and boots by itself
+    expect((await isolate.get({})).ok).toBe(true);
+    failFirst?.(new Error('late failure'));
+    expect((await first).ok).toBe(false); // its own request still learns it failed
+    expect(isolate.state.kind).toBe('ready'); // but the isolate keeps the newer, good runtime
+    expect((await isolate.get({})).ok).toBe(true);
+    expect(boots).toBe(2);
+  });
+
   it('remembers a failure with a growing pause and logs the reason without values', async () => {
     const c = clock();
     const lines: string[] = [];
@@ -80,7 +111,7 @@ describe('IsolateBoot', () => {
     const isolate = new IsolateBoot(
       async () => {
         boots++;
-        throw new Error('row value s3cr3t from storage');
+        throw new Error(`row value mbd_${'A'.repeat(43)} from storage`);
       },
       { now: c.now, sleep: c.sleep, log: (m) => lines.push(m) },
     );
@@ -90,8 +121,8 @@ describe('IsolateBoot', () => {
     c.advance(BOOT_BACKOFF_MS);
     expect(await isolate.get({})).toEqual({ ok: false, retryAfterMs: 2 * BOOT_BACKOFF_MS });
     expect(boots).toBe(2);
-    expect(lines.join('\n')).not.toContain('s3cr3t');
-    expect(lines[0]).toContain('could not start (Error)');
+    expect(lines.join('\n')).not.toContain('mbd_AAAA'); // redacted like every log line
+    expect(lines[0]).toContain('could not start (Error: row value');
   });
 
   it('reports a configuration problem by setting name', async () => {
@@ -107,5 +138,16 @@ describe('IsolateBoot', () => {
     const runtime = await bootRuntime(env as unknown as WorkerEnv);
     expect(await runtime.storage.schemaVersion()).toBeGreaterThan(0);
     expect(runtime.deps.queueAcrossRequests).toBe(false);
+  });
+});
+
+describe('cfConnectingIp', () => {
+  it('reads the address Cloudflare sets, and nothing else', () => {
+    const r = (h: Record<string, string>) => new Request('https://x.example.test/', { headers: h });
+    expect(cfConnectingIp(r({ 'cf-connecting-ip': ' 203.0.113.9 ' }))).toBe('203.0.113.9');
+    expect(
+      cfConnectingIp(r({ 'x-forwarded-for': '198.51.100.1', 'x-real-ip': '198.51.100.2' })),
+    ).toBeUndefined();
+    expect(cfConnectingIp(r({ 'cf-connecting-ip': '' }))).toBeUndefined();
   });
 });

@@ -25,6 +25,8 @@ const FREE_TEXT_PATTERNS: ReadonlyArray<[RegExp, string]> = [
     /-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,20}PRIVATE KEY-----|$)/g,
     '[REDACTED_PEM]',
   ],
+  // This server's own device and admin tokens (ADR-0018: mbd_ or mba_ and 43 base64url characters), anywhere in text.
+  [/(?<![A-Za-z0-9_-])mb[da]_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g, '[REDACTED_TOKEN]'],
   // Credentials in URLs: scheme://user:password@host.
   [/([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/:@]+:[^\s/@]+@/gi, '$1[REDACTED]@'],
 ];

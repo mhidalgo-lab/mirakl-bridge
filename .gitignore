@@ -31,3 +31,4 @@ eval-report*.json
 .wrangler/
 .dev.vars
 apps/worker/wrangler.deploy.jsonc
+apps/worker/wrangler.staging.jsonc

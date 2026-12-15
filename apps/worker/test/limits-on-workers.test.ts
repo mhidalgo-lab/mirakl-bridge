@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+// On Workers no request queues in-process behind another (UNQUEUED_LIMITERS); the per-credential concurrency cap is the
+// shared gate's leases in D1. A burst larger than the cap never has more upstream requests in flight than the cap, and
+// waiting calls go through once a lease frees up.
+import { env } from 'cloudflare:workers';
+import { describe, expect, it } from 'vitest';
+import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
+import { bootRuntime } from '../src/boot.ts';
+import type { WorkerEnv } from '../src/env.ts';
+import { purgeOnce } from '../src/scheduled.ts';
+import { mcpRequest, rpcResult, seedWorld } from './world.ts';
+
+describe('concurrency cap on Workers', () => {
+  it('keeps a burst within the cap through D1 leases', async () => {
+    const world = await seedWorld();
+    const fake = new FakeMirakl();
+    let inFlight = 0;
+    let most = 0;
+    const slow = async (url: string, init: RequestInit): Promise<Response> => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        return await fake.fetch(url, init);
+      } finally {
+        inFlight--;
+      }
+    };
+    const runtime = await bootRuntime(
+      { ...(env as unknown as WorkerEnv), MB_CONCURRENCY: '2' },
+      { fetch: slow },
+    );
+    expect(runtime.deps.queueAcrossRequests).toBe(false);
+    const results = await Promise.all(
+      Array.from({ length: 5 }, async (_, i) =>
+        rpcResult(
+          await runtime.app.fetch(
+            mcpRequest(world, { method: 'tools/call', params: { name: 'list_shops', arguments: {} } }, i + 1),
+          ),
+        ),
+      ),
+    );
+    expect(most).toBeLessThanOrEqual(2);
+    for (const r of results) expect((r.result as { isError?: boolean }).isError).not.toBe(true);
+  });
+});
+
+describe('scheduled purge bounds', () => {
+  it('stops after the run’s batches, says more is left, and finishes on the next run', async () => {
+    const world = await seedWorld();
+    const runtime = await bootRuntime(env as unknown as WorkerEnv);
+    const old = Date.now() - 400 * 86_400_000;
+    for (let i = 0; i < 25; i++)
+      await world.storage.audit.append({ at: old + i, kind: 'auth', action: 'refused', outcome: 'refused' });
+    const first = await purgeOnce(runtime, Date.now(), { batch: 10, maxBatches: 2 });
+    expect(first).toMatchObject({ auditDeleted: 20, more: true });
+    const second = await purgeOnce(runtime, Date.now(), { batch: 10, maxBatches: 2 });
+    expect(second).toMatchObject({ auditDeleted: 5, more: false });
+  });
+});

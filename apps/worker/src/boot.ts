@@ -6,7 +6,7 @@
 // boots by itself if none came. A failed boot is remembered with a growing pause, so a broken configuration costs one
 // attempt per pause and not one per request.
 import { KeyError, type Keyring, loadKeyring } from '@mirakl-bridge/auth';
-import { createLogger, type Logger, systemClock, webCryptoRandom } from '@mirakl-bridge/core';
+import { createLogger, type Logger, redact, systemClock, webCryptoRandom } from '@mirakl-bridge/core';
 import { type AppDeps, createApp } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
 import { type D1DriverOptions, openD1Storage } from '@mirakl-bridge/storage-d1';
@@ -30,7 +30,12 @@ export interface BootOptions {
   readonly clock?: AppDeps['clock'];
 }
 
-/** The client address Cloudflare sets on every request it forwards; a client cannot set it (it is overwritten). */
+/**
+ * The client address Cloudflare sets on every request that arrives through its edge (workers.dev or a custom domain);
+ * a client's own value is overwritten there. It is absent when the zone removes visitor IP headers, and a Worker that
+ * calls this one through a service binding sets its own headers: then the auth-failure limit has no address and
+ * never blocks (ADR-0019).
+ */
 export function cfConnectingIp(request: Request): string | undefined {
   const v = request.headers.get('cf-connecting-ip');
   return v === null || v.trim() === '' ? undefined : v.trim();
@@ -70,6 +75,17 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     throw error;
   }
   const platformFetch: AppDeps['fetch'] = (url, init) => fetch(url, init);
+  let warnedNoAddress = false;
+  const clientAddress = (request: Request): string | undefined => {
+    const address = cfConnectingIp(request);
+    if (address === undefined && !warnedNoAddress) {
+      warnedNoAddress = true;
+      logger.warn(
+        'a request arrived without CF-Connecting-IP: the authentication-failure limit cannot block by address (is "Remove visitor IP headers" on, or is this Worker called through a service binding?)',
+      );
+    }
+    return address;
+  };
   const deps: AppDeps = {
     storage,
     keyring,
@@ -79,8 +95,11 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     random: webCryptoRandom,
     logger,
     ...(config.endpointOverride === undefined ? {} : { endpointOverride: config.endpointOverride }),
-    clientAddress: (request) => cfConnectingIp(request),
+    clientAddress,
     queueAcrossRequests: false,
+    // A cancelled invocation may never release its lease: let it expire soon after one upstream request could end.
+    // Waiting requests poll D1 every 300 ms (each pass is a few queries) for at most 3 s.
+    gate: { leaseTtlMs: config.app.limits.requestTimeoutMs + 15_000, pollMs: 300, maxWaitMs: 3_000 },
   };
   const app = createApp(deps);
   if (config.app.testMode)
@@ -97,7 +116,7 @@ const BOOT_POLL_MS = 25;
 
 export type BootState =
   | { readonly kind: 'idle' }
-  | { readonly kind: 'booting'; readonly since: number }
+  | { readonly kind: 'booting'; readonly since: number; readonly attempt: number }
   | { readonly kind: 'ready'; readonly runtime: WorkerRuntime }
   | { readonly kind: 'failed'; readonly until: number; readonly pause: number; readonly message: string };
 
@@ -111,6 +130,8 @@ export type BootResult =
  */
 export class IsolateBoot {
   #state: BootState = { kind: 'idle' };
+  /** Increases with every boot attempt: only the newest attempt may set the state (a late, stale one must not). */
+  #attempts = 0;
   readonly #boot: (env: WorkerEnv) => Promise<WorkerRuntime>;
   readonly #now: () => number;
   readonly #sleep: (ms: number) => Promise<void>;
@@ -147,19 +168,23 @@ export class IsolateBoot {
     const now = this.#now();
     if (state.kind === 'failed' && now < state.until) return { ok: false, retryAfterMs: state.until - now };
     const pause = state.kind === 'failed' ? Math.min(state.pause * 2, BOOT_BACKOFF_MAX_MS) : BOOT_BACKOFF_MS;
-    this.#state = { kind: 'booting', since: now };
+    const attempt = ++this.#attempts;
+    this.#state = { kind: 'booting', since: now, attempt };
+    const current = (): boolean => this.#attempts === attempt;
     try {
       const runtime = await this.#boot(env);
-      this.#state = { kind: 'ready', runtime };
+      if (current()) this.#state = { kind: 'ready', runtime };
       return { ok: true, runtime };
     } catch (error) {
-      // A configuration message names settings only; anything else is reduced to its class, never its text, which may
-      // hold a value from storage.
+      // A configuration message names settings only. Any other error's text goes through the log redaction (D1 errors
+      // name tables and constraints, not bound values) and is cut short.
+      const detail =
+        error instanceof Error ? `${error.name}: ${redact(error.message).slice(0, 300)}` : 'error';
       const message =
         error instanceof WorkerConfigError
           ? error.message
-          : `the Worker could not start (${error instanceof Error ? error.name : 'error'}); check the D1 binding and the deployment`;
-      this.#state = { kind: 'failed', until: this.#now() + pause, pause, message };
+          : `the Worker could not start (${detail}); check the D1 binding and the deployment`;
+      if (current()) this.#state = { kind: 'failed', until: this.#now() + pause, pause, message };
       this.#log(
         JSON.stringify({ ts: new Date().toISOString(), level: 'error', msg: `boot failed: ${message}` }),
       );

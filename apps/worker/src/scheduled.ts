@@ -17,26 +17,52 @@ export interface PurgeReport {
   readonly more: boolean;
 }
 
-export async function purgeOnce(runtime: WorkerRuntime, now: number): Promise<PurgeReport> {
+export interface PurgeBounds {
+  readonly batch: number;
+  readonly maxBatches: number;
+}
+
+/** Deletes in batches until a batch comes back short or the run's batches are used up. */
+async function drain(
+  purge: (max: number) => Promise<number>,
+  bounds: PurgeBounds,
+): Promise<[number, boolean]> {
+  let deleted = 0;
+  for (let pass = 0; pass < bounds.maxBatches; pass++) {
+    const n = await purge(bounds.batch);
+    deleted += n;
+    if (n < bounds.batch) return [deleted, false];
+  }
+  return [deleted, true];
+}
+
+/**
+ * One run of the purge. The two parts fail separately: a failed audit purge still lets expired limit rows go, and
+ * the error is thrown after both have been tried.
+ */
+export async function purgeOnce(
+  runtime: WorkerRuntime,
+  now: number,
+  bounds: PurgeBounds = { batch: PURGE_BATCH, maxBatches: PURGE_MAX_BATCHES },
+): Promise<PurgeReport> {
   const { storage, config } = runtime;
   const before = now - config.app.auditRetentionDays * DAY_MS;
-  let auditDeleted = 0;
-  let limitRowsDeleted = 0;
-  let more = false;
-  for (let pass = 0; pass < PURGE_MAX_BATCHES; pass++) {
-    const n = await storage.audit.purge(before, PURGE_BATCH);
-    auditDeleted += n;
-    if (n < PURGE_BATCH) break;
-    if (pass === PURGE_MAX_BATCHES - 1) more = true;
+  let failure: unknown;
+  let audit: [number, boolean] = [0, false];
+  let limits: [number, boolean] = [0, false];
+  try {
+    audit = await drain((max) => storage.audit.purge(before, max), bounds);
+  } catch (error) {
+    failure = error;
   }
-  for (let pass = 0; pass < PURGE_MAX_BATCHES; pass++) {
-    const n = await storage.limits.purge(now, PURGE_BATCH);
-    limitRowsDeleted += n;
-    // `purge` deletes up to PURGE_BATCH per kind (three kinds): fewer than one full batch means nothing is left.
-    if (n < PURGE_BATCH) break;
-    if (pass === PURGE_MAX_BATCHES - 1) more = true;
+  try {
+    // `limits.purge` deletes up to `max` rows of each of its three kinds: fewer than `max` in all means none is left.
+    limits = await drain((max) => storage.limits.purge(now, max), bounds);
+  } catch (error) {
+    failure ??= error;
   }
-  return { auditDeleted, limitRowsDeleted, more };
+  if (failure !== undefined) throw failure;
+  return { auditDeleted: audit[0], limitRowsDeleted: limits[0], more: audit[1] || limits[1] };
 }
 
 export async function runScheduled(
