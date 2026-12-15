@@ -1,0 +1,197 @@
+# Logging and audit inventory
+
+Every place the team server (`mirakl-bridge serve` and the `admin` commands) writes down what happened: what each sink
+records, what is kept out of it and how, how long it lives, and who can read it. The local stdio mode has one sink, the
+redacting logger on standard error (and an `info` line per tool call with names and counts only). The rule that governs
+all of them is AGENTS.md rules 4, 5 and 6: **no secret, no upstream text and no argument value** goes into a log or an
+audit row.
+
+See also: [cryptography](cryptography.md), [data protection](data-protection.md), [threat model](../THREAT_MODEL.md).
+
+## 1. The sinks
+
+| Sink | Written by | Read by | Retention |
+|---|---|---|---|
+| Process log (JSON lines on standard error) | `createLogger` in `packages/core/src/logger.ts`, used by `serve`, the admin CLI and `http-app` | the host operator (journald, container log driver, file redirect) | decided by the host, not by the server |
+| `audit` table of the database | `packages/http-app/src/audit.ts` (tool calls, auth and limit refusals), the admin API (`admin/api.ts` and storage mutations with `audit` options), `bootstrapOwner`, `key rotate` | owners and admins via `GET /admin/api/v1/audit` / `admin audit list`; the host operator via the database | `MB_AUDIT_RETENTION_DAYS` (default 90, maximum 3650), purged at start and every six hours |
+| `tokens.last_used_at` | `storage.tokens.touch` (at most once a minute per token and process) | owners and admins (`token list`) | with the token row |
+| `limit_windows`, `limit_leases`, `limit_backoff` tables | the limiter (`packages/storage/src/limits.ts`) | the host operator; never the API | **no purge in this version** (see 5) |
+| Command output (stdout and stderr of `admin` commands) | `apps/cli/src/admin/*` | whoever runs the command | the caller's terminal or CI log |
+| Reverse proxy and load balancer logs | your proxy | your operations team | your policy |
+| Process crash output | Node.js | the host operator | the host's |
+
+There is no telemetry and no outbound logging: nothing is sent anywhere. (OpenTelemetry self-monitoring is a later,
+opt-in phase.)
+
+## 2. The process log
+
+**Format and channel.** One JSON object per line with `ts`, `level`, `msg` and fields, written with `console.error`
+(standard error), because standard output is the protocol channel in stdio mode and the result channel of the admin CLI
+(AGENTS.md rule 5). `MB_LOG_LEVEL` is `debug`, `info` (default), `warn` or `error`. The admin commands log only `warn` and
+`error` unless `MB_LOG_LEVEL` is set (`adminLogger`).
+
+**What `serve` logs, by line** (the message, its level, and every field it carries):
+
+| Message | Level | Fields |
+|---|---|---|
+| `serving` | info | `listen`, `publicUrl`, `workspaces` (a count) |
+| warnings at start: `MB_PUBLIC_URL is http…`, `MB_TEST_MODE is on…`, `MB_TEST_ENDPOINT is set…` | warn | none |
+| `shutting down` | info | `signal` |
+| `audit purge`, `audit purge failed` | info, error | `deleted`, `retentionDays`; the error (redacted) |
+| `request refused` | info | `reason` (our own wording: malformed credentials or workspace name; no live token, enabled user and grant; inconsistent access row; missing or malformed pass-through key), `workspace` (the slug from the URL, at most 40 characters), **`address` (the client's socket address, when the host provides one)** |
+| `could not record a refusal`, `limit store unavailable`, `access lookup failed`, `could not record token use`, `audit write failed`, `shared limits unavailable: refusing the upstream request` | error, warn | the redacted error; `action` and `kind` for audit failures |
+| `workspace cannot be served` | error | `workspace` (slug), `code` (our reason code) |
+| `mcp handler error` | warn | `requestId`, the redacted error |
+| `tool error` | warn | `requestId`, `tool`, `ms`, `code`, the redacted error (our own message) |
+| `tool ok` | debug | `requestId`, `tool`, `ms`, `requests` |
+| `admin request` | info | `requestId`, `action` (`token.create`, or `GET /users`), `status` |
+| `admin request refused` | info | `requestId`, `action`, `status`, `code` |
+| `admin request failed`, `admin refusal could not be audited`, `unhandled error` | error, warn | `requestId`, the error name or the redacted error |
+
+Never in the process log: an authorization header, a device or admin token, a token hash, a Mirakl key, a master key, a
+tool argument value, an order, product, shop or customer value, an upstream error text. Server errors are logged with
+their name and redacted message only (no stack traces: `redactValue` reduces an `Error` to `{ name, message }`).
+
+**Redaction** (`packages/core/src/redact.ts`, `secret.ts`):
+
+1. **`Secret`** wraps every credential value from the moment it is read. `toString()`, `toJSON()` and Node's
+   `util.inspect` all give `[REDACTED]`; the only way to the value is `reveal()`, called where it goes on the wire
+   (`hint()` shows the last four characters of a value of 12 or more characters, never more).
+2. **The logger always redacts.** Both the message and every field pass through `redact`/`redactValue` before they are
+   serialised; there is no unredacted path. Rules: `Bearer <8+ characters>`; `name=value` or `name: value` where the name
+   ends in `api key`, `private key`, `password`, `secret`, `token`, `credential(s)`, `signature` or `cookie`; JSON web
+   tokens; PEM private key blocks; passwords in URLs. In structured fields, any **key** that looks like `api_key`,
+   `password`, `secret`, `token`, `authorization`, `signature` or `cookie` has its whole value replaced, depth is
+   limited to 8 and arrays to 50 items. Every pattern is linear-time, so hostile upstream text cannot stall it.
+3. **Argument names, not values.** Tool calls are recorded as the sorted names of the arguments the caller gave
+   (`argumentNames` in `packages/core/src/server.ts`; a name that is not declared by the tool shows as `(unknown)`).
+   Values never leave the handler. The registry refuses tools with secret-like argument names (AGENTS.md rule 4), so no
+   tool takes a secret as an argument in the first place.
+4. **The pass-through key** is wrapped in `PassThroughSecret` (no hint at all), removed from the headers before the MCP
+   SDK sees the request, and appears in no log field, audit column or error. The test `passthrough.test.ts` ("never logs,
+   audits or echoes the key, even when the instance refuses it") checks this.
+5. **Errors are ours.** Messages that reach the log or the client are written by us (`MbError`, `ApiError`,
+   `ResolveError`, `KeyError`) and name fields and settings, never values (AGENTS.md rule 6). Unexpected exceptions are
+   logged by name only in the admin frame, and by redacted message elsewhere.
+
+**Limits of redaction.** It is a backstop. The patterns recognise secrets by shape or by the name they sit under; a bare
+token pasted into free text with no `Bearer` or `token=` before it would not be recognised. The primary protection is
+that tokens and keys are never passed to a logging call in the first place; `auth.test.ts`, `audit.test.ts`,
+`passthrough.test.ts`, `admin-credentials.test.ts` ("never lets a secret reach a response, an audit row, a record view or
+a log line") and `smoke:serve` (which scans every output of a full run for the master key, the Mirakl key and both
+token kinds) hold that line.
+
+## 3. The audit log
+
+One row per event, in the `audit` table (`packages/storage/src/migrations.ts`):
+
+| Column | Content |
+|---|---|
+| `seq` | monotonic integer, the paging key |
+| `at` | epoch milliseconds |
+| `kind` | `tool` (a tool call), `admin` (a change or refused change through the admin API or CLI), `auth` (a refused sign-in, a refused request over a limit) |
+| `action` | the tool name (`search_orders`), the admin action (`grant.create`, `token.revoke`, `credential.replace-secret`, `audit.purge`, `key.rotate`, `owner.bootstrap`, `cli.local-session` …), or the auth event (`token.refused`, `rate.refused`) |
+| `outcome` | `ok`, `error`, or `refused` (our own limits and grants refused it: `MB_RATE_LIMITED`, `MB_SHOP_NOT_GRANTED`, a refused admin mutation) |
+| `user_id`, `token_id`, `workspace_id` | who, with which token, in which workspace (ids, not names) |
+| `target_id` | admin actions: the id of the record touched |
+| `arg_names` | tool calls: the sorted names of the arguments given (JSON list) |
+| `error_code` | the `MB_*` code, when there is one |
+| `upstream_requests`, `duration_ms` | how many Mirakl requests the call made and how long it took |
+| `request_id` | the id also in the process log, to join the two |
+| `pass_through` | 1 when the call used the caller's own key |
+
+**What it never holds:** an argument value, a response or any part of one, an upstream string, a key, a token, a token
+hash, the master key, a client address, a customer name. What an assistant asked about is therefore not recoverable from
+the audit log (only which tool, which arguments by name, and how big the effort was); this is deliberate (data
+minimisation), and it is also what limits the log's usefulness for investigating a leak of specific records.
+
+**Which events are recorded:**
+
+- Every tool call that reaches the handler, written after it finishes, with outcome `ok` or `error`/`refused`. A failed
+  audit write is logged and **never changes** what the caller receives (the call has already happened).
+- A refused sign-in on the MCP route (`auth` / `token.refused`, error code `MB_UNAUTHENTICATED`). To keep a flood from
+  filling the table, rows are written only while the address is under the failure limit; with the token's identity when the
+  token was found but unusable. The reason is **not** in the row (it would let anyone reading the log learn what was
+  wrong with a token; it is in the process log for the operator).
+- A request refused over a per-device or per-person limit (`auth` / `rate.refused`), at most one row per token per minute.
+- Refusals are throttled so that a flood cannot fill the table, and the throttle never depends on a shared address:
+  when no client address is known (behind a proxy with no `MB_TRUSTED_PROXIES`, where every connection is the proxy's
+  loopback or private address, or a missing or malformed `X-Forwarded-For` from a trusted proxy), the server does not
+  block on it and writes refusal rows at a limited rate only, so one bad client
+  neither locks anyone out nor floods the audit log.
+- Every admin mutation, **in the same database transaction as the change** (`MutationOptions.audit`): if the audit row
+  cannot be written, the change is not made. A refused admin mutation (4xx other than 429) is written afterwards on a best
+  effort basis (`outcome: refused`, with the error code).
+- `owner.bootstrap` and the first `token.create` (`admin init`), `key.rotate`, every local CLI session (`cli.local-session`)
+  and the audit purge itself (written before it deletes, dated now, so it is never among the rows it removes).
+
+**Not recorded:** reads of the admin API (`GET`s: who listed users, who read the audit log), successful sign-ins as such
+(they appear as tool calls), failed admin-API sign-ins (see the threat model, T14), `/healthz`.
+
+**Retention and purge.** `MB_AUDIT_RETENTION_DAYS` (default 90, 1 to 3650). `serve` deletes older rows at start and every
+six hours, in batches of 1,000 (`purgeAudit`); `admin audit purge [--before ISO-date]` does it by hand (owners only). The
+database is the only copy; rows are not archived. Export (`admin audit list --json`) what you must keep longer, and
+delete it again when your own retention ends.
+
+**Integrity.** The log is a table, not a signed or chained log. Anyone with write access to the database file (the host
+operator) can alter or delete rows, and an owner can purge them through the API (the purge row survives). It records what
+the *server* did, for operations and accountability among the team; it is not evidence against a determined host
+operator (see the threat model, T18). Durability: SQLite runs in WAL mode with `synchronous=NORMAL`, so an operating
+system crash or power loss can lose the last few committed transactions (an audit row among them) without corrupting the
+file; a process crash cannot.
+
+**Who can read it.** `GET /admin/api/v1/audit` is open to **admins and owners** (filters: workspace, user, since; keyset
+paged). Members cannot. The rows do not contain secrets, but they do show who used which workspace when; treat that as
+personal data of the team (see [data protection](data-protection.md)).
+
+## 4. Client addresses
+
+The server learns a client's address only from the socket (`clientAddress` in `apps/cli/src/serve/boot.ts` reads
+`incoming.socket.remoteAddress`); it never trusts `X-Forwarded-For` or similar headers, which a caller can set. Behind a
+reverse proxy this is the proxy's address (see the guide's [TLS section](../guide/self-hosting.md#11-tls-and-reverse-proxy)).
+
+Where an address goes:
+
+- **The process log**: in the `request refused` line (`address`), at `info` level, for every refused MCP request. It is
+  not redacted (an address is not a secret). The log line is the operator's means to find who is guessing tokens;
+  retention is the host's. If your policy treats IP addresses as personal data, route and rotate the process log
+  accordingly, or run with `MB_LOG_LEVEL=warn` (the line is `info`, so it disappears).
+- **The limiter tables**: as part of the key `af:<address>` in `limit_windows` and `limit_backoff`, counting failed
+  authentications (see 5).
+- **Not** in the audit log, not in any API response, not in any record.
+
+## 5. Shared-limit tables
+
+`limit_windows` (fixed-window counters), `limit_leases` (concurrency leases, which expire and are removed on the next
+acquire for the same key) and `limit_backoff` (pauses) are keyed by strings that include identifiers: `d:<token id>`,
+`u:<user id>`, `a:<admin token id>`, `ra:<token id>`, `af:<client address>`, `cc:<credential id>`,
+`op:<credential id>:<operation code>`, `bo:<credential id>`, and for pass-through `pt:<workspace id>:<user id>`
+inside the credential part. **Expired rows are purged** with the audit purge (at start and every six hours): windows and pauses that ended
+before the purge disappear, so addresses and user ids do not outlive their limit window. Pass-through keys are
+`pt:<workspace id>:<user id>`: limits count per person and nothing derived from the caller's Mirakl key is stored.
+No address is recorded for a shared loopback or private address when `MB_TRUSTED_PROXIES` is empty. To clear the tables
+by hand (while the server is stopped): `DELETE FROM limit_windows; DELETE FROM limit_backoff; DELETE FROM limit_leases;`
+with the `sqlite3` tool. They hold no other data and are rebuilt on demand.
+
+## 6. Command output
+
+- `admin init`, `admin token create` and `admin key generate` print a secret (a token, a master key) on **standard output**,
+  once. Everything else the commands say (progress, prompts, warnings, the reminder to keep a key safe) goes to standard
+  error, so `$(…)` and `--token-only` capture only the secret. A secret on a terminal can end up in scrollback, shell
+  history (if typed as an argument: nothing in this tool takes a secret as an argument), CI logs or a screen recording:
+  capture it into a variable or a secret manager, as the guide does.
+- Mirakl keys are read from standard input (hidden on a terminal) or from a named environment variable
+  (`--secret-env NAME`), never from an argument (`apps/cli/src/admin/secret.ts`; the test `admin-remote.test.ts` refuses
+  secret-looking flags). The key never appears in the command's output; `credential show` prints the last four characters.
+- `check:guide` and `smoke:serve` scan their own outputs for every secret they handle.
+
+## 7. What is outside the server's control
+
+- **Proxy and platform logs.** A reverse proxy normally logs the request path (`/w/<workspace>/mcp`, which names the
+  workspace), the client address, the status and the user agent. **Make sure it does not log the `Authorization` header
+  or the `X-Mirakl-Authorization` header** (most do not by default; debug modes and some tracing integrations do).
+- **Core dumps and process listings.** `MB_MASTER_KEY` and any `--secret-env` variable are in the process environment.
+  Restrict who can read `/proc/<pid>/environ`, disable core dumps for the service, and do not put the master key in a
+  service-unit file that is world-readable.
+- **The assistant side.** What a person asks, and what the server answers, is in their client and their model provider's
+  systems, under their terms. The server cannot log, purge or retract it.

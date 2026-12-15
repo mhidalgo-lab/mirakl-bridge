@@ -6,15 +6,19 @@ Rules for anyone changing this repository, human or coding agent. They hold unle
 
 | Path | What |
 |---|---|
-| `packages/core` | Everything domain and MCP: Mirakl REST client, auth, operation catalogue, tools, output contract. **Web runtime only.** |
-| `apps/cli` | `mirakl-bridge`, the published npm package: config, stdio, `doctor`, snippets. Bundles core. |
+| `packages/core` | Everything domain and MCP: Mirakl REST client, auth, operation catalogue, tools, output contract, shared upstream gate. **Web runtime only.** |
+| `packages/storage` | Records, schema, forward-only migrations and every query over a small `SqlDriver`. **Web runtime only.** |
+| `packages/storage-sqlite` | The `node:sqlite` driver (Node). |
+| `packages/auth` | Secret sealing (envelope encryption), master keys, device and admin tokens, the permission resolver. **Web runtime only.** |
+| `packages/http-app` | The Hono app of the team server: MCP endpoints, token auth, limits, audit, pass-through, admin API. **Web runtime only.** |
+| `apps/cli` | `mirakl-bridge`, the published npm package: config, stdio, `doctor`, snippets, `serve`, `admin`. Bundles the packages above. |
 | `plugins/mirakl-bridge` | Claude Code plugin: `.mcp.json` (generated), commands, skills. |
+| `docker/` | Dockerfile of the team server image (distroless, non-root, read-only root); `pnpm smoke:docker`. |
 | `live/` | Read-only checks against a real test instance (`MB_LIVE_*`), run by people with access. |
-| `scripts/` | Repository checks, release, evals, smoke test. |
-| `docs/` | Roadmap, architecture, ADRs, research, threat model, guides, task files. |
+| `scripts/` | Repository checks, release, evals, smoke tests, `check:guide`. |
+| `docs/` | Roadmap, architecture, ADRs, research, threat model, security inventories, guides, task files. |
 
-Planned (docs/ROADMAP.md): `packages/http-app`, `packages/auth`, `packages/storage*`, `apps/worker` (Cloudflare) and
-`docker/` (self-hosted Node server) for teams.
+Planned (docs/ROADMAP.md): `apps/worker` (Cloudflare) and a D1 driver (Phase 3), identity and admin panel (Phase 4).
 
 ## Commands
 
@@ -23,7 +27,9 @@ pnpm install
 pnpm lint          # biome + runtime imports + SPDX + denylist + workflows + version sync
 pnpm typecheck
 pnpm test          # unit + in-memory MCP + stdio e2e, against the fake Mirakl instance
-pnpm build && pnpm smoke:stdio && pnpm check:package
+pnpm build && pnpm smoke:stdio && pnpm smoke:serve && pnpm check:package
+pnpm check:guide   # runs every marked command of docs/guide/self-hosting.md (after pnpm build)
+pnpm smoke:docker  # builds the image and tests it (skips without Docker locally; CI never skips)
 pnpm eval:router   # free, deterministic tool-routing check
 pnpm docs:tools    # regenerate docs/reference/tools.md after changing a tool
 ```

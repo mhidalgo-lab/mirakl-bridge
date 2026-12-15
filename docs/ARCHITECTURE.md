@@ -6,9 +6,9 @@
 |---|---|---|---|
 | A. stdio, environment | `npx mirakl-bridge` started by the MCP client | `MB_*` variables of the client config | 1 |
 | B. stdio, YAML | same, with `MB_CONFIG=path.yaml` | YAML with named connections; secrets as `${ENV}` references | 1 |
-| C. serve | `mirakl-bridge serve` (Node, Docker) for a team | encrypted in SQLite; people sign in with device tokens | 2 |
-| D. Worker | Cloudflare Worker | encrypted in D1; OAuth 2.1 | 3 |
-| E. pass-through | C or D without stored credentials | each request brings its own shop key | 2–3 |
+| C. serve | `mirakl-bridge serve` (Node; a container image is P2-11) for a team, behind a TLS reverse proxy | sealed in SQLite (envelope encryption, master key from the environment); people use device tokens | 2, built |
+| D. Worker | Cloudflare Worker | encrypted in D1; OAuth 2.1 | 3, planned |
+| E. pass-through | C (and later D) without stored credentials | each request brings its own Mirakl key in `X-Mirakl-Authorization`, next to a device token | 2, built (off unless `MB_PASS_THROUGH=true`) |
 
 ## Request flow (one tool call)
 
@@ -16,7 +16,7 @@
 MCP client ─ tools/call ─▶ McpServer (SDK v2)          packages/core/src/server.ts
                               │ parseInput (zod) → MB_INPUT_INVALID with a hint, never echoing the value
                               ▼
-                          contextFor(request) ──▶ frozen ToolContext   (host: apps/cli/src/stdio.ts)
+                          contextFor(request) ──▶ frozen ToolContext   (host: stdio.ts; serve: http-app services.ts)
                               │  requestId, clock, random, logger, budget, limits, connections, services
                               ▼
                           tool handler                packages/core/src/tools/**
@@ -34,6 +34,61 @@ MCP client ─ tools/call ─▶ McpServer (SDK v2)          packages/core/src/s
                               ▼
                           CallToolResult  (errors: isError + "MB_CODE: message" + _meta)
 ```
+
+## Request flow over HTTP (team server)
+
+The tool flow above is the same; what changes is how a request becomes a `ToolContext`. `packages/http-app` builds
+the Hono app (`createApp`, `app.ts`); the host (`apps/cli/src/serve`) serves it with a small `node:http` adapter and
+hands the socket over so the client address comes from the connection, never from a header.
+
+```
+client ─ POST /w/<slug>/mcp ─▶ node-http.ts           apps/cli/src/serve/node-http.ts (native Request/Response, streams)
+                                │ app.ts middleware, in this order:
+                                │   security headers (every response) · Host and Origin check (421/403; /healthz exempt)
+                                │   per-request time limit (120 s) · body cap (1 MiB)
+                                ▼
+                            mcpRoute                  packages/http-app/src/mcp.ts
+                                │ 1. address back-off check (auth failures per client address)        → 429
+                                │ 2. Bearer token: strict format → SHA-256 → storage.access(hash, slug, now)
+                                │    one SQL join: token · user · workspace · grant · instance · credential
+                                │    no row, or any inconsistency → the same 401 (+ audit row, failure counter)
+                                │ 3. pass-through: X-Mirakl-Authorization only on pass-through workspaces
+                                │ 4. per-device and per-person limits (fixed windows in storage)      → 429
+                                │ 5. resolveAccess (packages/auth/src/resolver.ts): unseal the credential
+                                │    (workspace ∩ grant: groups, customer data, accounting, shop list) → Connection
+                                │ 6. instance policy re-checked for this request                       → 503
+                                │ 7. tools = catalogue.select(groups, role, cost, shopScoped)
+                                ▼
+                            a NEW McpServer for this request (createMcpHandler; stateless, ADR-0005)
+                                │ contextFor → frozen ToolContext (one connection, budget, shared services)
+                                ▼
+                            tool handler → callMirakl           the same code as stdio
+                                │ upstream gate (packages/core/src/http/upstream-gate.ts): per-credential
+                                │ concurrency lease, per-operation pacing, shared back-off after a 429,
+                                │ all in storage; refusals are MB_RATE_LIMITED
+                                │ shop scope: filter / check / global / hidden (MB_SHOP_NOT_GRANTED)
+                                ▼
+                            capResponse (answer cap: the response-bytes limit) → onToolCall → audit row (names, ids, counts)
+```
+
+`/admin/api/v1/*` is a second route tree on the same app: admin tokens only, JSON only, role rules, a per-token limit,
+and every mutation written together with its audit row (`packages/http-app/src/admin`). The `admin` CLI runs that same
+tree in process against the local database, or speaks to it over https.
+
+## Team-server modules
+
+| Module | Responsibility |
+|---|---|
+| `packages/storage` | Records (`types.ts`), the schema and forward-only migrations (`migrations.ts`), every query written once over a small async `SqlDriver` (`sql-storage.ts`), keyset paging, ids, SQL-backed shared limits (`limits.ts`). Web runtime. |
+| `packages/storage-sqlite` | The `node:sqlite` driver: file mode 0600, WAL, busy timeout, one writer. Node only. |
+| `packages/auth` | Envelope encryption (`seal.ts`), master keys (`keyring.ts`), rotation (`rotate.ts`), device and admin tokens (`tokens.ts`), the effective-permission resolver (`resolver.ts`). Web runtime. |
+| `packages/http-app` | The Hono app: routes, Host/Origin and security headers (`security.ts`), token authentication, limits and per-request MCP (`mcp.ts`), audit (`audit.ts`), pass-through, stored-instance policy check (`boot.ts`), the admin API (`admin/`), the error codes (`codes.ts`). Web runtime; the host supplies `AppDeps`. |
+| `apps/cli/src/serve` | `serve`: environment (`env.ts`), opening storage and verifying secrets and instances at boot (`boot.ts`), the HTTP adapter (`node-http.ts`), the audit purge timer and shutdown (`index.ts`). |
+| `apps/cli/src/admin` | The `admin` commands: local or remote transport, secrets only from stdin or the environment. |
+| `packages/core` additions | `http/upstream-gate.ts` (shared upstream limits), `mirakl/probe.ts` (credential validation), `mirakl/endpoints.ts` (server URL policy), `grants.ts` and `shopScope` on every tool (shop lists), `MB_SHOP_NOT_GRANTED` and `MB_RATE_LIMITED`. |
+
+Decisions: [ADR-0012](adr/0012-team-hosting.md) (what and why), [ADR-0018](adr/0018-team-server-contracts.md) (the
+contracts). Security: [threat model](THREAT_MODEL.md) and the inventories in [security/](security/).
 
 ## Core modules
 
@@ -71,5 +126,8 @@ Mirakl uses two styles. Offset paging (`max`, `offset`, `total_count`; orders, s
 
 ## What later phases add without touching core
 
-`serve` and the Worker provide another `contextFor` (per-person connections from storage, per-team budgets), an HTTP
-transport, auth and storage packages. Writes arrive as a new tool kind behind an approval pipeline (ADR-0010).
+`serve` is the first host that provides its own `contextFor` (one connection per request from storage, per-team budgets
+and shared limits), an HTTP transport and auth and storage packages, and it did so without changing what a tool is. The
+Cloudflare Worker (Phase 3) hosts the same `http-app` with a D1 driver; identity providers and an admin panel (Phase 4)
+and OAuth for MCP clients (Phase 5) add sign-in on top of the same access model. Writes arrive as a new tool kind behind an
+approval pipeline (ADR-0010).
