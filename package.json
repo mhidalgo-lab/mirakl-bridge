@@ -24,7 +24,10 @@
     "docs:tools": "node scripts/tool-reference.ts",
     "eval:router": "node scripts/evals/run-router.ts",
     "smoke:stdio": "node scripts/smoke-stdio.ts",
-    "spike:instance": "node spikes/instance/run.ts"
+    "spike:instance": "node spikes/instance/run.ts",
+    "smoke:serve": "node scripts/smoke-serve.ts",
+    "smoke:docker": "node scripts/smoke-docker.ts",
+    "check:guide": "node scripts/check-guide.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

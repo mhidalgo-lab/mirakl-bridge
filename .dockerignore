@@ -1,0 +1,25 @@
+# Everything the image build does not need. Nothing private or secret may enter the build context.
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+.git
+.github
+.claude
+.env
+.env.*
+.denylist.local*
+*.tgz
+*.db
+*.db-*
+docs
+spikes
+live
+skills
+plugins
+**/test
+**/*.test.ts
+eval-report*
+docker
+*.md
+!apps/cli/NOTICE

@@ -44,6 +44,8 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm smoke:stdio
+      - run: pnpm smoke:serve
+      - run: pnpm check:guide
       - run: pnpm eval:router
       - run: pnpm check:package
 
@@ -67,6 +69,26 @@ jobs:
       - run: pnpm vitest run --project cli
       - run: pnpm build
       - run: node apps/cli/dist/index.mjs version
+
+  storage-sqlite:
+    name: SQLite storage on ${{ matrix.os }} (Node 24)
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run --project storage --project storage-sqlite
 
   dco:
     name: DCO sign-off

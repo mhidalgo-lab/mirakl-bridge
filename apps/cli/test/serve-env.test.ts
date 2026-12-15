@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from 'vitest';
+import { ConfigError } from '../src/config.ts';
+import { parseListen, parseServeEnv } from '../src/serve/env.ts';
+
+const KEY = 'v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+const BASE = {
+  MB_DATABASE: '/var/lib/bridge.db',
+  MB_MASTER_KEY: KEY,
+  MB_PUBLIC_URL: 'https://bridge.example.com',
+};
+
+const fails = (env: Record<string, string>, mode: 'serve' | 'admin' = 'serve'): string => {
+  try {
+    parseServeEnv(env, { mode });
+  } catch (e) {
+    expect(e).toBeInstanceOf(ConfigError);
+    return (e as Error).message;
+  }
+  throw new Error('expected a ConfigError');
+};
+
+describe('serve environment', () => {
+  it('reads the ADR-0018 settings with their defaults', () => {
+    const c = parseServeEnv(BASE, { mode: 'serve' });
+    expect(c.database).toBe('/var/lib/bridge.db');
+    expect(c.listen).toEqual({ host: '127.0.0.1', port: 8787 });
+    expect(c.app.publicUrl).toBe('https://bridge.example.com');
+    expect(c.app.auditRetentionDays).toBe(90);
+    expect(c.app.passThrough).toBe(false);
+    expect(c.app.testMode).toBe(false);
+    expect(c.app.allowPrivateAddresses).toBe(false);
+    expect(c.app.allowedInstanceDomains).toEqual([]);
+    expect(c.endpointOverride).toBeUndefined();
+  });
+
+  it('reads every optional setting', () => {
+    const c = parseServeEnv(
+      {
+        ...BASE,
+        MB_LISTEN: '0.0.0.0:9000',
+        MB_MASTER_KEY_PREVIOUS: `v0:${KEY.slice(3)}`,
+        MB_ALLOWED_INSTANCE_DOMAINS: 'Shop.Example.com, other.example.org',
+        MB_ALLOW_PRIVATE_ADDRESSES: 'true',
+        MB_AUDIT_RETENTION_DAYS: '30',
+        MB_PASS_THROUGH: 'yes',
+        MB_TEST_MODE: 'true',
+        MB_TEST_ENDPOINT: 'http://127.0.0.1:9999',
+        MB_CALL_BUDGET: '5',
+        MB_LOG_LEVEL: 'debug',
+      },
+      { mode: 'serve' },
+    );
+    expect(c.listen).toEqual({ host: '0.0.0.0', port: 9000 });
+    expect(c.app.allowedInstanceDomains).toEqual(['shop.example.com', 'other.example.org']);
+    expect(c.app.allowPrivateAddresses && c.app.passThrough && c.app.testMode).toBe(true);
+    expect(c.app.auditRetentionDays).toBe(30);
+    expect(c.app.limits.callBudget).toBe(5);
+    expect(c.endpointOverride).toBe('http://127.0.0.1:9999');
+    expect(c.logLevel).toBe('debug');
+  });
+
+  it('requires MB_DATABASE and, for serve, MB_PUBLIC_URL', () => {
+    expect(fails({ MB_MASTER_KEY: KEY, MB_PUBLIC_URL: 'https://x.example.com' })).toMatch(
+      /MB_DATABASE is not set/,
+    );
+    expect(fails({ MB_DATABASE: 'x.db', MB_MASTER_KEY: KEY })).toMatch(/MB_PUBLIC_URL is not set/);
+    expect(parseServeEnv({ MB_DATABASE: 'x.db' }, { mode: 'admin' }).app.publicUrl).toBe(
+      'http://127.0.0.1:8787',
+    );
+  });
+
+  it('refuses unknown MB_ names; stdio names are not serve names; live-suite names are ignored', () => {
+    expect(fails({ ...BASE, MB_URL: 'https://x.mirakl.net' })).toMatch(
+      /Unknown setting MB_URL\. Valid: MB_DATABASE/,
+    );
+    expect(fails({ ...BASE, MB_API_KEY: 'x' })).toMatch(/Unknown setting MB_API_KEY/);
+    expect(fails({ ...BASE, MB_ADMIN_URL: 'https://x' })).toMatch(/Unknown setting MB_ADMIN_URL/);
+    expect(fails({ ...BASE, MB_TYPO: '1' })).toMatch(/Unknown setting MB_TYPO/);
+    expect(() =>
+      parseServeEnv({ ...BASE, MB_LIVE_URL: 'x', MB_DENYLIST: 'x' }, { mode: 'serve' }),
+    ).not.toThrow();
+    expect(() =>
+      parseServeEnv(
+        { MB_DATABASE: 'x.db', MB_ADMIN_URL: 'https://x', MB_ADMIN_TOKEN: 't' },
+        { mode: 'admin' },
+      ),
+    ).not.toThrow();
+  });
+
+  it('validates values and never echoes the key in a message', () => {
+    expect(fails({ ...BASE, MB_PUBLIC_URL: 'ftp://x' })).toMatch(/MB_PUBLIC_URL must start with https/);
+    expect(fails({ ...BASE, MB_PUBLIC_URL: 'https://x.example.com/path' })).toMatch(/without a path/);
+    expect(fails({ ...BASE, MB_PUBLIC_URL: 'https://user:pw@x.example.com' })).toMatch(/credentials/);
+    expect(fails({ ...BASE, MB_PUBLIC_URL: 'nonsense' })).toMatch(/absolute URL/);
+    expect(fails({ ...BASE, MB_LISTEN: 'nope' })).toMatch(/MB_LISTEN/);
+    expect(fails({ ...BASE, MB_LISTEN: '127.0.0.1:99999' })).toMatch(/MB_LISTEN/);
+    expect(fails({ ...BASE, MB_AUDIT_RETENTION_DAYS: '0' })).toMatch(/MB_AUDIT_RETENTION_DAYS/);
+    expect(fails({ ...BASE, MB_ALLOWED_INSTANCE_DOMAINS: 'not a domain' })).toMatch(
+      /MB_ALLOWED_INSTANCE_DOMAINS/,
+    );
+    expect(fails({ ...BASE, MB_PASS_THROUGH: 'maybe' })).toMatch(/MB_PASS_THROUGH must be true or false/);
+    expect(fails({ ...BASE, MB_TEST_ENDPOINT: 'http://127.0.0.1:1' })).toMatch(
+      /MB_TEST_ENDPOINT only works together with MB_TEST_MODE/,
+    );
+    expect(fails({ ...BASE, MB_TEST_MODE: 'true', MB_TEST_ENDPOINT: 'https://evil.example.com' })).toMatch(
+      /loopback/,
+    );
+    for (const env of [
+      { ...BASE, MB_LISTEN: 'nope' },
+      { ...BASE, MB_TYPO: '1' },
+    ])
+      expect(fails(env)).not.toContain(KEY.slice(3));
+  });
+
+  it('parses listen addresses', () => {
+    expect(parseListen('8080')).toEqual({ host: '127.0.0.1', port: 8080 });
+    expect(parseListen(':8080')).toEqual({ host: '127.0.0.1', port: 8080 });
+    expect(parseListen('[::1]:8787')).toEqual({ host: '::1', port: 8787 });
+    expect(parseListen('localhost:0')).toEqual({ host: 'localhost', port: 0 });
+  });
+});
