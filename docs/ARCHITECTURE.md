@@ -6,7 +6,7 @@
 |---|---|---|---|
 | A. stdio, environment | `npx mirakl-bridge` started by the MCP client | `MB_*` variables of the client config | 1 |
 | B. stdio, YAML | same, with `MB_CONFIG=path.yaml` | YAML with named connections; secrets as `${ENV}` references | 1 |
-| C. serve | `mirakl-bridge serve` (Node; a container image is P2-11) for a team, behind a TLS reverse proxy | sealed in SQLite (envelope encryption, master key from the environment); people use device tokens | 2, built |
+| C. serve | `mirakl-bridge serve` (Node, or the container image `ghcr.io/mhidalgo-lab/mirakl-bridge`) for a team, behind a TLS reverse proxy | sealed in SQLite (envelope encryption, master key from the environment); people use device tokens | 2, built |
 | D. Worker | Cloudflare Worker | encrypted in D1; OAuth 2.1 | 3, planned |
 | E. pass-through | C (and later D) without stored credentials | each request brings its own Mirakl key in `X-Mirakl-Authorization`, next to a device token | 2, built (off unless `MB_PASS_THROUGH=true`) |
 

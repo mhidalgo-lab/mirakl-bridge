@@ -25,7 +25,7 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P2-08: Audit log](phase-2/P2-08-audit-log.md) | done |
 | [P2-09: Admin REST API](phase-2/P2-09-admin-rest-api.md) | done |
 | [P2-10: CLI management commands (local and remote)](phase-2/P2-10-cli-management-commands-local-and-remote.md) | done |
-| [P2-11: Docker image](phase-2/P2-11-docker-image.md) | doing |
+| [P2-11: Docker image](phase-2/P2-11-docker-image.md) | done |
 | [P2-12: Authorization and isolation test suite](phase-2/P2-12-authorization-and-isolation-test-suite.md) | done |
 | [P2-13: Mirakl credential validation](phase-2/P2-13-mirakl-credential-validation.md) | done |
 | [P2-14: Pass-through workspaces](phase-2/P2-14-pass-through-workspaces.md) | done |
