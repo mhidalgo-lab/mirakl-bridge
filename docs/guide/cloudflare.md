@@ -59,7 +59,7 @@ never replaces a master key the Worker already has.
 
 Options: `--public-url URL`, `--name NAME` (Worker name), `--database NAME`, `--key-file PATH`, `--skip-owner-link`, and
 `--exact-limiter`, which binds the optional exact per-credential limiter (a Durable Object, class `CredentialLimiter`,
-binding `LIMITER`); it needs the limiter code of P3-11 and a Workers plan that includes Durable Objects.
+binding `LIMITER`, see [ADR-0020](../adr/0020-worker-limits.md)); it needs a Workers plan that includes Durable Objects.
 
 Settings that are not secrets (`MB_ALLOWED_INSTANCE_DOMAINS`, `MB_AUDIT_RETENTION_DAYS`, `MB_PASS_THROUGH`, the
 `MB_LIMITS_*` family; the full list is in [ADR-0019](../adr/0019-worker-contracts.md)) go in the `vars` of
