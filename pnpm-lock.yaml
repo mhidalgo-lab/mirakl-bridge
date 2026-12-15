@@ -270,6 +270,37 @@ importers:
         specifier: 0.23.8
         version: 0.23.8(typescript@7.0.2)
 
+  packages/http-app:
+    dependencies:
+      '@mirakl-bridge/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@mirakl-bridge/core':
+        specifier: workspace:*
+        version: link:../core
+      '@mirakl-bridge/storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      hono:
+        specifier: 4.13.24
+        version: 4.13.24
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@mirakl-bridge/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@modelcontextprotocol/client':
+        specifier: 2.4.0
+        version: 2.4.0
+      tsdown:
+        specifier: 0.23.8
+        version: 0.23.8(typescript@7.0.2)
+
   packages/storage:
     devDependencies:
       tsdown:
@@ -835,6 +866,10 @@ packages:
   get-tsconfig@5.0.0-beta.6:
     resolution: {integrity: sha512-X6fBC0pmImC70gvX2zm56go9hx0MyoGVdG0tUCkg/D+Xnh5TJsOZ7iDbOdI3PvmtrDxnu1YdDufpK2QJX1Meqw==}
     engines: {node: '>=20.20.0'}
+
+  hono@4.13.24:
+    resolution: {integrity: sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==}
+    engines: {node: '>=16.9.0'}
 
   hookable@6.1.2:
     resolution: {integrity: sha512-+abwxtiEA52GCVIsQqut3S/uKTbUwYIp4Pe/vv+6py5XiXBCqMZHg6pA6Y5qhgLSEys0/cYuPbO0z1QFj5ZCmg==}
@@ -1703,6 +1738,8 @@ snapshots:
   get-tsconfig@5.0.0-beta.6:
     dependencies:
       resolve-pkg-maps: 1.0.0
+
+  hono@4.13.24: {}
 
   hookable@6.1.2: {}
 
