@@ -26,3 +26,8 @@ live/results/
 eval-report*.md
 eval-report*.json
 *.tgz
+
+# Cloudflare Worker (Phase 3)
+.wrangler/
+.dev.vars
+apps/worker/wrangler.deploy.jsonc

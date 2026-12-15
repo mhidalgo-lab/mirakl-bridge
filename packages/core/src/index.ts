@@ -8,6 +8,7 @@ export {
   DEFAULT_CONCURRENCY,
   LimiterPool,
   MAX_CONCURRENCY,
+  UNQUEUED_LIMITERS,
 } from './http/limiter.ts';
 export { readCapped } from './http/read.ts';
 // Team-server support (Phase 2): shared upstream gate (P2-07), credential probe (P2-13), URL policy (P2-15).

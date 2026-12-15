@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Limiter } from '../context.ts';
+import type { Limiter, LimiterSource } from '../context.ts';
 
 /** Default upstream calls in flight per credential (ADR-0009). */
 export const DEFAULT_CONCURRENCY = 3;
@@ -62,7 +62,7 @@ function pooledLimiter(max: number): Pooled {
  * It holds counters only, never request data. The pool is bounded (`maxEntries`): when it is over the cap, idle
  * limiters are evicted, least recently used first. An evicted credential simply gets a fresh limiter next time.
  */
-export class LimiterPool {
+export class LimiterPool implements LimiterSource {
   readonly #limiters = new Map<string, Pooled>();
   readonly #max: number;
   readonly #maxEntries: number;
@@ -97,3 +97,13 @@ export class LimiterPool {
     }
   }
 }
+
+const UNQUEUED: Limiter = Object.freeze({ run: <T>(task: () => Promise<T>): Promise<T> => task() });
+
+/**
+ * Limiters that never queue: every task runs at once. For hosts where one request must not wait on a promise another
+ * request resolves (Workers, L-201); there the per-credential cap is kept by the shared gate's leases in storage.
+ */
+export const UNQUEUED_LIMITERS: LimiterSource = Object.freeze({
+  for: (): Limiter => UNQUEUED,
+});

@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: Apache-2.0
+// The Worker end to end under workerd (P3-01, P3-06): requests go through the Worker's own `fetch` export, each in its
+// own request context, against the test D1 database. Mirakl is the fake instance of the core harness.
+import { createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test';
+import { env, exports } from 'cloudflare:workers';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
+import type { WorkerEnv } from '../src/env.ts';
+import worker from '../src/index.ts';
+import { mcpRequest, PUBLIC_URL, rpcResult, type SeededWorld, seedWorld } from './world.ts';
+
+const self = (exports as unknown as { default: { fetch(r: Request): Promise<Response> } }).default;
+
+let world: SeededWorld;
+const fake = new FakeMirakl();
+
+beforeAll(async () => {
+  world = await seedWorld();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+function mockMirakl(): void {
+  const real = globalThis.fetch;
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.startsWith('https://harbor-lane.mirakl.net/')) return fake.fetch(url, init ?? {});
+    return real(input, init);
+  });
+}
+
+describe('worker fetch', () => {
+  it('answers /healthz', async () => {
+    const res = await self.fetch(new Request(`${PUBLIC_URL}/healthz`));
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('ok');
+  });
+
+  it('serves many concurrent requests of a cold isolate: no promise crosses a request boundary', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => self.fetch(new Request(`${PUBLIC_URL}/healthz`))),
+    );
+    expect(results.map((r) => r.status)).toEqual(Array(8).fill(200));
+    // Concurrent MCP calls touch D1 (access, limits, audit) from several request contexts at once.
+    const calls = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        self.fetch(mcpRequest(world, { method: 'tools/list', params: {} }, i + 1)),
+      ),
+    );
+    for (const res of calls) {
+      expect(res.status).toBe(200);
+      expect((await rpcResult(res)).result).toBeDefined();
+    }
+  });
+
+  it('refuses a host other than the public URL (DNS-rebinding defence)', async () => {
+    const res = await self.fetch(
+      new Request('https://other.example.test/w/harbor-lane/mcp', { method: 'POST' }),
+    );
+    expect(res.status).toBe(421);
+  });
+
+  it('gives one 401 for a bad token, with security headers', async () => {
+    const res = await self.fetch(
+      new Request(`${PUBLIC_URL}/w/harbor-lane/mcp`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer mbd_nope', 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    );
+    expect(res.status).toBe(401);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('strict-transport-security')).toContain('max-age');
+  });
+
+  it('runs a tool call against Mirakl and records it in the D1 audit log', async () => {
+    mockMirakl();
+    const res = await self.fetch(
+      mcpRequest(world, { method: 'tools/call', params: { name: 'search_orders', arguments: { limit: 2 } } }),
+    );
+    expect(res.status).toBe(200);
+    const msg = await rpcResult(res);
+    expect((msg.result as { isError?: boolean }).isError).not.toBe(true);
+    const audit = await world.storage.audit.list({ workspaceId: world.workspaceId, limit: 10 });
+    expect(audit.items.some((a) => a.action === 'search_orders' && a.outcome === 'ok')).toBe(true);
+  });
+});
+
+describe('worker scheduled', () => {
+  it('purges audit rows past the retention', async () => {
+    const old = Date.now() - 200 * 86_400_000;
+    await world.storage.audit.append({ at: old, kind: 'auth', action: 'refused', outcome: 'refused' });
+    const before = await world.storage.audit.list({ limit: 100 });
+    expect(before.items.some((a) => a.at === old)).toBe(true);
+    const ctx = createExecutionContext();
+    await worker.scheduled(
+      createScheduledController({ cron: '17 3 * * *', scheduledTime: Date.now() }),
+      env as unknown as WorkerEnv,
+    );
+    await waitOnExecutionContext(ctx);
+    const after = await world.storage.audit.list({ limit: 100 });
+    expect(after.items.some((a) => a.at === old)).toBe(false);
+  });
+});

@@ -16,6 +16,7 @@ import {
   type SharedServices,
   type ToolContext,
   TtlCache,
+  UNQUEUED_LIMITERS,
   type UpstreamGate,
 } from '@mirakl-bridge/core';
 import type { AppDeps } from './deps.ts';
@@ -24,7 +25,8 @@ import type { AppDeps } from './deps.ts';
 export function createSharedServices(deps: AppDeps): SharedServices {
   return {
     fetch: noRedirects(deps.fetch),
-    limiters: new LimiterPool(deps.config.concurrency),
+    limiters:
+      deps.queueAcrossRequests === false ? UNQUEUED_LIMITERS : new LimiterPool(deps.config.concurrency),
     metadataCache: new TtlCache<unknown>({ max: 500, ttlMs: 10 * 60_000, clock: deps.clock }),
     tokenCache: new TtlCache<string>({ max: 200, ttlMs: 60 * 60_000, clock: deps.clock }),
     upstreamGate: failClosed(

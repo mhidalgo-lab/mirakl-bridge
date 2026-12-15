@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: Apache-2.0
+// The Worker's bindings and settings (ADR-0019). The names follow `serve` (ADR-0018) where the meaning is the same; the
+// settings that only make sense for a process (database path, listen address, reverse proxies, private addresses) are
+// not accepted here and fail with a hint, like any other unknown MB_* name.
+import {
+  DEFAULT_CONCURRENCY,
+  DEFAULT_LIMITS,
+  HARD_LIMITS,
+  isLoopbackEndpoint,
+  type Limits,
+  MAX_CONCURRENCY,
+} from '@mirakl-bridge/core';
+import type { AppConfig } from '@mirakl-bridge/http-app';
+import type { D1DatabaseLike } from '@mirakl-bridge/storage-d1';
+
+/** What the platform hands the Worker: the D1 binding, vars and secrets. Other bindings are ignored. */
+export interface WorkerEnv {
+  readonly DB?: D1DatabaseLike;
+  readonly [name: string]: unknown;
+}
+
+/** A configuration problem. The message names settings, never their values; safe to log, never sent to a client. */
+export class WorkerConfigError extends Error {
+  override readonly name = 'WorkerConfigError';
+}
+
+/** Names the Worker reads. */
+export const WORKER_ENV_KEYS = [
+  'MB_MASTER_KEY',
+  'MB_MASTER_KEY_PREVIOUS',
+  'MB_PUBLIC_URL',
+  'MB_ALLOWED_INSTANCE_DOMAINS',
+  'MB_AUDIT_RETENTION_DAYS',
+  'MB_PASS_THROUGH',
+  'MB_TEST_MODE',
+  'MB_TEST_ENDPOINT',
+  'MB_CALL_BUDGET',
+  'MB_CONCURRENCY',
+  'MB_LIMITS_DEFAULT_ROWS',
+  'MB_LIMITS_MAX_ROWS',
+  'MB_LIMITS_RESPONSE_BYTES',
+  'MB_LIMITS_TIMEOUT_MS',
+  'MB_LOG_LEVEL',
+] as const;
+
+/** `serve` settings that have no meaning on Workers, with the reason given to the operator. */
+const NOT_ON_WORKERS: Readonly<Record<string, string>> = {
+  MB_DATABASE: 'the Worker uses its D1 binding "DB"',
+  MB_LISTEN: 'the platform serves the Worker',
+  MB_TRUSTED_PROXIES: 'the client address comes from the CF-Connecting-IP header Cloudflare sets',
+  MB_ALLOW_PRIVATE_ADDRESSES: 'a Worker cannot reach private networks',
+};
+
+export interface WorkerConfig {
+  readonly app: AppConfig;
+  readonly masterKey: string | undefined;
+  readonly masterKeyPrevious: string | undefined;
+  readonly endpointOverride: string | undefined;
+  readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
+}
+
+/** Vars may be JSON values in wrangler configuration; settings are read as text. */
+function text(env: WorkerEnv, name: string): string | undefined {
+  const v = env[name];
+  if (v === undefined || v === null) return undefined;
+  if (typeof v === 'string') return v.trim() === '' ? undefined : v.trim();
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  throw new WorkerConfigError(`${name} must be text.`);
+}
+
+function flag(name: string, value: string | undefined): boolean {
+  if (value === undefined) return false;
+  const v = value.toLowerCase();
+  if (['true', 'yes', '1', 'on'].includes(v)) return true;
+  if (['false', 'no', '0', 'off'].includes(v)) return false;
+  throw new WorkerConfigError(`${name} must be true or false.`);
+}
+
+function int(name: string, value: string | undefined, def: number, max: number, min = 1): number {
+  if (value === undefined) return def;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max)
+    throw new WorkerConfigError(`${name} must be an integer from ${min} to ${max}.`);
+  return n;
+}
+
+function list(value: string | undefined): string[] {
+  return value === undefined
+    ? []
+    : value
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+}
+
+function publicUrl(value: string | undefined): string {
+  if (value === undefined)
+    throw new WorkerConfigError(
+      'MB_PUBLIC_URL is not set. Set it to the address clients use, for example https://mirakl-bridge.<account>.workers.dev.',
+    );
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new WorkerConfigError(
+      'MB_PUBLIC_URL must be an absolute URL such as https://mirakl-bridge.example.com.',
+    );
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:')
+    throw new WorkerConfigError('MB_PUBLIC_URL must start with https:// (or http:// for local testing).');
+  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '')
+    throw new WorkerConfigError('MB_PUBLIC_URL must not contain credentials, a query or a fragment.');
+  if (url.pathname !== '/')
+    throw new WorkerConfigError(
+      'MB_PUBLIC_URL must be an origin without a path (the server answers at /w/<slug>/mcp).',
+    );
+  return url.origin;
+}
+
+function limitsFrom(env: WorkerEnv): Limits {
+  return {
+    ...DEFAULT_LIMITS,
+    defaultRows: int(
+      'MB_LIMITS_DEFAULT_ROWS',
+      text(env, 'MB_LIMITS_DEFAULT_ROWS'),
+      DEFAULT_LIMITS.defaultRows,
+      HARD_LIMITS.defaultRows,
+    ),
+    maxRows: int(
+      'MB_LIMITS_MAX_ROWS',
+      text(env, 'MB_LIMITS_MAX_ROWS'),
+      DEFAULT_LIMITS.maxRows,
+      HARD_LIMITS.maxRows,
+    ),
+    maxResponseBytes: int(
+      'MB_LIMITS_RESPONSE_BYTES',
+      text(env, 'MB_LIMITS_RESPONSE_BYTES'),
+      DEFAULT_LIMITS.maxResponseBytes,
+      HARD_LIMITS.maxResponseBytes,
+      65_536,
+    ),
+    requestTimeoutMs: int(
+      'MB_LIMITS_TIMEOUT_MS',
+      text(env, 'MB_LIMITS_TIMEOUT_MS'),
+      DEFAULT_LIMITS.requestTimeoutMs,
+      HARD_LIMITS.requestTimeoutMs,
+      1_000,
+    ),
+    callBudget: int(
+      'MB_CALL_BUDGET',
+      text(env, 'MB_CALL_BUDGET'),
+      DEFAULT_LIMITS.callBudget,
+      HARD_LIMITS.callBudget,
+    ),
+  };
+}
+
+/** Same built-in request limits as `serve` (ADR-0018). */
+const RATE_LIMITS = {
+  perUserPerMinute: 300,
+  perDevicePerMinute: 120,
+  perAdminPerMinute: 120,
+  authFailuresPerMinute: 30,
+} as const;
+
+/** Reads and validates the Worker's settings. Throws `WorkerConfigError`; messages name settings, never values. */
+export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
+  const names = Object.keys(env).filter((k) => k.startsWith('MB_'));
+  const misplaced = names.filter((k) => NOT_ON_WORKERS[k] !== undefined);
+  if (misplaced.length > 0)
+    throw new WorkerConfigError(
+      misplaced.map((k) => `${k} is not a Worker setting: ${NOT_ON_WORKERS[k]}.`).join(' ') + ' Remove it.',
+    );
+  const unknown = names.filter((k) => !(WORKER_ENV_KEYS as readonly string[]).includes(k));
+  if (unknown.length > 0)
+    throw new WorkerConfigError(
+      `Unknown setting${unknown.length === 1 ? '' : 's'} ${unknown.join(', ')}. Valid: ${WORKER_ENV_KEYS.join(', ')}.`,
+    );
+
+  const testMode = flag('MB_TEST_MODE', text(env, 'MB_TEST_MODE'));
+  const endpointOverride = text(env, 'MB_TEST_ENDPOINT');
+  if (endpointOverride !== undefined) {
+    if (!testMode)
+      throw new WorkerConfigError('MB_TEST_ENDPOINT only works together with MB_TEST_MODE=true.');
+    if (!isLoopbackEndpoint(endpointOverride))
+      throw new WorkerConfigError(
+        'MB_TEST_ENDPOINT is for local testing only and must point at a loopback address (127.0.0.1, localhost or [::1]).',
+      );
+  }
+  const allowedInstanceDomains = list(text(env, 'MB_ALLOWED_INSTANCE_DOMAINS')).map((d) => d.toLowerCase());
+  for (const d of allowedInstanceDomains)
+    if (!/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(d))
+      throw new WorkerConfigError(
+        'MB_ALLOWED_INSTANCE_DOMAINS must be a comma-separated list of domain names such as marketplace.example.com.',
+      );
+  const level = text(env, 'MB_LOG_LEVEL') ?? 'info';
+  if (!['debug', 'info', 'warn', 'error'].includes(level))
+    throw new WorkerConfigError('MB_LOG_LEVEL must be one of debug, info, warn, error.');
+
+  const app: AppConfig = {
+    publicUrl: publicUrl(text(env, 'MB_PUBLIC_URL')),
+    passThrough: flag('MB_PASS_THROUGH', text(env, 'MB_PASS_THROUGH')),
+    testMode,
+    allowedInstanceDomains,
+    allowPrivateAddresses: false,
+    limits: limitsFrom(env),
+    concurrency: int('MB_CONCURRENCY', text(env, 'MB_CONCURRENCY'), DEFAULT_CONCURRENCY, MAX_CONCURRENCY),
+    maxRequestBytes: 1_048_576,
+    requestTimeoutMs: 120_000,
+    rateLimits: RATE_LIMITS,
+    auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', text(env, 'MB_AUDIT_RETENTION_DAYS'), 90, 3650),
+  };
+  return {
+    app,
+    masterKey: text(env, 'MB_MASTER_KEY'),
+    masterKeyPrevious: text(env, 'MB_MASTER_KEY_PREVIOUS'),
+    endpointOverride,
+    logLevel: level as WorkerConfig['logLevel'],
+  };
+}
