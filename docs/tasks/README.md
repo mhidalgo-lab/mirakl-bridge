@@ -15,23 +15,23 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P1-04: Claude Code plugin and Agent Plugins manifests](phase-1/P1-04-plugin.md) | done |
 | [P1-05: CI, security and release pipeline](phase-1/P1-05-ci-release.md) | done |
 | [P1-06: First release 0.1.0](phase-1/P1-06-first-release.md) | done |
-| [P2-01: Storage interface, schema and migrations](phase-2/P2-01-storage-interface-schema-and-migrations.md) | todo |
-| [P2-02: SQLite adapter for Node](phase-2/P2-02-sqlite-adapter-for-node.md) | todo |
-| [P2-03: Secrets encryption and master-key rotation](phase-2/P2-03-secrets-encryption-and-master-key-rotation.md) | todo |
-| [P2-04: Access model and effective-permission resolver](phase-2/P2-04-access-model-and-effective-permission-resolver.md) | todo |
-| [P2-05: Device access tokens](phase-2/P2-05-device-access-tokens.md) | todo |
-| [P2-06: HTTP app (Hono) with per-workspace MCP endpoints](phase-2/P2-06-http-app-hono-with-per-workspace-mcp.md) | todo |
-| [P2-07: Rate limiting and shared upstream limits](phase-2/P2-07-rate-limiting-and-shared-upstream-limits.md) | todo |
-| [P2-08: Audit log](phase-2/P2-08-audit-log.md) | todo |
-| [P2-09: Admin REST API](phase-2/P2-09-admin-rest-api.md) | todo |
-| [P2-10: CLI management commands (local and remote)](phase-2/P2-10-cli-management-commands-local-and-remote.md) | todo |
-| [P2-11: Docker image](phase-2/P2-11-docker-image.md) | todo |
-| [P2-12: Authorization and isolation test suite](phase-2/P2-12-authorization-and-isolation-test-suite.md) | todo |
-| [P2-13: Mirakl credential validation](phase-2/P2-13-mirakl-credential-validation.md) | todo |
-| [P2-14: Pass-through workspaces](phase-2/P2-14-pass-through-workspaces.md) | todo |
-| [P2-15: Instance URL policy for servers](phase-2/P2-15-instance-url-policy-for-servers.md) | todo |
-| [P2-16: Security inventories](phase-2/P2-16-security-inventories.md) | todo |
-| [P2-17: Self-hosting docs and threat model for serve](phase-2/P2-17-self-hosting-docs-and-threat-model-for.md) | todo |
+| [P2-01: Storage interface, schema and migrations](phase-2/P2-01-storage-interface-schema-and-migrations.md) | done |
+| [P2-02: SQLite adapter for Node](phase-2/P2-02-sqlite-adapter-for-node.md) | done |
+| [P2-03: Secrets encryption and master-key rotation](phase-2/P2-03-secrets-encryption-and-master-key-rotation.md) | done |
+| [P2-04: Access model and effective-permission resolver](phase-2/P2-04-access-model-and-effective-permission-resolver.md) | done |
+| [P2-05: Device access tokens](phase-2/P2-05-device-access-tokens.md) | doing |
+| [P2-06: HTTP app (Hono) with per-workspace MCP endpoints](phase-2/P2-06-http-app-hono-with-per-workspace-mcp.md) | done |
+| [P2-07: Rate limiting and shared upstream limits](phase-2/P2-07-rate-limiting-and-shared-upstream-limits.md) | done |
+| [P2-08: Audit log](phase-2/P2-08-audit-log.md) | done |
+| [P2-09: Admin REST API](phase-2/P2-09-admin-rest-api.md) | done |
+| [P2-10: CLI management commands (local and remote)](phase-2/P2-10-cli-management-commands-local-and-remote.md) | done |
+| [P2-11: Docker image](phase-2/P2-11-docker-image.md) | doing |
+| [P2-12: Authorization and isolation test suite](phase-2/P2-12-authorization-and-isolation-test-suite.md) | done |
+| [P2-13: Mirakl credential validation](phase-2/P2-13-mirakl-credential-validation.md) | done |
+| [P2-14: Pass-through workspaces](phase-2/P2-14-pass-through-workspaces.md) | done |
+| [P2-15: Instance URL policy for servers](phase-2/P2-15-instance-url-policy-for-servers.md) | done |
+| [P2-16: Security inventories](phase-2/P2-16-security-inventories.md) | done |
+| [P2-17: Self-hosting docs and threat model for serve](phase-2/P2-17-self-hosting-docs-and-threat-model-for.md) | done |
 | [P2-18: Phase 2 review and live verification](phase-2/P2-18-phase-2-review-and-live-verification.md) | todo |
 | [P3-01: Worker entry, bindings and boot single-flight](phase-3/P3-01-worker-entry-bindings-and-boot-single-flight.md) | todo |
 | [P3-02: D1 adapter and shared migration runner](phase-3/P3-02-d1-adapter-and-shared-migration-runner.md) | todo |

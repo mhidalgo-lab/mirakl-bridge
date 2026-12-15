@@ -1,0 +1,176 @@
+# Cryptography inventory
+
+Every cryptographic operation of the team server (`mirakl-bridge serve`) and the admin tooling, where it lives, and what
+it assumes. The local stdio mode has no cryptography of its own (it holds credentials only in the process environment
+and sends them over TLS to Mirakl). Everything here uses the Web Crypto API (`crypto.subtle`, `crypto.getRandomValues`)
+and `btoa`/`atob`, never `node:crypto`, so the same code runs on Node and on Workers (ADR-0004, enforced by
+`scripts/check-runtime-imports.ts`). No algorithm is configurable; there is no custom cryptography.
+
+See also: [logging](logging.md), [data protection](data-protection.md), [threat model](../THREAT_MODEL.md).
+
+## Summary
+
+| Operation | Algorithm | Where | Protects |
+|---|---|---|---|
+| Sealing a Mirakl secret | AES-256-GCM, fresh 256-bit data key, 96-bit iv, associated data `mb-ct:v1:<credential id>` | `packages/auth/src/seal.ts` (`seal`, `unseal`) | the API key, token or OAuth client secret at rest |
+| Wrapping the data key | AES-256-GCM under the master key, 96-bit iv, associated data `mb-dk:v1:<credential id>` | `seal.ts` (`wrap`, `unwrap`, `rewrap`) | the data key at rest |
+| Master key | 32 random bytes, versioned, from the environment | `packages/auth/src/keyring.ts` | everything above |
+| Device and admin tokens | 32 random bytes from the platform generator | `packages/auth/src/tokens.ts` (`newToken`) | access to a workspace, access to the admin API |
+| Token storage and lookup | SHA-256 of the whole token string, lower-case hex | `tokens.ts` (`hashToken`) | tokens at rest |
+| Token comparison | constant-time loop over equal-length hex | `tokens.ts` (`timingSafeEqualHex`), used in `packages/http-app/src/mcp.ts` and `admin/api.ts` | timing leaks |
+| Record and request ids | random, not secret | `packages/storage/src/ids.ts`, core `newRequestId` | uniqueness only |
+| Transport | TLS, terminated by the reverse proxy (inbound) and by the platform `fetch` (outbound) | deployment; `packages/core/src/outbound.ts` | everything in transit |
+
+## 1. Envelope encryption of Mirakl secrets
+
+**Format.** A sealed secret is the JSON record `{ v: 1, kv, dk, iv, ct }` (`SealedSecret` in
+`packages/storage/src/types.ts`), stored as text in `credentials.sealed`:
+
+- `v`: record format version. Anything other than 1 is refused as malformed.
+- `kv`: the version number of the master key that wrapped `dk`.
+- `dk`: base64url of `iv(12 bytes) || ciphertext(32 bytes) || tag(16 bytes)`, the data key wrapped by the master key.
+- `iv`: base64url of the 12-byte iv used for `ct`.
+- `ct`: base64url of the AES-GCM ciphertext of the secret (UTF-8) with its 16-byte tag.
+
+**Sealing** (`seal`): for each secret, a new 256-bit data key and a new 96-bit iv are drawn from
+`crypto.getRandomValues` (through the injectable `Random`; `webCryptoRandom` by default). The secret is encrypted with
+AES-GCM under the data key; the associated data is the ASCII string `mb-ct:v1:` followed by the **credential id**. The
+data key is then wrapped with AES-GCM under the master key, with a separate fresh 96-bit iv and the associated data
+`mb-dk:v1:` followed by the credential id. The data-key bytes are zeroed after use and the data key is imported as a
+non-extractable `CryptoKey`. A data key encrypts exactly one message once, so there is no nonce-reuse question on the
+data side; on the master side each wrap uses a random 96-bit iv, which is safe for far more wraps than any team will
+ever hold credentials (the collision bound is around 2^32 wraps).
+
+**Why the credential id is associated data.** A sealed record copied into another credential's row, or a record whose
+fields were swapped, fails authentication and is refused (`wrong-key`). The id is chosen by the caller before sealing
+(`newId('crd')`), which is why `credentials.create` takes it as an input. `credential rotate-secret` seals again under
+the same id with a new data key and iv.
+
+**Opening** (`unseal`): the record's shape is checked strictly first (lengths, base64url canonical form, `v`, `kv`), the
+master key of version `kv` is looked up (`unknown-version` when it is not configured), the data key is unwrapped, and the
+secret decrypted. Any authentication failure becomes one `KeyError('wrong-key')`; no partial data is ever returned. The
+result is a core `Secret` (see [logging](logging.md)). Opening happens on every MCP request of a stored workspace
+(`resolveAccess`), and once for every credential at `serve` start (`verifySecrets` in `apps/cli/src/serve/boot.ts`), so a
+wrong key is found at boot.
+
+**Not hidden by sealing.** `credentials.hint` (the last four characters of a secret of 12 or more characters, else `…`),
+`credentials.client_id` (an OAuth client id is not a secret), the role, auth kind and instance of a credential, and the
+validation result are stored in clear. See [data protection](data-protection.md).
+
+## 2. The master key
+
+- **Format and size.** `v<N>:<43 base64url characters>`: a version 1 to 1,000,000 and exactly 32 random bytes
+  (`parseMasterKey`). `admin key generate [--version N]` makes one from the platform generator (`generateMasterKey`).
+- **Source.** The environment only: `MB_MASTER_KEY` (current) and `MB_MASTER_KEY_PREVIOUS` (older keys, comma-separated,
+  needed while data keys are still wrapped under them). Never a file, never an argument, never the database. A missing,
+  malformed or duplicated-version key stops `serve` and the local admin commands before anything else (fail closed;
+  messages name the variable and never print key material, `KeyError`).
+- **In memory.** Each key is imported once as a non-extractable AES-GCM `CryptoKey` and kept in a module-private
+  `WeakMap` keyed by the `Keyring` object, which is frozen. No exported function returns key bytes. The environment
+  variable itself stays in the process environment for the life of the process (`/proc/<pid>/environ` for the same user
+  and root), which is the normal limit of environment-supplied secrets.
+- **What the key does not do.** It encrypts data keys only; it does not sign anything, and tokens are not derived from it.
+
+**Rotation** (`packages/auth/src/rotate.ts`, `admin key rotate`): `rotateCredentials` lists credentials whose `kv` is not
+the current version (`credentials.listNotWrappedWith`) in pages of up to 100 and, for each, unwraps the data key with
+the old master key and wraps it again with the current one under a new iv (`rewrap`). **Only `dk` and `kv` change; `iv`
+and `ct` stay.** Each credential is updated on its own, so an interruption (signal, crash, error) is safe and the command
+is simply run again; rows already on the current version are not listed. It writes an audit row `key.rotate` when it
+finishes or is interrupted. The documented order (new key and previous key to the server first, then rotate, then drop the
+previous key) is in the [self-hosting guide](../guide/self-hosting.md#15-master-key-rotation).
+
+**Limits to know.** Rotation re-protects the database as it is now. It does not change what an old backup holds: a
+backup made before the rotation is still opened by the old key. If a master key is **compromised** (not merely retired),
+rotating is not enough: replace the Mirakl secrets themselves (`credential rotate-secret`) and treat old backups as
+exposed. Losing the master key makes every stored secret unrecoverable; the only recovery is to enter the secrets again.
+
+## 3. Tokens
+
+- **Generation.** `newToken(kind)`: 32 bytes from `crypto.getRandomValues`, base64url-encoded without padding (43
+  characters), prefixed `mbd_` (device) or `mba_` (admin). 256 bits of entropy; the prefix only types the token and lets
+  secret scanners recognise it. Admin tokens are also minted by `bootstrapOwner` (`admin init`) and, for the local CLI,
+  per command (`openLocal` in `apps/cli/src/admin/transport.ts`: name `local-cli`, 10 minutes, revoked when the command
+  ends).
+- **Parsing.** `bearerToken` accepts `Authorization: Bearer <1-256 token characters>` only, header length at most 512;
+  `tokenKind` requires the exact length and character set before anything is hashed or looked up.
+- **Storage.** Only `SHA-256(token)` as 64 lower-case hex characters (`tokens.hash`, unique index). The token is shown once
+  (the create response, `--token-only`, or the `init` output) and cannot be recovered. A plain, unsalted, fast hash is
+  appropriate because the input is 256 bits of randomness: there is nothing to guess and no dictionary; a slow password
+  hash would only cost the server time. A stolen database therefore does not yield usable tokens, but it does yield the
+  hashes (useful only to someone who already has the token).
+- **Lookup.** The MCP route and the admin API find the token row by its hash (a database index lookup) and then compare
+  the stored hash with the computed one using `timingSafeEqualHex` (equal lengths; unequal lengths answer false at once,
+  and lengths are public). The comparison is defence in depth: the index lookup is by equality already, and an attacker
+  who could measure it would learn only about a hash, not about the token.
+- **Lifetime.** Device tokens: 90 days by default (`DEFAULT_DEVICE_TOKEN_TTL_MS`), at most 10 live per user and kind. Admin
+  tokens: 30 days by default. `--expires-days` / `expiresInDays` change it. Liveness (`isLive`) is checked in the SQL
+  query and again in `resolveAccess` and the admin frame. Revocation is a column (`revoked_at`) and takes effect on the
+  next request.
+- **Uniform refusal.** Every authentication failure answers the same 401 (`unauthorized()` in `http.ts`), so the response
+  does not tell a guesser whether a token exists.
+
+## 4. Pass-through key handling
+
+In a pass-through workspace the caller's Mirakl key arrives in `X-Mirakl-Authorization` (`PASS_THROUGH_HEADER` in
+`packages/http-app/src/mcp.ts`): checked against `^[A-Za-z0-9._~+/=:-]{1,512}$`, wrapped at once in `PassThroughSecret`
+(a `Secret` whose `hint()` shows nothing), used for that request's connection, and stripped from the request before it
+reaches the MCP SDK. It is never sealed, stored, logged or audited. Nothing derived from it is kept either: its limits count per person (limiter key `pt:<workspace id>:<user id>`), so
+different keys of one person share one limit and no key material, not even a fingerprint, reaches `limit_windows`,
+`limit_leases` or `limit_backoff` (see [data protection](data-protection.md)).
+
+## 5. Randomness
+
+All randomness goes through the injectable `Random` of core (`webCryptoRandom` = `crypto.getRandomValues`): data keys,
+ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, secure source), request ids
+(`newRequestId`), retry jitter. Tests inject a deterministic source; production never does (`openRuntime` in
+`apps/cli/src/serve/boot.ts` passes `webCryptoRandom`).
+
+## 6. Constant-time and uniform behaviour
+
+- Token comparison: `timingSafeEqualHex` (above).
+- Master key and secret comparison: none is done by us; GCM authentication is performed by the platform.
+- Authentication failures are uniform in body and status. They are not uniform in cost: a request for an unknown workspace
+  or token does one failed lookup, while one with a valid token does more work, so timing can in principle tell "valid
+  token" from "invalid token". With 256-bit tokens this reveals nothing guessable.
+
+## 7. TLS
+
+- **Inbound.** The server does not terminate TLS (ADR-0012). A reverse proxy or load balancer must, and the server derives
+  its security headers from the https `MB_PUBLIC_URL` (HSTS `max-age=31536000; includeSubDomains`). `serve` warns at start
+  when `MB_PUBLIC_URL` is `http://` and not loopback. Choosing protocol versions, ciphers and certificates is the proxy's
+  job; use a current profile (TLS 1.2 or 1.3) and renew certificates.
+- **Outbound to Mirakl.** Instance URLs must be `https` (the server policy; `serverInstanceProblems` in
+  `packages/core/src/mirakl/endpoints.ts`, loopback only in test mode). Requests go through `outboundFetch`: the platform
+  `fetch` with default certificate verification, redirects never followed. OAuth token exchanges go only to one of
+  Mirakl's known `https` authentication servers (`KNOWN_TOKEN_URLS`, `serverTokenUrlProblems`). There is no option to
+  disable certificate verification and none must be added (Node's `NODE_TLS_REJECT_UNAUTHORIZED=0` in the environment would
+  defeat it: do not set it).
+- **Remote admin CLI.** `MB_ADMIN_URL` must be `https` (loopback `http` allowed), so the admin token never travels in
+  clear text across a network (`remoteSettings` in `transport.ts`).
+- **Local database.** No encryption of the SQLite file as a whole: file permissions (mode 0600 on creation, set by
+  `openSqliteDriver`) and the host's disk encryption protect it. The sealed secrets are the only fields encrypted by the
+  application.
+
+## 8. What is not encrypted, and why
+
+| Data | Why it is plain |
+|---|---|
+| Audit rows | Names, ids, counts and times only; nothing in them is secret. Encrypting them would not help the reader (an owner) and would break filtering by user and workspace. |
+| User names and email addresses, workspace names and slugs, instance URLs | Configuration the server needs to read to route requests; protected by file permissions and backups handling. |
+| OAuth client ids, `credentials.hint`, validation results | Not secrets; needed for display and for the OAuth exchange. |
+| Token hashes, token names, expiry and last-use times | The hash is not reversible to the token; the rest is metadata. |
+| Limit counters (including client addresses in their keys) | Needed by the limiter in a form it can query; see [data protection](data-protection.md) for the caveat. |
+| Mirakl responses | Never stored. They pass through memory to the assistant. |
+| The master key and the Mirakl secrets in memory | They must be usable to make requests; `Secret` keeps them out of logs and JSON. |
+
+## 9. Assumptions and known limits
+
+- The host operator and anyone with the process environment or a memory dump of the running process can read the master
+  key and, by extension, every stored secret. The design protects the database at rest and in backups, not the running
+  host from its own administrator.
+- The master key is one key for all credentials. Per-credential keys, hardware-backed keys and KMS wrapping are not
+  provided (a possible later addition: the `kv` version field and the `Keyring` interface are the seam).
+- There is no integrity protection on the database as a whole: an attacker with write access to the file could alter
+  grants or workspaces (not forge sealed secrets, which are authenticated). Protect the file.
+- Token lookup by an unsalted SHA-256 assumes tokens come only from `newToken`. A deployment that imported tokens of weak
+  origin would need a different design; none is possible through the CLI or API.

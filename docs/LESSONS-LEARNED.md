@@ -2,7 +2,8 @@
 
 Principles this project follows, each with the reason and where it is applied. New lessons are appended with the
 next number when something surprises us. General MCP lessons come first; Mirakl-specific lessons start at L-100;
-lessons for the team hosts (phases 2–3) start at L-200 and are applied when those hosts are built.
+lessons for the team hosts (phases 2–3) start at L-200; L-200 to L-207 were planned before building and are marked
+applied with where; L-208 onwards were learned while building the self-hosted server.
 
 ## MCP and clients
 
@@ -125,21 +126,85 @@ change the query. *Applied:* id validation in `tools/common.ts` and `buildUrl`.
 ## Team hosts (phases 2–3)
 
 **L-200 Treat HTTP as stateless and serve both protocol eras.** No session affinity; every request carries what it
-needs.
+needs. *Applied:* `packages/http-app/src/mcp.ts` builds a new `McpServer` per request with the SDK's `createMcpHandler`
+(ADR-0005); test "builds a fresh server for every request" in `mcp.test.ts`.
 
 **L-201 Never share in-flight I/O between requests on Workers.** A promise created in one request cannot be awaited
-in another; caches hold completed values only (the OAuth token cache already does).
+in another; caches hold completed values only (the OAuth token cache already does). *Applied:* `SharedServices` in
+`packages/http-app/src/services.ts` (`TtlCache` of completed values, limiters, the gate), the `touched` cache in
+`mcp.ts`; no module-level request state (AGENTS.md rule 3).
 
 **L-202 Per-process limits are not deployment-wide.** Budgets and rate limits that must hold across instances live in
-storage.
+storage. *Applied:* `packages/storage/src/limits.ts` (one atomic statement per decision), `packages/core/src/http/upstream-gate.ts`,
+tests in `limits.test.ts` and `packages/storage-sqlite/test/driver.test.ts` (two connections share limits).
 
-**L-203 Device tokens are random, typed, hashed and shown once; bind each to one workspace.**
+**L-203 Device tokens are random, typed, hashed and shown once; bind each to one workspace.** *Applied:*
+`packages/auth/src/tokens.ts`, the single access query `storage.access(hash, slug, now)` (token, user, workspace by slug,
+grant, instance, credential in one join).
 
-**L-204 Envelope encryption for stored credentials; keep the master key away from the data.**
+**L-204 Envelope encryption for stored credentials; keep the master key away from the data.** *Applied:*
+`packages/auth/src/seal.ts` and `keyring.ts` (data key per secret, credential id as associated data, master key only in
+the environment, versioned, rotation by re-wrapping); [security/cryptography.md](security/cryptography.md).
 
-**L-205 Defend local servers against DNS rebinding; derive security headers from the public URL.**
+**L-205 Defend local servers against DNS rebinding; derive security headers from the public URL.** *Applied:*
+`packages/http-app/src/security.ts` (Host and Origin checks, HSTS only for https), `MB_PUBLIC_URL`.
 
-**L-206 Prefer bring-your-own-key (pass-through) when a team does not want a shared credential.**
+**L-206 Prefer bring-your-own-key (pass-through) when a team does not want a shared credential.** *Applied:* pass-through
+workspaces (`mcp.ts`, `resolver.ts`; `X-Mirakl-Authorization`, off unless `MB_PASS_THROUGH=true`).
 
 **L-207 An authentication step that costs upstream calls needs its own budget.** The OAuth exchange already spends
-the call budget.
+the call budget. *Applied:* the credential probe has a declared cost (`PROBE_COST` in `mirakl/probe.ts`) and runs under a
+fresh budget of its own (at most two requests).
+
+**L-208 A framework adapter that swaps the global `Request` and `Response` breaks web-standard handlers.** The Hono Node
+adapter replaced the process-global classes with its own, and our app and the MCP SDK, which build native objects, no
+longer mixed. A small `node:http` adapter that keeps native objects (about 70 lines) was safer than the dependency, and
+also gave us the socket. *Applied:* `apps/cli/src/serve/node-http.ts`.
+
+**L-209 The client address comes from the socket, never from a forwarding header.** A header is the caller's to set, so
+limiting by it lets an attacker choose whom to lock out. The cost: behind a reverse proxy all clients share the proxy's
+address, so the failure limit must be paired with proxy-level limits (a known limitation, THREAT_MODEL T17). *Applied:*
+`clientAddress` in `apps/cli/src/serve/boot.ts`.
+
+**L-210 Every authentication failure answers the same way; the reason is for the operator's log.** Unknown, revoked,
+expired, wrong-workspace, disabled and no-grant tokens give one 401 and one body, so a response never confirms that a
+token or a user exists. *Applied:* `unauthorized()` in `http.ts`, `refuse()` in `mcp.ts`, the admin frame; tested for every
+reason in `auth.test.ts`.
+
+**L-211 Record an admin change and its audit row in one transaction; never let a tool-call audit change a result.** A
+change without a record is the worse failure for configuration, a lost row is the lesser one for a read that already
+happened. *Applied:* `MutationOptions.audit` in `packages/storage` (the audit row is the first statement of the batch),
+`appendAudit` in `audit.ts` (logs and swallows).
+
+**L-212 Limit checks fail closed.** When the store that holds the limits cannot answer, refuse the request (503
+`MB_SERVER_BUSY`, or a tool result `MB_RATE_LIMITED` with limit `unavailable`) rather than serving it unmetered. *Applied:*
+`busy()` in `mcp.ts`, `failClosed` in `services.ts`; tests in `limits.test.ts`.
+
+**L-213 Check stored configuration against today's policy at start, not only when it was saved.** The policy (allowed
+domains, private addresses) can change after an instance was stored; `serve` refuses to start and lists every instance
+that no longer fits. Also open every stored secret once at start, so a wrong master key is found at boot and not at the
+first tool call. *Applied:* `checkInstances` (`http-app/src/boot.ts`), `verifySecrets` (`apps/cli/src/serve/boot.ts`).
+
+**L-214 Probe a credential before storing it.** A key that does not authenticate, or that authenticates as the other
+role, is refused with a hint and nothing is stored; an inconclusive probe stores `unknown` rather than guessing.
+*Applied:* `probeCredential` (`mirakl/probe.ts`), `refuseUnusable` in `admin/credentials.ts`.
+
+**L-215 A tool that reads through other tools must narrow or skip each part, never read unfiltered.** A composite report
+that includes a one-shop import list would have returned every shop's imports to a person limited to several. Scope is a
+required field of every tool (`shopScope`) so a new tool cannot forget it. *Applied:* `packages/core/src/tools/common.ts`,
+the registry lint, `shop-scope.test.ts` (one case per tool), the fix in commit "composite reports skip one-shop import
+lists for multi-shop grants".
+
+**L-216 Rotate in the order that keeps the server able to open what it reads.** Secrets are opened on every request, so a
+server that still has only the old key cannot read secrets already re-wrapped under the new one: give the server both keys
+first, then re-wrap, then drop the old one. *Applied:* the order in
+[guide/self-hosting.md](guide/self-hosting.md#15-master-key-rotation), `rotate.ts` (resumable, row by row).
+
+**L-217 Documentation commands should be executed, with a secret scan.** Every marked command of the self-hosting guide is
+run by `pnpm check:guide` against the fake marketplace, including a real `serve` and the remote admin CLI, and every
+output and the server log are scanned for the keys and tokens the session handled. *Applied:* `scripts/check-guide.ts`.
+
+**L-218 A background table nobody purges is a retention bug.** The limiter tables hold client addresses and key
+fingerprints and have no purge, though the audit log has one: retention has to be decided for every table that holds
+identifiers, including the ones that look like plumbing. *Open:* recorded for the Phase 2 review
+([security/data-protection.md](security/data-protection.md)).

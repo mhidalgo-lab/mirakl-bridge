@@ -17,11 +17,11 @@
 |---|---|---|---|---|
 | **0** | Foundations, spike | Docs, ADRs, research with public sources; API behaviour checked on a real instance | — | done (403, 429 and some import reports still open in P0-02) |
 | **1** | Core + stdio | `npx mirakl-bridge`: 14 read-only tools (orders, shipments, diagnosis, shops, offers, catalog model, reference data, imports), prompts, resource, CLI (`doctor`, snippets, setup mode), Claude Code plugin, CI and release | v0.1 | **released 0.1.0** (2026-12-11) |
-| **2** | Access model + self-hosted HTTP | `mirakl-bridge serve` on Node/Docker with SQLite: per-workspace URLs, per-device tokens, credentials encrypted at rest, operator grants narrowed to shops, pass-through keys, shared upstream rate limits, audit log, admin API and CLI | v0.2 | planned |
+| **2** | Access model + self-hosted HTTP | `mirakl-bridge serve` on Node/Docker with SQLite: per-workspace URLs, per-device tokens, credentials encrypted at rest, operator grants narrowed to shops, pass-through keys, shared upstream rate limits, audit log, admin API and CLI | next minor after 0.2.0 (0.2.0 is already on npm with Phase 6) | built, pending review and live verification (P2-11 Docker image, P2-12 isolation suite, P2-18 open) |
 | **3** | Cloudflare Worker | The same server on Workers + D1 within Free-plan limits, reachable from every device | v0.3 | planned |
 | **4** | Identity + admin panel | Google / GitHub / Cloudflare Access / OIDC sign-in; manage everything in the browser; members bring their own shop keys | v0.4 | planned |
 | **5** | OAuth 2.1 for MCP clients | claude.ai web, Claude mobile and IDEs connect with OAuth; per-device sessions | v0.5 | planned |
-| **6** | Tool breadth | Messages, incidents, returns, refunds, order documents, offer and sync imports, offer exports, shop details and name resolution; composite reports (shop health, orders at risk, import triage, what changed); prompts, resources, LLM evals | v0.6 | planned |
+| **6** | Tool breadth | Messages, incidents, returns, refunds, order documents, offer and sync imports, offer exports, shop details and name resolution; composite reports (shop health, orders at risk, import triage, what changed); prompts, resources, LLM evals | shipped in 0.2.0 (the next minor after 0.1.0) | built; LLM evals (P6-18) and live verification (P6-20) open |
 | **7** | Opt-in writes | Accept/refuse lines, tracking, shipment confirmation, message replies, incidents, one offer's price or stock: previewed, approved by a person, audited, limited | v0.7 | planned |
 | **8** | Power features | Cache, back-office deep links, MCP Apps views, fuller `doctor`, config import/export, more clients, self-monitoring, keychain, quotas, MCP Tasks | v0.8–0.9 | planned |
 | **9** | Hardening + launch | Threat-model final review, external review, performance, docs site, support policy | **v1.0** | planned |
@@ -62,23 +62,23 @@ One server holds the marketplace credentials; each person gets a device token bo
 
 | ID | Task | Priority | Depends on | Status |
 |---|---|---|---|---|
-| P2-01 | [Storage interface, schema and migrations](tasks/phase-2/P2-01-storage-interface-schema-and-migrations.md) | high | P1-06 | todo |
-| P2-02 | [SQLite adapter for Node](tasks/phase-2/P2-02-sqlite-adapter-for-node.md) | high | P2-01 | todo |
-| P2-03 | [Secrets encryption and master-key rotation](tasks/phase-2/P2-03-secrets-encryption-and-master-key-rotation.md) | high | P2-01 | todo |
-| P2-04 | [Access model and effective-permission resolver](tasks/phase-2/P2-04-access-model-and-effective-permission-resolver.md) | high | P2-01, P2-03 | todo |
-| P2-05 | [Device access tokens](tasks/phase-2/P2-05-device-access-tokens.md) | high | P2-04 | todo |
-| P2-06 | [HTTP app (Hono) with per-workspace MCP endpoints](tasks/phase-2/P2-06-http-app-hono-with-per-workspace-mcp.md) | high | P2-05 | todo |
-| P2-07 | [Rate limiting and shared upstream limits](tasks/phase-2/P2-07-rate-limiting-and-shared-upstream-limits.md) | high | P2-06 | todo |
-| P2-08 | [Audit log](tasks/phase-2/P2-08-audit-log.md) | high | P2-06 | todo |
-| P2-09 | [Admin REST API](tasks/phase-2/P2-09-admin-rest-api.md) | high | P2-04, P2-05, P2-08 | todo |
-| P2-10 | [CLI management commands (local and remote)](tasks/phase-2/P2-10-cli-management-commands-local-and-remote.md) | medium | P2-09 | todo |
-| P2-11 | [Docker image](tasks/phase-2/P2-11-docker-image.md) | medium | P2-06 | todo |
-| P2-12 | [Authorization and isolation test suite](tasks/phase-2/P2-12-authorization-and-isolation-test-suite.md) | high | P2-06 | todo |
-| P2-13 | [Mirakl credential validation](tasks/phase-2/P2-13-mirakl-credential-validation.md) | medium | P2-03, P2-04 | todo |
-| P2-14 | [Pass-through workspaces](tasks/phase-2/P2-14-pass-through-workspaces.md) | low | P2-06, P2-08 | todo |
-| P2-15 | [Instance URL policy for servers](tasks/phase-2/P2-15-instance-url-policy-for-servers.md) | medium | P2-04 | todo |
-| P2-16 | [Security inventories](tasks/phase-2/P2-16-security-inventories.md) | medium | P2-03, P2-08 | todo |
-| P2-17 | [Self-hosting docs and threat model for serve](tasks/phase-2/P2-17-self-hosting-docs-and-threat-model-for.md) | medium | P2-10, P2-11 | todo |
+| P2-01 | [Storage interface, schema and migrations](tasks/phase-2/P2-01-storage-interface-schema-and-migrations.md) | high | P1-06 | done |
+| P2-02 | [SQLite adapter for Node](tasks/phase-2/P2-02-sqlite-adapter-for-node.md) | high | P2-01 | done |
+| P2-03 | [Secrets encryption and master-key rotation](tasks/phase-2/P2-03-secrets-encryption-and-master-key-rotation.md) | high | P2-01 | done |
+| P2-04 | [Access model and effective-permission resolver](tasks/phase-2/P2-04-access-model-and-effective-permission-resolver.md) | high | P2-01, P2-03 | done |
+| P2-05 | [Device access tokens](tasks/phase-2/P2-05-device-access-tokens.md) | high | P2-04 | doing |
+| P2-06 | [HTTP app (Hono) with per-workspace MCP endpoints](tasks/phase-2/P2-06-http-app-hono-with-per-workspace-mcp.md) | high | P2-05 | done |
+| P2-07 | [Rate limiting and shared upstream limits](tasks/phase-2/P2-07-rate-limiting-and-shared-upstream-limits.md) | high | P2-06 | done |
+| P2-08 | [Audit log](tasks/phase-2/P2-08-audit-log.md) | high | P2-06 | done |
+| P2-09 | [Admin REST API](tasks/phase-2/P2-09-admin-rest-api.md) | high | P2-04, P2-05, P2-08 | done |
+| P2-10 | [CLI management commands (local and remote)](tasks/phase-2/P2-10-cli-management-commands-local-and-remote.md) | medium | P2-09 | done |
+| P2-11 | [Docker image](tasks/phase-2/P2-11-docker-image.md) | medium | P2-06 | doing |
+| P2-12 | [Authorization and isolation test suite](tasks/phase-2/P2-12-authorization-and-isolation-test-suite.md) | high | P2-06 | done |
+| P2-13 | [Mirakl credential validation](tasks/phase-2/P2-13-mirakl-credential-validation.md) | medium | P2-03, P2-04 | done |
+| P2-14 | [Pass-through workspaces](tasks/phase-2/P2-14-pass-through-workspaces.md) | low | P2-06, P2-08 | done |
+| P2-15 | [Instance URL policy for servers](tasks/phase-2/P2-15-instance-url-policy-for-servers.md) | medium | P2-04 | done |
+| P2-16 | [Security inventories](tasks/phase-2/P2-16-security-inventories.md) | medium | P2-03, P2-08 | done |
+| P2-17 | [Self-hosting docs and threat model for serve](tasks/phase-2/P2-17-self-hosting-docs-and-threat-model-for.md) | medium | P2-10, P2-11 | done |
 | P2-18 | [Phase 2 review and live verification](tasks/phase-2/P2-18-phase-2-review-and-live-verification.md) | high | all of the phase | todo |
 
 ### Phase 3: Cloudflare Worker

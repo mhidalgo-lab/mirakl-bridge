@@ -1,0 +1,225 @@
+# Data protection inventory
+
+What the team server (`mirakl-bridge serve`) stores, what only passes through, who can read each thing, how long it is
+kept and how it is removed. This is a description of the software's behaviour for the person who runs it and who has to
+answer for it (a data controller or their data-protection lead); it is not legal advice, and whether your use is lawful
+depends on your own purposes, agreements and jurisdiction.
+
+The server is **read-only** towards Mirakl and **keeps no copy of Mirakl data**. Its database holds configuration, who
+may use what, and a record of use.
+
+See also: [cryptography](cryptography.md), [logging](logging.md), [threat model](../THREAT_MODEL.md),
+[ADR-0013](../adr/0013-customer-data-opt-in.md), [ADR-0017](../adr/0017-phase-6-groups-and-accounting.md).
+
+## 1. Roles used below
+
+| Reader | Who | How they read |
+|---|---|---|
+| **Owner** | a user with role `owner` | admin API and CLI with an admin token; everything below except sealed secrets in clear |
+| **Admin** | a user with role `admin` | the same API, with fewer write rights (no instances, credentials, admins, owners, audit purge); **can read** users, instances, credential metadata, workspaces, grants, token metadata and the audit log |
+| **Member** | a user with role `member` | only the MCP endpoint of workspaces they have a grant on; no admin API |
+| **Host operator** | whoever controls the machine, the container, the database file and the environment | direct file access; holds the master key; can read **everything**, including every sealed secret (they have the key) |
+| **Backup holder** | whoever can read a database backup | everything except sealed secrets, which need the master key as well |
+
+Nobody can read a stored Mirakl secret through the API or the CLI: `credential show` and the admin API return the last four
+characters (`hint`) and the validation result, never the value (`credentialView` in `packages/http-app/src/admin/views.ts`
+drops `sealed`; `tokenView` drops `hash`).
+
+## 2. What is stored, table by table
+
+The schema is `packages/storage/src/migrations.ts`. Times are epoch milliseconds. "Personal data" means data about an
+identifiable person.
+
+### `users` (the team)
+
+| Field | Content | Sensitivity | Readers |
+|---|---|---|---|
+| `id` | random id | low | owners, admins |
+| `name` | display name typed by an admin | **personal data** | owners, admins |
+| `email` | lower-cased, unique | **personal data** | owners, admins |
+| `role` | `owner`, `admin`, `member` | low | owners, admins |
+| `created_at`, `disabled_at` | times | low | owners, admins |
+
+Kept until removed. **There is no delete for a user in this version**: a user is *disabled* (all their tokens stop working
+at once, they cannot sign in, they stay listed). See 7 for erasure.
+
+### `instances`
+
+| Field | Content | Sensitivity | Readers |
+|---|---|---|---|
+| `name`, `api_base`, `token_url`, `created_at` | label, normalised Mirakl API address, OAuth authentication server | low (the address of a marketplace) | owners, admins |
+
+Deleted with `instance remove` (refused while a credential or workspace uses it).
+
+### `credentials`
+
+| Field | Content | Sensitivity | Readers |
+|---|---|---|---|
+| `sealed` | the Mirakl API key, token or OAuth client secret, **encrypted** (AES-256-GCM, envelope) | **secret** | nobody through the API; the host operator with the master key |
+| `hint` | last four characters of the secret | low (reduces a guess of a 12+ character secret by nothing useful) | owners, admins |
+| `client_id` | OAuth client id | low, **not encrypted** | owners, admins |
+| `name`, `role`, `auth_kind`, `shop_id`, `instance_id` | labels and what kind of credential | low | owners, admins |
+| `validation` | last probe result: status, detected role, shop id, an `MB_*` code, time | low (a shop id is business data) | owners, admins |
+| `kv` | master key version of the sealed record | low | host operator |
+
+Deleted with `credential remove` (refused while a workspace uses it); replaced with `credential rotate-secret` (the old
+ciphertext is overwritten in the row, but see backups, 5).
+
+### `workspaces`
+
+| Field | Content | Sensitivity | Readers |
+|---|---|---|---|
+| `slug`, `name`, `mode`, `role`, `locale`, `instance_id`, `credential_id` | what people connect to | low | owners, admins (the slug is also in the URL clients use) |
+| `groups` | tool groups it allows | low | owners, admins |
+| **`customer_data`** | 0/1: the workspace permits customer personal data to reach assistants | decides **whether personal data of the marketplace's customers is processed** | owners, admins (admins can switch it) |
+| **`accounting`** | 0/1: accounting documents (invoices, credit notes) may be offered | commercial | owners, admins |
+
+Deleted with `workspace remove`, which also deletes its grants and revokes its device tokens in the same step.
+
+### `grants`
+
+| Field | Content | Sensitivity | Readers |
+|---|---|---|---|
+| `workspace_id`, `user_id` | who may use what | access control data; reveals who works on which marketplace | owners, admins |
+| `groups`, **`customer_data`**, `accounting` | the grant's share of the workspace; a switch is effective only when workspace and grant both allow it | as above | owners, admins |
+| `shop_ids` | operator workspaces: the shops the person may see; absent means every shop | business data (shop ids) | owners, admins |
+
+Deleted with `grant remove`.
+
+### `tokens`
+
+| Field | Content | Sensitivity | Readers |
+|---|---|---|---|
+| `hash` | SHA-256 of the token (never the token) | low on its own; with a token, proof of it | the host operator, backup holders (never the API) |
+| `kind`, `user_id`, `workspace_id`, `name` | device or admin; whose; for which workspace; a label ("laptop") | low; the label may describe a person's device | owners, admins |
+| `created_at`, `expires_at`, `revoked_at`, `last_used_at` | lifecycle, and the last use (updated at most once a minute) | activity data about a person | owners, admins |
+
+Token rows are **never deleted** in this version: revoked and expired tokens stay as history (deleting a workspace keeps its
+tokens revoked, on purpose).
+
+### `audit`
+
+See [logging](logging.md) for the columns. In data-protection terms: **user id, token id, workspace id, the tool name, the
+names of the arguments given, the outcome, counts and times**. It identifies *who used which tool when*, so it is
+personal data about the team (and a record of work patterns); it holds no customer data, no marketplace data, no argument
+values and no client address. Readers: owners and admins. Kept `MB_AUDIT_RETENTION_DAYS` (default 90 days), then deleted
+automatically; owners can purge earlier.
+
+### `limit_windows`, `limit_leases`, `limit_backoff`
+
+Counters and pauses for rate limiting. Their `key` column holds token ids, user ids, credential ids, operation codes,
+**client addresses** (`af:<address>`, written for every failed sign-in; none for a shared loopback or private address, see
+`MB_TRUSTED_PROXIES`) and, for pass-through workspaces, `pt:<workspace id>:<user id>` (limits are per person, so no part
+of the caller's Mirakl key, not even a fingerprint, is in a key). Readers: the host operator and backup holders only (no
+API exposes them). **Retention: expired rows are purged** together with the audit purge (at start and every six hours),
+so addresses and user ids do not persist beyond their limit window. Erasing a person also removes their per-person
+counters (`u:`, `pt:`). To clear the tables by hand while the server is stopped, see
+[logging, section 5](logging.md#5-shared-limit-tables); they hold nothing else.
+
+### `settings`, `schema_migrations`
+
+`settings` is a key-value table reserved for server settings and unused in this version. `schema_migrations` lists the
+applied schema versions and times.
+
+## 3. What passes through and is not stored
+
+| Data | Path | Stored? |
+|---|---|---|
+| **Mirakl responses** (orders, offers, shops, imports, threads, reference data, accounting documents) | Mirakl → server memory → the assistant, inside the `<untrusted-data>` envelope and `structuredContent` | **No.** Not in the database, not in the audit log, not in the process log. Held in memory for the length of one request; a small in-memory cache holds completed *reference* answers (shop names, reference data, OAuth access tokens) for minutes, keyed by credential, and is lost at restart. |
+| **Tool arguments** | assistant → server → Mirakl | **No.** Only their *names* are audited. (Values such as an order id or a shop name are sent to Mirakl in the request and pass through the proxy; they appear in no server record.) |
+| **Customer personal data** (names, addresses, phone numbers, the notification email, customer-written messages and return descriptions) | as above | **No**, and only **processed at all** when **both** the workspace (`customer_data`) **and** the person's grant (`customer_data`) allow it (ADR-0013). When either is off, the fields are replaced by a notice before the answer leaves the server. |
+| **Accounting documents** (invoices and credit notes: amounts, shop billing identity, payment state) | as above | **No**, and only offered when the connection, workspace **and** grant all allow it (ADR-0017). Documents cannot be downloaded. |
+| **The caller's Mirakl key** (pass-through workspaces) | `X-Mirakl-Authorization` header → used for one request → discarded | **No.** Nothing derived from it is kept: limits count per person (2). |
+| **Device and admin tokens** | shown once, held by the person | Only the hash is stored. |
+| **The master key** | environment | Never in the database. |
+
+A customer-data or accounting answer **leaves the server**: it goes to the person's assistant, and from there to the
+provider of the model the assistant uses, under that provider's terms. The server cannot see or limit what happens to it
+afterwards. This is why the switches are off by default, why both layers must agree, and why the audit log records only
+that a tool was called. Before turning `customer_data` on, decide: which people need it (grant it to them only), whether
+your agreements with the assistant provider allow it, whether your privacy notice covers it, and whether a data-protection
+impact assessment is needed. The customer-data tools are `get_order`, `search_orders` and, for customer-written text,
+`list_threads`, `get_thread` and `list_returns`; the reference for what is hidden is ADR-0013.
+
+## 4. Where each kind of personal data lives
+
+| Person | Data about them held by the server | Where |
+|---|---|---|
+| Team members (users) | name, email, role, grants, tokens (label, lifecycle), their tool use | `users`, `grants`, `tokens`, `audit` |
+| Customers of the marketplace | **nothing stored**; passed through when opted in | memory only |
+| Sellers (shops) | shop ids in grants and validation results; nothing else stored | `grants`, `credentials` |
+| Someone sending bad requests | their network address (process log; limiter tables) | stderr, `limit_*` |
+
+## 5. Backups
+
+A backup of the database contains **everything in section 2**: the whole team directory, every grant and token hash, the
+audit rows so far and the limiter tables, and every sealed credential. Its sensitivity is therefore *high*, but the sealed
+credentials are useless without the master key.
+
+- **Store the master key separately from the database and its backups**, with its own access control (a secret manager, not
+  the same bucket or the same volume snapshot). A backup and the key together are the whole credential store.
+- A backup is a copy of **personal data** (users, audit): it falls under your retention and deletion rules too. A deletion
+  or a retention period in the live database does not reach the copies. Rotate and expire backups on a schedule.
+- Replacing a Mirakl key (`credential rotate-secret`) or rotating the master key does not change old backups: they still
+  hold the old sealed secret and open with the old master key. After a compromise, treat old backups as exposed and
+  replace the Mirakl keys themselves.
+- Restoring a backup brings back tokens, grants and users as they were then (including tokens revoked afterwards, and rows
+  deleted since).
+- Store backups encrypted at rest (disk or object-store encryption) and restrict who can read them like the database.
+
+## 6. Retention summary
+
+| Data | Kept | Removed by |
+|---|---|---|
+| Audit rows | 90 days by default (`MB_AUDIT_RETENTION_DAYS`, 1 to 3650) | automatic purge at start and every six hours; `admin audit purge` |
+| Users | until you change the database by hand | not removable through the API; disable them |
+| Tokens (rows) | until you change the database by hand | not removable; they expire or are revoked and stay as history |
+| Grants, workspaces, credentials, instances | until removed | the matching `remove` command |
+| Limiter counters, client addresses, user ids in limiter keys | until their window ends, purged with the audit purge (start and every six hours) | clearing the tables by hand |
+| Process log | host's policy | the host (journald, container log driver) |
+| Mirakl responses and customer data | **not stored** | not applicable |
+| Backups | your policy | you |
+
+## 7. Subject access, correction and erasure
+
+Who can be asked what, and what this software can do:
+
+- **A team member** asks what is held about them. Everything is in `users` (name, email, role), `grants`, `tokens` and
+  `audit`. An owner or admin can produce it: `admin user show EMAIL`, `admin grant list --user EMAIL`, `admin token list
+  --user EMAIL --all`, `admin audit list --user EMAIL --json`. The process log (host-held) may also contain their
+  address if they sent refused requests, and the proxy log their address and the path they called.
+- **Correction** of name and email: `admin user update` changes the name. The email is not changeable through the API in
+  this version (create a new user, move grants and tokens, disable the old one).
+- **Erasure of a team member.** An owner runs `mirakl-bridge admin user erase --user EMAIL` (confirmation asked; `--yes`
+  skips it; the admin API is `POST /users/<id>/erase`, owner only). It revokes the person's tokens, deletes their grants,
+  replaces their name and email with placeholders, purges their per-person limit counters and keeps the user id, so audit
+  rows still point at a record that no longer says who it was (the audit history stays whole and its rows hold no
+  personal values). It cannot be undone. What it does not reach: **backups** made before the erasure (they still hold the
+  person; restoring one brings them back, so erase again after a restore, and rotate backups out on your retention
+  schedule), the **process log** and **proxy log** on the host (they may hold the person's address; rotate them), and
+  anything the person's assistant provider kept. Disabling (`user update EMAIL --disabled`) is the reversible
+  alternative when erasure is not asked for.
+- **Customers of the marketplace** (data subjects of the orders). The server holds **no** copy. A request to a team that
+  uses `serve` about customer data is answered from Mirakl, which is the controller or processor of that data, and from
+  the assistant provider's records, not from this server. What the server can show is that a person called `get_order`
+  (audit), not which order or which customer.
+- **Sellers.** Same: the server holds a shop id in a grant and in a validation result.
+
+## 8. Roles under data-protection law (orientation only)
+
+The team that runs the server decides what is processed and why. It is typically the controller (or a processor for the
+marketplace operator) of the team directory and the audit log; Mirakl and the marketplace operator remain responsible for
+the marketplace data; the assistant provider processes what the assistant sends it. The project's authors operate nothing:
+there is no hosted service and the software sends no telemetry (the Cloudflare Worker variant of Phase 3 will have its own
+section). Agreements with the assistant provider and with the host are yours to make.
+
+## 9. Minimisation levers
+
+- Leave `customer_data` and `accounting` off (the default); turn them on per workspace **and** per grant for the few people
+  who need them.
+- Give each person the groups and shops they need (`--groups`, `--shop-ids`); a person with a shop list never sees other
+  shops' records.
+- Use pass-through workspaces when you do not want the server to hold a shared Mirakl credential at all.
+- Shorten `MB_AUDIT_RETENTION_DAYS` to what you need.
+- Keep the log level at `warn` if you do not want client addresses at `info`.
+- Revoke tokens when a device is lost or a person leaves; disable the user.

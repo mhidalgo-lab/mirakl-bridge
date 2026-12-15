@@ -23,6 +23,11 @@ In scope: the `mirakl-bridge` npm package and everything in this repository, in 
   redirects;
 - any tool call that writes to the marketplace (every v1 tool is read-only);
 - unbounded upstream requests, memory or output from one tool call.
+- the team server (`mirakl-bridge serve`): reading a stored Mirakl secret or the master key, using one person's or
+  workspace's token, grant or data for another, getting past a shop list or the customer-data and accounting switches,
+  authentication or role bypass in the admin API, token guessing or replay beyond what the
+  [threat model](docs/THREAT_MODEL.md) records, Host or Origin check bypass, and instance URLs that make the server call
+  an address it should not.
 
 Out of scope: Mirakl's services themselves (report those to Mirakl), and findings that need control of the user's
 MCP client configuration or machine.

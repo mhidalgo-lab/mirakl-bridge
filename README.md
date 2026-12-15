@@ -84,10 +84,28 @@ connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshoot
 Full arguments: [docs/reference/tools.md](docs/reference/tools.md). Prompts: `investigate-order`,
 `investigate-import`, `orders-needing-attention`, and the workflows `shop-review`, `daily-operations`, `incident-follow-up`, `catalog-import-help` (they use the report tools when granted and basic tools otherwise; `connection` completes from your configuration, `shop` from shop names already seen). Resources: `mirakl-bridge://reference/orders`, `…/imports`, `…/api-codes`, `…/roles`.
 
+## Team server (self-hosted)
+
+For a team that should not hand an operator token to every person, `mirakl-bridge serve` runs one HTTP server (Node,
+SQLite) that keeps the Mirakl credentials **encrypted** and gives each person a **device token** for one workspace:
+
+- a workspace is one instance and one credential with the tool groups it offers; a grant gives each person a subset of
+  it and, for operator workspaces, can limit them to some **shops**;
+- customer personal data and accounting documents are off unless the workspace **and** the grant allow them; nothing from
+  Mirakl is stored;
+- an **audit log** (who used which tool, with argument names only, never values), per-person and per-device limits,
+  shared limits for the Mirakl credential, and an admin API and `admin` command for setup;
+- optional **pass-through** workspaces where each caller brings their own Mirakl key per request.
+
+It is read-only like the local mode, listens on loopback and expects a TLS reverse proxy in front. This is a first release
+of the team server: no sign-in with an identity provider or browser admin panel yet, and no hosted or Cloudflare variant.
+Start with the [self-hosting guide](docs/guide/self-hosting.md); what it protects, and what it does not, is in the
+[threat model](docs/THREAT_MODEL.md) and the [security inventories](docs/security/).
+
 ## Status and roadmap
 
-Phase 1: the local stdio server on npm. Next, for teams: a self-hosted server (`mirakl-bridge serve`, Node/Docker)
-and a Cloudflare Worker, both with per-person sign-in and centrally stored credentials. Later: opt-in,
+The local stdio server is on npm (0.2.0). The self-hosted team server is built and under review (not yet released);
+next come a Cloudflare Worker, sign-in with an admin panel, OAuth for web and mobile clients and, last, opt-in,
 human-approved writes. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing and security

@@ -1,7 +1,7 @@
 ---
 id: P2-01
 title: Storage interface, schema and migrations
-status: todo
+status: done
 priority: high
 depends: [P1-06]
 adr: [0012]
@@ -13,6 +13,6 @@ adr: [0012]
 
 ## Acceptance
 
-- [ ] Schema and migrations versioned; a migration test runs every step from empty
-- [ ] No `node:*` in the package (runtime check extended)
-- [ ] Keyset paging on every list method
+- [x] Schema and migrations versioned; a migration test runs every step from empty
+- [x] No `node:*` in the package (runtime check extended)
+- [x] Keyset paging on every list method

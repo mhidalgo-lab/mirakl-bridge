@@ -1,7 +1,7 @@
 ---
 id: P2-16
 title: Security inventories
-status: todo
+status: done
 priority: medium
 depends: [P2-03, P2-08]
 adr: []
@@ -13,4 +13,4 @@ Cryptography, logging and data-protection inventories (what is stored, where, fo
 
 ## Acceptance
 
-- [ ] Inventories in `docs/security/`, referenced from THREAT_MODEL.md
+- [x] Inventories in `docs/security/` (`cryptography.md`, `logging.md`, `data-protection.md`), referenced from THREAT_MODEL.md
