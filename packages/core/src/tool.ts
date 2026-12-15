@@ -45,6 +45,16 @@ export const DEFAULT_GROUPS: readonly ToolGroup[] = Object.freeze([
   'reports',
 ]);
 
+/**
+ * How a tool honours a shop allowlist (ADR-0018; docs/dev/tool-conventions.md, "Shop scope"):
+ * - `filter`: its shop arguments are narrowed to the allowlist, other shops are refused before any request;
+ * - `check`: a single record whose shop is verified after the response; a mismatch or a missing shop answers "not found";
+ * - `global`: marketplace reference data, the same for every shop;
+ * - `hidden`: cannot be narrowed by shop, so it is not offered to a grant with an allowlist.
+ */
+export const SHOP_SCOPES = ['filter', 'check', 'global', 'hidden'] as const;
+export type ShopScope = (typeof SHOP_SCOPES)[number];
+
 export type InputSchema = z.ZodObject<z.ZodRawShape>;
 
 /** What a handler returns; the server turns it into an MCP `CallToolResult`. */
@@ -67,6 +77,8 @@ export interface ToolDefinition<I extends InputSchema = InputSchema, O = unknown
   readonly group: ToolGroup;
   /** The credential roles the tool works with (ADR-0006). A tool is offered when a configured connection has one. */
   readonly roles: readonly Role[];
+  /** How the tool honours a shop allowlist. Required: the registry refuses a tool without one. */
+  readonly shopScope: ShopScope;
   /** Worst-case upstream requests per call, retries excluded (each retry spends the call budget too). */
   readonly cost: number;
   /**

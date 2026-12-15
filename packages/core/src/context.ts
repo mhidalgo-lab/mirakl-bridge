@@ -101,6 +101,21 @@ export function createBudget(limit: number): Budget {
   };
 }
 
+/**
+ * Limits shared across processes (team servers, P2-07). Absent on stdio: the in-process limiter is all there is.
+ * `enter` waits (briefly) for permission to send one request and returns the release to call when it is done; it
+ * refuses with MB_RATE_LIMITED when the wait would be too long. `backoff` records an upstream 429 so that every
+ * caller of the credential pauses, not only the one that was refused.
+ */
+export interface UpstreamGate {
+  /**
+   * `callerKey` (optional) names who is asking, for a fair share of the credential's window among callers
+   * (`ToolContext.callerKey`). Absent: only the per-credential limits apply.
+   */
+  enter(credentialId: string, operationCode: string, callerKey?: string): Promise<() => Promise<void>>;
+  backoff(credentialId: string, operationCode: string, retryAfterMs: number | undefined): Promise<void>;
+}
+
 /** Process-lifetime services a host owns and shares across calls. They hold counters and cached metadata, never
  * request data or results. */
 export interface SharedServices {
@@ -110,6 +125,8 @@ export interface SharedServices {
   readonly metadataCache: TtlCache<unknown>;
   /** OAuth access tokens, keyed by credential id; completed tokens only (auth.ts). */
   readonly tokenCache: TtlCache<string>;
+  /** Limits shared with other processes; absent: only the in-process limiter applies. */
+  readonly upstreamGate?: UpstreamGate;
 }
 
 export interface ToolContext {
@@ -126,6 +143,10 @@ export interface ToolContext {
   readonly grantedTools: readonly string[];
   /** The caller's composite tools and the tools the call budget hides, for `whoami` (P6-17). Absent: none known. */
   readonly grants?: ToolGrants;
+  /** Who is calling, for the shared gate's fair share of a credential (a team server sets `u:<userId>`). Absent on stdio. */
+  readonly callerKey?: string;
+  /** Aborted when the host's time limit for this call is over: upstream requests, retries and waits stop. */
+  readonly signal?: AbortSignal;
   /** Test-only upstream override (loopback only, checked by the host). */
   readonly endpointOverride?: string;
 }

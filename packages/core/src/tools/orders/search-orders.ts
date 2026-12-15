@@ -12,6 +12,8 @@ import {
   cursorArg,
   dateTimeArg,
   formatArg,
+  grantedRowsNote,
+  keepGrantedRows,
   limitArg,
   operatorOnly,
   orderIdsArg,
@@ -52,6 +54,7 @@ export const searchOrders: ToolDefinition = defineTool({
     'List and search marketplace orders by state, shop, contained product SKU, creation or update date, open incident, or order and commercial ids. One row per order (one Mirakl order per seller) with state, shop, dates, line count and total. Use get_order for the lines, refunds and shipments of one order, and diagnose_order to explain why an order is stuck. Paged: pass nextCursor back as cursor.',
   kind: 'read',
   group: 'orders',
+  shopScope: 'filter',
   roles: ['operator', 'seller'],
   cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: input,
@@ -83,22 +86,26 @@ export const searchOrders: ToolDefinition = defineTool({
     const body = obj(data);
     // Customer id and name join each row only when this connection turns customer data on (ADR-0013).
     const showCustomers = conn.customerData === true;
-    const rows = arr(body['orders']).map((o) => {
+    const read = arr(body['orders']);
+    // Defence in depth for a shop allowlist: rows whose shop is missing or not granted are dropped (fail closed).
+    const granted = keepGrantedRows(conn, read, (o) => orderRow(o).shop_id);
+    const rows = granted.rows.map((o) => {
       const row = orderRow(o);
       if (!showCustomers) return row;
       const c = customerRow(o);
       return { ...row, customer_id: c.customer_id, customer_name: c.name };
     });
     const total = num(body['total_count']);
-    const next = offset + rows.length;
-    const more = total !== undefined ? next < total : rows.length === page.size;
-    const nextCursor = more && rows.length > 0 ? encodeCursor(next, page.size, binding) : undefined;
+    const next = offset + read.length;
+    const more = total !== undefined ? next < total : read.length === page.size;
+    const nextCursor = more && read.length > 0 ? encodeCursor(next, page.size, binding) : undefined;
     const notes: string[] = [...shops.notes];
+    if (granted.dropped > 0) notes.push(grantedRowsNote(granted.dropped));
     if (total === undefined) notes.push('Mirakl did not return a total count; more pages may exist.');
     if (rows.length === 0 && cursor === undefined)
       notes.push('No orders match. Dates are compared in UTC; widen the date range or remove a filter.');
     return shapeResult(ctx, {
-      summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} order(s) on ${where(conn)}${rows.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
+      summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} order(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
       notes,
       format,
       blocks: [

@@ -5,10 +5,10 @@ import type { ToolContext } from '../../context.ts';
 import { ErrorCode, isMbError, MbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import type { Connection } from '../../mirakl/connection.ts';
-import { arr, obj, str } from '../../mirakl/normalize.ts';
+import { arr, obj, orderRow, str } from '../../mirakl/normalize.ts';
 import { ADDITIONAL_FIELDS, ORDER_DOCUMENTS, ORDERS, RETURNS, SHIPMENTS } from '../../mirakl/operations.ts';
 import { type FieldDefinition, fieldDefinitionRow } from '../../mirakl/order-details.ts';
-import { operatorOnly } from '../common.ts';
+import { assertShopGranted, keepGrantedRows, operatorOnly, shopAllowlist } from '../common.ts';
 
 export interface OrderTarget {
   readonly order_id?: string | undefined;
@@ -25,7 +25,12 @@ export function checkTarget(conn: Connection, target: OrderTarget): void {
   operatorOnly(conn, target as Record<string, unknown>, ['commercial_id']);
 }
 
-/** The orders of one order id or commercial id (a commercial order has one Mirakl order per seller). */
+/**
+ * The orders of one order id or commercial id (a commercial order has one Mirakl order per seller). With a shop
+ * allowlist on the connection only the orders of granted shops are returned (a commercial order may span shops); when
+ * none is, the answer is the same "not found among the shops this grant allows" whether the order exists or not, and
+ * nothing of the response is used.
+ */
 export async function fetchOrders(
   ctx: ToolContext,
   conn: Connection,
@@ -38,7 +43,9 @@ export async function fetchOrders(
       max: 100,
     },
   });
-  const orders = arr(obj(data)['orders']);
+  const all = arr(obj(data)['orders']);
+  const orders = keepGrantedRows(conn, all, (o) => orderRow(o).shop_id).rows;
+  if (orders.length === 0 && shopAllowlist(conn) !== undefined) assertShopGranted(conn, undefined, 'order');
   if (orders.length === 0) {
     throw new MbError(
       ErrorCode.NotFound,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
-import { TOOL_GROUPS, type ToolDefinition, type ToolGroup, type ToolKind } from './tool.ts';
+import { SHOP_SCOPES, TOOL_GROUPS, type ToolDefinition, type ToolGroup, type ToolKind } from './tool.ts';
 
 const NAME_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 
@@ -24,6 +24,8 @@ export interface SelectOptions {
   readonly maxCost?: number;
   /** Roles of the configured connections; undefined: every role. A tool needs one of its roles here. */
   readonly roles?: Iterable<string>;
+  /** The caller's grant has a shop allowlist: tools with shop scope `hidden` are not selected. */
+  readonly shopScoped?: boolean;
 }
 
 /** Every property name anywhere in a JSON Schema. */
@@ -95,6 +97,11 @@ export class ToolRegistry {
         `Tool "${def.name}": the ${def.group} group is reserved until its phase (docs/ROADMAP.md).`,
       );
     }
+    if (!(SHOP_SCOPES as readonly string[]).includes(def.shopScope)) {
+      throw new RegistryError(
+        `Tool "${def.name}" needs a shopScope: ${SHOP_SCOPES.join(', ')} (docs/dev/tool-conventions.md, "Shop scope").`,
+      );
+    }
     if (!Number.isInteger(def.cost) || def.cost < 0) {
       throw new RegistryError(
         `Tool "${def.name}" needs a cost: a non-negative integer of upstream requests.`,
@@ -118,7 +125,7 @@ export class ToolRegistry {
     return [...this.#tools.values()];
   }
 
-  /** Tools for one caller: registered ∩ granted names ∩ enabled groups ∩ configured roles ∩ within budget. Read kind only. */
+  /** Tools for one caller: registered ∩ granted names ∩ enabled groups ∩ configured roles ∩ within budget ∩ not hidden by a shop allowlist. Read kind only. */
   select(options: SelectOptions = {}): ToolDefinition[] {
     const kinds: ReadonlySet<ToolKind> = new Set(['read']);
     const allowed = options.allowed === undefined ? undefined : new Set(options.allowed);
@@ -130,7 +137,8 @@ export class ToolRegistry {
         (roles === undefined || t.roles.some((r) => roles.has(r))) &&
         (allowed === undefined || allowed.has(t.name)) &&
         (groups === undefined || groups.has(t.group as ToolGroup)) &&
-        (options.maxCost === undefined || t.cost <= options.maxCost),
+        (options.maxCost === undefined || t.cost <= options.maxCost) &&
+        !(options.shopScoped === true && t.shopScope === 'hidden'),
     );
   }
 

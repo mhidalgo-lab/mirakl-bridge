@@ -20,6 +20,7 @@ import {
   limitArg,
   operatorOnly,
   resolveConnection,
+  shopAllowlist,
   shopIdsArg,
   shopNameArg,
   where,
@@ -168,9 +169,10 @@ export function readOfferExport(text: string): OfferExport | undefined {
 export const listOffers: ToolDefinition = defineTool({
   name: 'list_offers',
   title: 'List or export offers in bulk',
-  description: `List offers in bulk, as an export: for an operator every offer changed since a date (updated_from required, at most ${OFFER_EXPORT_MAX_DAYS} days back; optional shop_ids filter), for a seller the shop's own offers. One row per offer with price, stock, state and shop; deleted and inactive offers show in the delta. Use get_product_offers to compare sellers of given products, get_offer for one offer id. Paged: pass nextCursor back as cursor. The delta shows up to limit rows and says how many rows it read, which limit does not reduce.`,
+  description: `List offers in bulk, as an export: for an operator every offer changed since a date (updated_from required, at most ${OFFER_EXPORT_MAX_DAYS} days back; optional shop_ids filter), for a seller the shop's own offers. One row per offer with price, stock, state and shop; deleted and inactive offers show in the delta. Use get_product_offers to compare sellers of given products, get_offer for one offer id. Paged: pass nextCursor back as cursor. The delta shows up to limit rows and, for an operator without a shop restriction, says how many rows it read, which limit does not reduce.`,
   kind: 'read',
   group: 'offers',
+  shopScope: 'filter',
   roles: ['operator', 'seller'],
   cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: input,
@@ -296,9 +298,14 @@ export const listOffers: ToolDefinition = defineTool({
         ? all
         : all.filter((r) => typeof r['shop_id'] === 'number' && ids.includes(r['shop_id']));
     const rows = matched.slice(0, limit);
+    // A grant limited to some shops learns only what matched: the export holds every shop's changes, and its size,
+    // like its truncation, is marketplace-wide information (review core #1).
+    const narrowed = shopAllowlist(conn) !== undefined;
     if (ids !== undefined)
       notes.push(
-        `shop_ids was applied to the ${all.length} row(s) read from the export: Mirakl sends every shop's changes.`,
+        narrowed
+          ? "shop_ids was applied to the export: Mirakl sends every shop's changes, only the shops you may see are counted."
+          : `shop_ids was applied to the ${all.length} row(s) read from the export: Mirakl sends every shop's changes.`,
       );
     if (matched.length > rows.length)
       notes.push(
@@ -306,7 +313,9 @@ export const listOffers: ToolDefinition = defineTool({
       );
     if (read.truncated)
       notes.push(
-        `The export was cut at ${OFFER_EXPORT_MAX_RECORDS} records: more changed offers exist. Move updated_from later to read the rest.`,
+        narrowed
+          ? 'The export was cut short, so this list may be missing some changes. Move updated_from later to read the rest.'
+          : `The export was cut at ${OFFER_EXPORT_MAX_RECORDS} records: more changed offers exist. Move updated_from later to read the rest.`,
       );
     if (read.unparsedPrices > 0)
       notes.push(
@@ -314,17 +323,17 @@ export const listOffers: ToolDefinition = defineTool({
       );
     if (rows.length === 0) notes.push('No offers changed since that date.');
     return shapeResult(ctx, {
-      summary: `${rows.length} of ${matched.length} offer(s) changed since ${args.updated_from} on ${where(conn)}; ${all.length} row(s) read.`,
+      summary: `${rows.length} of ${matched.length} offer(s) changed since ${args.updated_from} on ${where(conn)}${narrowed ? '' : `; ${all.length} row(s) read`}.`,
       notes,
       format,
       blocks: [{ source: 'offers', rows, columns: COLUMNS }],
       structured: {
         connection: conn.name,
         items: rows,
-        rowsRead: all.length,
+        ...(narrowed ? {} : { rowsRead: all.length }),
         rowsMatched: matched.length,
         rowsShown: rows.length,
-        exportTruncated: read.truncated,
+        ...(narrowed ? {} : { exportTruncated: read.truncated }),
         unparsedPrices: read.unparsedPrices,
       },
       meta: { rows: rows.length },

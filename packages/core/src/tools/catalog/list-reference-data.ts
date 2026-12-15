@@ -105,6 +105,7 @@ export const listReferenceData: ToolDefinition = defineTool({
     'List one kind of platform reference data with codes and labels: reasons (refusal, refund, cancellation and incident reason codes), shipping_types, carriers (with their tracking URL templates), offer_states, channels, additional_fields (custom fields per entity) or locales. Use it to decode a code seen in an order, offer or error. Use list_value_lists for attribute value lists. Not paged.',
   kind: 'read',
   group: 'catalog',
+  shopScope: 'global',
   roles: ['operator', 'seller'],
   cost: 1,
   inputSchema: z.object({

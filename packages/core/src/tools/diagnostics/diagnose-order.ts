@@ -18,7 +18,14 @@ import {
 import { cancellationRows, refundRows, safeReasonCode } from '../../mirakl/order-details.ts';
 import { shapeResult } from '../../output/result.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
-import { commercialIdArg, connectionArg, orderIdArg, resolveConnection, where } from '../common.ts';
+import {
+  commercialIdArg,
+  connectionArg,
+  orderIdArg,
+  resolveConnection,
+  shopAllowlist,
+  where,
+} from '../common.ts';
 import { checkTarget, fetchOrders, fetchShipments } from '../orders/fetch.ts';
 
 export type CheckStatus = 'pass' | 'attention' | 'fail' | 'unknown' | 'info';
@@ -233,6 +240,7 @@ export const diagnoseOrder: ToolDefinition = defineTool({
     'Explain what an order is waiting for and what is wrong with it: seller acceptance, customer debit, shipping deadline, open incidents, refunds, line states that disagree, shipped lines without shipments or tracking. Takes an order_id or a commercial_id (all seller orders of a purchase). Returns one row per check: pass, attention, fail, unknown or info. Use get_order for the raw lines and amounts. Not paged.',
   kind: 'read',
   group: 'diagnostics',
+  shopScope: 'check',
   roles: ['operator', 'seller'],
   cost: 2,
   inputSchema: input,
@@ -249,6 +257,8 @@ export const diagnoseOrder: ToolDefinition = defineTool({
     const notes: string[] = [];
     if (read.more)
       notes.push('Only the first 100 shipments were read; the shipments check may be incomplete.');
+    if (shopAllowlist(conn) !== undefined && args.commercial_id !== undefined)
+      notes.push('Only the seller orders of the shops this grant allows are checked.');
     if (arr(orders).length > 1)
       notes.push(`The purchase has ${orders.length} seller orders; each is checked on its own.`);
     return shapeResult(ctx, {

@@ -40,6 +40,7 @@ export const setupTool: ToolDefinition = defineTool({
   kind: 'read',
   group: 'core',
   roles: ['operator', 'seller'],
+  shopScope: 'global',
   cost: 0,
   inputSchema: z.object({}),
   async handler() {
@@ -161,6 +162,7 @@ export function startStdio(
       tools,
       hiddenByBudget: hidden,
       contextFor,
+      // The event carries argument names only, never values (ToolCallEvent.argNames).
       onToolCall: (e) => logger.info('tool call', { ...e }),
     }),
   );

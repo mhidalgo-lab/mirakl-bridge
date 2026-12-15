@@ -50,9 +50,18 @@ export interface Connection {
    * turns it on (ADR-0017).
    */
   readonly accounting?: boolean;
+  /**
+   * Operator role only: the shops this caller may see (a team grant, ADR-0018). Sorted, unique, frozen. Absent: every
+   * shop of the connection. Tools narrow their shop arguments to it and refuse other shops before any request
+   * (docs/dev/tool-conventions.md, "Shop scope").
+   */
+  readonly shopAllowlist?: readonly number[];
   /** Stable id for limiter and token-cache scoping (never the secret). */
   readonly credentialId: string;
 }
+
+/** Most shops one allowlist may hold. */
+export const MAX_SHOP_ALLOWLIST = 1000;
 
 const NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 const LOCALE_RE = /^[a-z]{2,3}(?:_[A-Z]{2})?$/;
@@ -99,6 +108,17 @@ export function connectionProblems(c: Omit<Connection, 'credentialId'>): string[
     if (!Number.isInteger(c.shopId) || c.shopId < 1) problems.push('shop id must be a positive integer');
     if (c.role !== 'seller') problems.push('a shop id only applies to the seller role');
   }
+  if (c.shopAllowlist !== undefined) {
+    const list = c.shopAllowlist;
+    if (c.role !== 'operator') problems.push('a shop allowlist only applies to the operator role');
+    if (!Array.isArray(list) || list.length === 0)
+      problems.push('a shop allowlist must name at least one shop (leave it out for every shop)');
+    else if (list.length > MAX_SHOP_ALLOWLIST)
+      problems.push(`a shop allowlist holds at most ${MAX_SHOP_ALLOWLIST} shops`);
+    else if (list.some((id) => !Number.isInteger(id) || id < 1))
+      problems.push('shop allowlist ids must be positive integers');
+    else if (new Set(list).size !== list.length) problems.push('shop allowlist ids must be unique');
+  }
   if (c.locale !== undefined && !LOCALE_RE.test(c.locale)) problems.push('locale must look like en_US');
   return problems;
 }
@@ -110,7 +130,23 @@ export function makeConnection(
   const c = { ...raw, apiBase: normaliseApiBase(raw.apiBase) };
   const problems = connectionProblems(c);
   if (problems.length > 0) throw new Error(problems.join('; '));
-  return { ...c, credentialId: `connection:${c.name}` };
+  const { shopAllowlist, ...rest } = c;
+  return {
+    ...rest,
+    ...(shopAllowlist === undefined
+      ? {}
+      : { shopAllowlist: Object.freeze([...shopAllowlist].sort((a, b) => a - b)) }),
+    credentialId: `connection:${c.name}`,
+  };
+}
+
+const SHOWN_SHOPS = 20;
+
+/** The allowlist for `whoami`: the ids when few, else a count. Our own configuration, never upstream text. */
+export function describeShops(list: readonly number[]): string {
+  return list.length <= SHOWN_SHOPS
+    ? `granted: ${list.join(', ')}`
+    : `granted: ${list.length} shops (first ${SHOWN_SHOPS}: ${list.slice(0, SHOWN_SHOPS).join(', ')})`;
 }
 
 /** What a connection looks like to an agent: our configuration, never a secret. */
@@ -129,6 +165,7 @@ export function describeConnection(c: Connection): Record<string, string> {
     ...(c.locale === undefined ? {} : { locale: c.locale }),
     customerData: c.customerData === true ? 'shown' : 'hidden',
     accounting: c.accounting === true ? 'on' : 'off',
+    ...(c.shopAllowlist === undefined ? {} : { shops: describeShops(c.shopAllowlist) }),
   };
 }
 

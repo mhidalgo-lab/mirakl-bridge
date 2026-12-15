@@ -6,6 +6,7 @@ import {
   CORE_TOOLS,
   collectPropertyNames,
   inputJsonSchema,
+  SHOP_SCOPES,
   ToolRegistry,
 } from '../src/index.ts';
 import { connect } from './helpers.ts';
@@ -20,6 +21,10 @@ describe('catalogue', () => {
     const r = new ToolRegistry();
     for (const t of CORE_TOOLS) r.register(t);
     expect(r.list()).toHaveLength(CORE_TOOLS.length);
+  });
+
+  it('every tool declares a valid shop scope (the reasons table is checked by scripts/check-shop-scope.ts)', () => {
+    for (const t of CORE_TOOLS) expect(SHOP_SCOPES as readonly string[], t.name).toContain(t.shopScope);
   });
 
   it('every description is purpose-first, bounded, says whether it pages and names a related tool', () => {
@@ -113,6 +118,7 @@ describe('catalogue', () => {
       group: 'orders' as const,
       roles: ['operator' as const],
       cost: 1,
+      shopScope: 'global' as const,
       handler: async () => ({ text: '' }),
     };
     expect(() =>

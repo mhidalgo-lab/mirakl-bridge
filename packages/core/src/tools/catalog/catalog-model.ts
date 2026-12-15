@@ -24,6 +24,7 @@ export const listHierarchies: ToolDefinition = defineTool({
     'List the catalog hierarchies (categories) of the marketplace: code, label, level and parent, below one hierarchy code or the whole tree. Use it to find the category code a product or attribute belongs to. Use list_product_attributes for the attributes required in a category. Not paged.',
   kind: 'read',
   group: 'catalog',
+  shopScope: 'global',
   roles: ['operator', 'seller'],
   cost: 1,
   inputSchema: z.object({
@@ -65,6 +66,7 @@ export const listProductAttributes: ToolDefinition = defineTool({
     'List the product attributes the operator defined, for one hierarchy (category) or all: code, label, type, whether required, the value list a LIST attribute uses, variant flag and hierarchy. Use it when seller products are rejected for a missing or invalid attribute. Use list_value_lists for the allowed values of a list. Not paged.',
   kind: 'read',
   group: 'catalog',
+  shopScope: 'global',
   roles: ['operator', 'seller'],
   cost: 1,
   inputSchema: z.object({
@@ -128,6 +130,7 @@ export const listValueLists: ToolDefinition = defineTool({
     'Show the allowed codes and labels of one enumeration by its code (colours, sizes, materials…), or every enumeration with how many entries it holds. Use it when a seller file is refused because a value is not accepted. Which enumeration a field uses: list_product_attributes. Not paged.',
   kind: 'read',
   group: 'catalog',
+  shopScope: 'global',
   roles: ['operator', 'seller'],
   cost: 1,
   inputSchema: z.object({

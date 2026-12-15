@@ -2,34 +2,34 @@
 
 # Tool reference
 
-Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a call stops when the per-call budget (`MB_CALL_BUDGET`, default 20) runs out.
+Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a call stops when the per-call budget (`MB_CALL_BUDGET`, default 20) runs out. "Shop scope" is how the tool honours a shop allowlist on a team grant (docs/dev/tool-conventions.md).
 
-| Tool | Group | Roles | Cost |
-|---|---|---|---|
-| [`whoami`](#whoami) | core | operator, seller | 2 |
-| [`search_orders`](#search_orders) | orders | operator, seller | 3 |
-| [`get_order`](#get_order) | orders | operator, seller | 5 |
-| [`list_shipments`](#list_shipments) | orders | operator, seller | 1 |
-| [`list_returns`](#list_returns) | orders | operator, seller | 1 |
-| [`diagnose_order`](#diagnose_order) | diagnostics | operator, seller | 2 |
-| [`list_shops`](#list_shops) | shops | operator | 1 |
-| [`get_shop`](#get_shop) | shops | operator, seller | 4 |
-| [`get_product_offers`](#get_product_offers) | offers | operator, seller | 3 |
-| [`get_offer`](#get_offer) | offers | operator, seller | 1 |
-| [`list_offers`](#list_offers) | offers | operator, seller | 3 |
-| [`list_hierarchies`](#list_hierarchies) | catalog | operator, seller | 1 |
-| [`list_product_attributes`](#list_product_attributes) | catalog | operator, seller | 1 |
-| [`list_value_lists`](#list_value_lists) | catalog | operator, seller | 1 |
-| [`list_reference_data`](#list_reference_data) | catalog | operator, seller | 1 |
-| [`list_product_imports`](#list_product_imports) | imports | operator, seller | 3 |
-| [`get_import_status`](#get_import_status) | imports | operator, seller | 2 |
-| [`list_threads`](#list_threads) | messages | operator, seller | 1 |
-| [`get_thread`](#get_thread) | messages | operator, seller | 1 |
-| [`list_accounting_documents`](#list_accounting_documents) | accounting | operator, seller | 3 |
-| [`report_shop_health`](#report_shop_health) | reports | operator | 8 |
-| [`report_import_triage`](#report_import_triage) | reports | operator, seller | 8 |
-| [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | 4 |
-| [`report_what_changed`](#report_what_changed) | reports | operator, seller | 6 |
+| Tool | Group | Roles | Shop scope | Cost |
+|---|---|---|---|---|
+| [`whoami`](#whoami) | core | operator, seller | global | 2 |
+| [`search_orders`](#search_orders) | orders | operator, seller | filter | 3 |
+| [`get_order`](#get_order) | orders | operator, seller | check | 5 |
+| [`list_shipments`](#list_shipments) | orders | operator, seller | hidden | 1 |
+| [`list_returns`](#list_returns) | orders | operator, seller | hidden | 1 |
+| [`diagnose_order`](#diagnose_order) | diagnostics | operator, seller | check | 2 |
+| [`list_shops`](#list_shops) | shops | operator | filter | 1 |
+| [`get_shop`](#get_shop) | shops | operator, seller | filter | 4 |
+| [`get_product_offers`](#get_product_offers) | offers | operator, seller | filter | 3 |
+| [`get_offer`](#get_offer) | offers | operator, seller | check | 1 |
+| [`list_offers`](#list_offers) | offers | operator, seller | filter | 3 |
+| [`list_hierarchies`](#list_hierarchies) | catalog | operator, seller | global | 1 |
+| [`list_product_attributes`](#list_product_attributes) | catalog | operator, seller | global | 1 |
+| [`list_value_lists`](#list_value_lists) | catalog | operator, seller | global | 1 |
+| [`list_reference_data`](#list_reference_data) | catalog | operator, seller | global | 1 |
+| [`list_product_imports`](#list_product_imports) | imports | operator, seller | filter | 3 |
+| [`get_import_status`](#get_import_status) | imports | operator, seller | check | 2 |
+| [`list_threads`](#list_threads) | messages | operator, seller | hidden | 1 |
+| [`get_thread`](#get_thread) | messages | operator, seller | check | 1 |
+| [`list_accounting_documents`](#list_accounting_documents) | accounting | operator, seller | filter | 3 |
+| [`report_shop_health`](#report_shop_health) | reports | operator | filter | 8 |
+| [`report_import_triage`](#report_import_triage) | reports | operator, seller | filter | 8 |
+| [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | filter | 4 |
+| [`report_what_changed`](#report_what_changed) | reports | operator, seller | filter | 6 |
 
 ## whoami
 

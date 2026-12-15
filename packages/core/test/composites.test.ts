@@ -46,6 +46,7 @@ function synthetic(name: string, reads: string[]): ToolDefinition {
     group: 'reports',
     roles: ['operator', 'seller'],
     cost: 1,
+    shopScope: 'filter',
     reads,
     inputSchema: z.object({}),
     async handler() {

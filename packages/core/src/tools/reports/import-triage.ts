@@ -22,7 +22,10 @@ import {
   connectionArg,
   dateTimeArg,
   formatArg,
+  grantedRowsNote,
+  keepGrantedRows,
   limitArg,
+  narrowSingleShop,
   resolveConnection,
   shopIdArg,
   where,
@@ -263,6 +266,7 @@ export const reportImportTriage: ToolDefinition = defineTool({
     'Triage imports that failed or had rejected lines: products and offers (kind picks one, or prices) changed in the last 7 days (or since updated_from, 30 days at most), optionally for one shop. Reads the error reports of the newest limit imports, groups lines by reason (error code, else the masked message) and gives a next step and who must act per group. Lists what it could not read. Cold call: up to 8 Mirakl requests. For one import use get_import_status; to list imports use list_product_imports. Not paged.',
   kind: 'read',
   group: 'reports',
+  shopScope: 'filter',
   roles: ['operator', 'seller'],
   cost: 8,
   reads: ['list_product_imports', 'get_import_status'],
@@ -292,9 +296,12 @@ export const reportImportTriage: ToolDefinition = defineTool({
     const sinceMs = asked === undefined ? now - DEFAULT_WINDOW_DAYS * DAY_MS : Math.max(asked, floor);
     const since = new Date(sinceMs).toISOString();
     const kinds: readonly Kind[] = args.kind === undefined ? ['products', 'offers'] : [args.kind];
-    const shop = args.shop_id === undefined ? {} : { shop_id: args.shop_id };
+    // Shop allowlist: one shop is always named (the import APIs filter by a single shop), never an unfiltered read.
+    const shopFilterId = narrowSingleShop(conn, args.shop_id);
+    const shop = shopFilterId === undefined ? {} : { shop_id: shopFilterId };
     const coverage: CoverageRow[] = [];
     const found: Candidate[] = [];
+    let droppedRows = 0;
 
     for (const kind of kinds) {
       const rows = await readPart(ctx, coverage, `${kind} import list`, 'list_product_imports', async () => {
@@ -316,7 +323,11 @@ export const reportImportTriage: ToolDefinition = defineTool({
               : `Only the first page of ${kind} imports was read.`,
         };
       });
-      if (rows !== undefined) found.push(...candidates(kind, rows));
+      if (rows !== undefined) {
+        const granted = keepGrantedRows(conn, candidates(kind, rows), (c) => c.shop_id);
+        droppedRows += granted.dropped;
+        found.push(...granted.rows);
+      }
     }
     found.sort((a, b) => b.created.localeCompare(a.created));
     const withReport = found.filter((c) => c.report !== undefined);
@@ -457,6 +468,7 @@ export const reportImportTriage: ToolDefinition = defineTool({
           ]
         : []),
       ...(coverageGapNote(coverage) === undefined ? [] : [coverageGapNote(coverage) as string]),
+      ...(droppedRows > 0 ? [grantedRowsNote(droppedRows)] : []),
     ];
     return shapeResult(ctx, {
       summary: nothingRead(coverage)

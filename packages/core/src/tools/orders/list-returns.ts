@@ -17,6 +17,7 @@ import {
   dateTimeArg,
   formatArg,
   notEnabledNote,
+  refuseWhenShopScoped,
   resolveConnection,
   where,
 } from '../common.ts';
@@ -48,11 +49,13 @@ export const listReturns: ToolDefinition = defineTool({
     'List customer returns (RMA requests) across purchases: which items come back and why, with RMA, return state, reason code, order and purchase ids. Filter by purchase, return state or dates. Where the instance lacks the returns feature the answer says so instead of failing. Use get_order with include_returns for a single order. Paged: pass nextCursor back as cursor.',
   kind: 'read',
   group: 'orders',
+  shopScope: 'hidden',
   roles: ['operator', 'seller'],
   cost: 1,
   inputSchema: input,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
+    refuseWhenShopScoped(conn, 'list_returns');
     const { cursor, format, ...question } = args;
     const binding = bindingHash({ tool: 'list_returns', connection: conn.name, ...question });
     // Mirakl sets the page size for returns; the cursor records a nominal one.

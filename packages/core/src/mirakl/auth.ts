@@ -5,23 +5,26 @@
 // expires. Only completed tokens are cached: an in-flight exchange is never shared between calls (L-096).
 import type { ToolContext } from '../context.ts';
 import { ErrorCode, MbError } from '../errors.ts';
-import { readCapped, readJsonPrefix } from '../http/read.ts';
+import { readCapped, readJsonPrefix, throwIfStopped, timeLimitError } from '../http/read.ts';
 import { noRedirects } from '../outbound.ts';
 import { USER_AGENT } from '../version.ts';
 import type { Connection } from './connection.ts';
+import { trimTrailingSlashes } from './endpoints.ts';
 
 /** Renew this long before the token says it expires. */
 export const TOKEN_EXPIRY_MARGIN_MS = 60_000;
 const TOKEN_RESPONSE_BYTES = 65_536;
 /** Shortest lifetime we cache; a shorter one is used for this call only. */
 const MIN_CACHE_MS = 5_000;
+/** The operation code token exchanges carry at the shared gate. */
+export const AUTH_OPERATION = 'AUTH';
 
 /** The token endpoint a connection uses: the configured one, or the loopback test endpoint's `/oauth/token`. */
 export function tokenEndpoint(ctx: ToolContext, conn: Connection): string | undefined {
   if (conn.auth.kind !== 'oauth2') return undefined;
   return ctx.endpointOverride === undefined
     ? conn.auth.tokenUrl
-    : `${ctx.endpointOverride.replace(/\/+$/, '')}/oauth/token`;
+    : `${trimTrailingSlashes(ctx.endpointOverride)}/oauth/token`;
 }
 
 /** Forgets a cached token (after a 401, so the next call exchanges again). */
@@ -32,9 +35,28 @@ export function forgetToken(ctx: ToolContext, conn: Connection): void {
 async function exchange(ctx: ToolContext, conn: Connection): Promise<{ token: string; ttlMs: number }> {
   if (conn.auth.kind !== 'oauth2') throw new Error('exchange() called for a non-OAuth connection');
   const url = tokenEndpoint(ctx, conn) as string;
+  throwIfStopped(ctx.signal);
+  // Exchanges are upstream requests too: paced and counted by the shared gate like any other (operation code AUTH).
+  const release = await ctx.services.upstreamGate?.enter(conn.credentialId, AUTH_OPERATION, ctx.callerKey);
+  try {
+    return await exchangeOnce(ctx, conn, url);
+  } finally {
+    await release?.();
+  }
+}
+
+async function exchangeOnce(
+  ctx: ToolContext,
+  conn: Connection,
+  url: string,
+): Promise<{ token: string; ttlMs: number }> {
+  if (conn.auth.kind !== 'oauth2') throw new Error('exchange() called for a non-OAuth connection');
+  throwIfStopped(ctx.signal);
   ctx.budget.spend(1, 'the OAuth token exchange');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ctx.limits.requestTimeoutMs);
+  const signal =
+    ctx.signal === undefined ? controller.signal : AbortSignal.any([controller.signal, ctx.signal]);
   let res: Response;
   try {
     res = await noRedirects(ctx.services.fetch)(url, {
@@ -49,9 +71,10 @@ async function exchange(ctx: ToolContext, conn: Connection): Promise<{ token: st
         client_id: conn.auth.clientId,
         client_secret: conn.auth.clientSecret.reveal(),
       }).toString(),
-      signal: controller.signal,
+      signal,
     });
   } catch {
+    if (ctx.signal?.aborted) throw timeLimitError();
     throw controller.signal.aborted
       ? new MbError(ErrorCode.UpstreamTimeout, 'The Mirakl authentication server did not answer in time.', {
           hint: 'Try again shortly.',

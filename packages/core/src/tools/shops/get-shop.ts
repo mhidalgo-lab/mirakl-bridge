@@ -7,6 +7,7 @@ import { ACCOUNT, SHOP_DOCUMENTS, SHOPS } from '../../mirakl/operations.ts';
 import { shapeResult } from '../../output/result.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
 import {
+  assertShopGranted,
   connectionArg,
   formatArg,
   notEnabledNote,
@@ -69,13 +70,14 @@ export const getShop: ToolDefinition = defineTool({
     'Show one shop profile: state, closing dates, suspension type, identity-check status, performance indicators (approval rate and delay, response time in hours, grade, evaluations, offers and orders counts) and the documents on file. Missing indicators show as unknown. Give the shop id or its name; list_shops finds ids. Not paged.',
   kind: 'read',
   group: 'shops',
+  shopScope: 'filter',
   roles: ['operator', 'seller'],
   cost: 2 + SHOP_RESOLVE_COST,
   inputSchema: input,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_id', 'shop_name']);
-    const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
+    const shops = await resolveShopFilter(ctx, conn, args, args, args.format, 'one');
     if (shops.kind === 'ambiguous') return shops.output;
     const requested = shops.ids?.[0];
     if (conn.role === 'operator' && requested === undefined) {
@@ -102,6 +104,8 @@ export const getShop: ToolDefinition = defineTool({
         });
       }
       raw = found[0];
+      // Defence in depth for a shop allowlist: the shop answered must be a granted one.
+      assertShopGranted(conn, num(obj(raw)['shop_id']), 'shop');
     }
     const shop = shopDetails(raw);
     const shopId = typeof shop['shop_id'] === 'number' ? shop['shop_id'] : requested;
