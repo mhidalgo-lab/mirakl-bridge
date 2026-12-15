@@ -19,7 +19,14 @@ export {
   type ResolveOptions,
   resolveAccess,
 } from './resolver.ts';
-export { type RotateFailure, type RotateOptions, type RotateResult, rotateCredentials } from './rotate.ts';
+export {
+  ROTATION_STATUS_KEY,
+  type RotateFailure,
+  type RotateOptions,
+  type RotateResult,
+  type RotationStatus,
+  rotateCredentials,
+} from './rotate.ts';
 export { rewrap, seal, sealedVersion, unseal } from './seal.ts';
 export {
   ADMIN_TOKEN_PREFIX,
