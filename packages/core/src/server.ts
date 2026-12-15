@@ -52,6 +52,62 @@ export interface BuildServerOptions {
   readonly hiddenByBudget?: readonly string[];
   /** Host text that says why the budget is what it is (ToolGrants.budgetReason). */
   readonly budgetReason?: string;
+  /**
+   * The one JSON-RPC request this server will answer (HTTP, stateless: one message per request). Only what that
+   * method can reach is registered, which saves the CPU of building the rest (P3-13). Absent: everything.
+   */
+  readonly scope?: RequestScope;
+}
+
+/** What one request asks for: its JSON-RPC method and, for `tools/call`, the tool name. */
+export interface RequestScope {
+  readonly method: string;
+  readonly tool?: string;
+}
+
+/** The scope of a parsed JSON-RPC body, or undefined when it is not one request (then everything is built). */
+export function requestScopeOf(body: unknown): RequestScope | undefined {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const { method, params } = body as { method?: unknown; params?: unknown };
+  if (typeof method !== 'string') return undefined;
+  const tool =
+    method === 'tools/call' && params !== null && typeof params === 'object'
+      ? (params as { name?: unknown }).name
+      : undefined;
+  return typeof tool === 'string' ? { method, tool } : { method };
+}
+
+interface Parts {
+  /** `all` tools, only the `one` named by the scope, or `none`. */
+  readonly tools: 'all' | 'one' | 'none';
+  readonly prompts: boolean;
+  readonly resources: boolean;
+}
+
+const EVERYTHING: Parts = { tools: 'all', prompts: true, resources: true };
+
+/**
+ * What a method can reach. Anything not listed (initialize, ping, notifications, discovery, an unknown method) gets
+ * everything, so capabilities and errors are exactly those of a full server.
+ */
+function partsFor(scope: RequestScope | undefined): Parts {
+  switch (scope?.method) {
+    case 'tools/call':
+      return { tools: scope.tool === undefined ? 'all' : 'one', prompts: false, resources: false };
+    case 'tools/list':
+      return { tools: 'all', prompts: false, resources: false };
+    case 'prompts/list':
+    case 'prompts/get':
+      return { tools: 'none', prompts: true, resources: false };
+    case 'completion/complete':
+      return { tools: 'none', prompts: true, resources: true };
+    case 'resources/list':
+    case 'resources/read':
+    case 'resources/templates/list':
+      return { tools: 'none', prompts: false, resources: true };
+    default:
+      return EVERYTHING;
+  }
 }
 
 type JsonSchemaOptions = Parameters<StandardSchemaWithJSON['~standard']['jsonSchema']['input']>[0];
@@ -152,7 +208,9 @@ export function buildMcpServer({
   onToolCall,
   hiddenByBudget = [],
   budgetReason,
+  scope,
 }: BuildServerOptions): McpServer {
+  const parts = partsFor(scope);
   const server = new McpServer(
     { name: info.name, version: info.version },
     { capabilities: { tools: { listChanged: false } }, instructions: SERVER_INSTRUCTIONS },
@@ -163,7 +221,9 @@ export function buildMcpServer({
     hiddenByBudget: [...hiddenByBudget].sort(),
     ...(budgetReason === undefined ? {} : { budgetReason }),
   });
-  for (const def of tools) {
+  const registered =
+    parts.tools === 'all' ? tools : parts.tools === 'one' ? tools.filter((t) => t.name === scope?.tool) : [];
+  for (const def of registered) {
     server.registerTool(
       def.name,
       {
@@ -249,7 +309,7 @@ export function buildMcpServer({
     }
     return z.object(shape);
   };
-  for (const prompt of availablePrompts(granted)) {
+  for (const prompt of parts.prompts ? availablePrompts(granted) : []) {
     server.registerPrompt(
       prompt.id,
       {
@@ -274,7 +334,7 @@ export function buildMcpServer({
       }) as never,
     );
   }
-  for (const res of RESOURCES) {
+  for (const res of parts.resources ? RESOURCES : []) {
     server.registerResource(
       res.id,
       res.uri,
