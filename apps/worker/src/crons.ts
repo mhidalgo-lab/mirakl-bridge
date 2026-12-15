@@ -14,7 +14,8 @@ export const PURGE_HOUR_UTC = 3;
 
 /**
  * Whether a run purges: the first run of the purge hour (minute 0 to 9) of the regular trigger, and every run of any
- * other cron (a manual trigger, or a deployment that kept an older daily cron).
+ * other cron string (a deployment that kept an older daily cron, or a manual trigger given another or an empty cron).
+ * A manual trigger with the regular cron string behaves like a regular run.
  */
 export function purgesOn(cron: string, scheduledTime: number): boolean {
   if (cron !== SCHEDULE_CRON) return true;

@@ -87,7 +87,7 @@ export async function runScheduled(
   const { logger } = runtime;
   const now = runtime.deps.clock.now();
   let failure: unknown;
-  // Every run does a rotation step; the 03:00 UTC run (and any other cron, such as a manual trigger) purges too. One job
+  // Every run does a rotation step; the 03:00 UTC run (and a run of any other cron string) purges too. One job
   // failing never stops the other: the error is thrown at the end so the invocation shows as failed.
   if (purgesOn(controller.cron, controller.scheduledTime)) {
     try {

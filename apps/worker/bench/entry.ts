@@ -91,6 +91,16 @@ async function seed(
   return Response.json({ slug, token });
 }
 
+/** Compares two strings in constant time (their SHA-256 digests, byte by byte). */
+async function sameSecret(given: string, expected: string): Promise<boolean> {
+  const digest = async (v: string) =>
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  const [a, b] = await Promise.all([digest(given), digest(expected)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= (a[i] as number) ^ (b[i] as number);
+  return diff === 0;
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const boot = await isolate.get(env);
@@ -101,7 +111,7 @@ export default {
       if (
         request.method !== 'POST' ||
         expected.length < 32 ||
-        request.headers.get('x-bench-token') !== expected
+        !(await sameSecret(request.headers.get('x-bench-token') ?? '', expected))
       )
         return new Response('not found', { status: 404 });
       return seed(env, boot.runtime.storage);

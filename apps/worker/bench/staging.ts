@@ -53,6 +53,11 @@ const stopTail = (): void => {
   }
 };
 process.on('exit', stopTail); // also on an error below
+for (const signal of ['SIGINT', 'SIGTERM'] as const)
+  process.on(signal, () => {
+    stopTail();
+    process.exit(130);
+  });
 
 let raw = '';
 tail.stdout.on('data', (d: Buffer) => {
