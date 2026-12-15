@@ -1,0 +1,70 @@
+# Limits of the Worker on Cloudflare
+
+How the Worker stays inside Cloudflare's limits and holds people and credentials to theirs. The contracts (setting
+and binding names) are in [ADR-0020](../adr/0020-worker-limits.md); the platform figures and their public sources are in
+[RESEARCH.md](../RESEARCH.md#cloudflare-platform-limits-phase-3).
+
+## Pick the plan: `MB_PLAN`
+
+Set `MB_PLAN` to `free` (the default) or `paid`, matching the Workers plan of your account.
+
+| | Free | Paid |
+|---|---|---|
+| Upstream requests per tool call (`MB_CALL_BUDGET`) | 5 | 20 by default, up to 100 |
+| Largest upstream response (`MB_LIMITS_RESPONSE_BYTES`) | 1 MiB | 4 MiB by default, up to 16 MiB |
+
+One tool call is one Worker invocation, and a Free invocation may make 50 subrequests, platform calls such as D1
+queries included. A call costs about 5 D1 queries and 6 more for every request it makes to Mirakl, so the budget is
+sized to keep the worst case (every request answered 429, the first call of a token) under the limit. Tools that can
+need more requests than the budget are not offered; ask `whoami` which ones and why. On Free, `report_shop_health`,
+`report_import_triage` and `report_what_changed` are among them: they need `MB_PLAN=paid`.
+
+`MB_CALL_BUDGET` and `MB_LIMITS_RESPONSE_BYTES` may lower what the preset gives, never raise it: a value above the
+ceiling stops the Worker with a message that names the setting. Free also has 100,000 D1 rows written a day; a call
+writes roughly 15 rows, so the allowance is around 6,000 calls a day before D1 refuses writes.
+
+## What holds across isolates
+
+Cloudflare runs your Worker in many isolates at once, and none can see another's memory, so every limit that must hold
+for a team lives in D1: the per-person (300 a minute) and per-device (120 a minute) request limits, the failed
+authentication limit per client address, and, per Mirakl credential, the number of requests in flight, the pacing
+window per operation, each person's share of it and the pause after a Mirakl 429. `apps/worker/test/two-isolates.test.ts`
+runs two separate Workers on one database and checks each of them.
+
+## Throttle before authentication (optional)
+
+Requests that fail authentication still cost D1 queries. Two layers can refuse a flood before that:
+
+1. **A rate limiting rule of your zone (WAF)**, for Workers behind a custom domain. In the dashboard, Security, WAF, Rate
+   limiting rules, create a rule such as: when the URI path starts with `/w/` or `/admin/`, count requests by IP
+   address, 100 requests per 10 seconds, action Block for 10 seconds (the 429 comes from Cloudflare, before the Worker
+   and D1). The `workers.dev` address has no zone, so use the binding below there. The numbers are a starting point:
+   people behind one office address share it, so keep the limit well above what your team does together.
+2. **The Rate Limiting binding of the Worker.** Add to the deployed Worker configuration:
+
+   ```jsonc
+   "ratelimits": [
+     { "name": "EDGE_RATE_LIMIT", "namespace_id": "1001", "simple": { "limit": 600, "period": 60 } }
+   ]
+   ```
+
+   The Worker then asks the binding before it boots, keyed by `CF-Connecting-IP`, and answers 429 `MB_RATE_LIMITED`
+   with `Retry-After: 10` when it says no. The counters are per Cloudflare location and approximate; the binding is a
+   flood guard, not an accounting system. Without the binding nothing changes.
+
+A request refused by either layer never reaches D1.
+
+## Exact per-credential limits (optional)
+
+When several people share one operator credential heavily, put its gate state in a Durable Object instead of D1: an
+object per credential handles one request at a time, so concurrency and pacing are exact and cost no D1 queries (a
+tool call then costs the 5 fixed ones however many requests it makes). Bind a SQLite-backed `CredentialLimiter` class as
+`LIMITER`:
+
+```jsonc
+"durable_objects": { "bindings": [{ "name": "LIMITER", "class_name": "CredentialLimiter" }] },
+"migrations": [{ "tag": "v1", "new_sqlite_classes": ["CredentialLimiter"] }]
+```
+
+It is off by default. Durable Objects have their own billing (requests and SQLite rows); see Cloudflare's pricing page.
+If an object cannot be reached, requests that need it are refused with `MB_RATE_LIMITED`, never sent unchecked.
