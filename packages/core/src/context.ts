@@ -5,7 +5,6 @@
 import type { TtlCache } from './cache.ts';
 import { ErrorCode, MbError } from './errors.ts';
 import type { ToolGrants } from './grants.ts';
-import type { LimiterPool } from './http/limiter.ts';
 import type { Logger } from './logger.ts';
 import type { ConnectionSet } from './mirakl/connection.ts';
 import type { FetchLike } from './outbound.ts';
@@ -26,6 +25,11 @@ export const webCryptoRandom: Random = Object.freeze({
 
 export interface Limiter {
   run<T>(task: () => Promise<T>): Promise<T>;
+}
+
+/** Where a call finds the in-process limiter of a credential (`LimiterPool`, or `UNQUEUED_LIMITERS` on Workers). */
+export interface LimiterSource {
+  for(credentialId: string): Limiter;
 }
 
 /** Limits, with units in the names. A host may tighten them; nothing raises them past the hard maximums. */
@@ -120,7 +124,7 @@ export interface UpstreamGate {
  * request data or results. */
 export interface SharedServices {
   readonly fetch: FetchLike;
-  readonly limiters: LimiterPool;
+  readonly limiters: LimiterSource;
   /** Reference data that is the same for every caller of a connection (locales, states), keyed by connection. */
   readonly metadataCache: TtlCache<unknown>;
   /** OAuth access tokens, keyed by credential id; completed tokens only (auth.ts). */

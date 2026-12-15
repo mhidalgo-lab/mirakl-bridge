@@ -208,3 +208,15 @@ output and the server log are scanned for the keys and tokens the session handle
 fingerprints and have no purge, though the audit log has one: retention has to be decided for every table that holds
 identifiers, including the ones that look like plumbing. *Open:* recorded for the Phase 2 review
 ([security/data-protection.md](security/data-protection.md)).
+
+**L-219 Single-flight without a shared promise.** On Workers the usual single-flight (keep the pending boot promise
+and let every request await it) is exactly the cross-request promise L-201 forbids. Keep the completed result in a
+field, and let a request that finds a boot in progress poll that field on its own timers, then boot by itself after a
+short wait; a failed boot is a field too, with a growing pause. The same rule removes in-process FIFO queues where one
+request waits for another's release: on Workers the shared leases in storage keep the cap instead. *Applied:*
+`IsolateBoot` (`apps/worker/src/boot.ts`), `UNQUEUED_LIMITERS` (`packages/core/src/http/limiter.ts`), ADR-0019.
+
+**L-220 Make a shared suite portable by swapping one import, not by forking it.** The Phase 2 HTTP suites build every
+app through `openSqliteStorage(':memory:')`; the Worker's test project aliases that one module to a D1 shim that empties
+the database per harness, and the same 13 suites run on workerd unchanged. *Applied:* `apps/worker/vitest.config.ts`,
+`apps/worker/test/d1-shim.ts`.

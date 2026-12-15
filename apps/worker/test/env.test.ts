@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from 'vitest';
+import { parseWorkerEnv, WorkerConfigError } from '../src/env.ts';
+
+const KEY = 'v1:Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5';
+const base = { MB_PUBLIC_URL: 'https://bridge.example.test', MB_MASTER_KEY: KEY };
+
+describe('parseWorkerEnv', () => {
+  it('reads the settings and fills the serve defaults', () => {
+    const c = parseWorkerEnv({ ...base, DB: {} as never, OTHER_BINDING: 1 });
+    expect(c.app.publicUrl).toBe('https://bridge.example.test');
+    expect(c.app.allowPrivateAddresses).toBe(false);
+    expect(c.app.rateLimits.perUserPerMinute).toBe(300);
+    expect(c.app.auditRetentionDays).toBe(90);
+    expect(c.masterKey).toBe(KEY);
+    expect(c.logLevel).toBe('info');
+  });
+
+  it('reads JSON vars (numbers and booleans) as text', () => {
+    const c = parseWorkerEnv({ ...base, MB_CALL_BUDGET: 8, MB_PASS_THROUGH: true });
+    expect(c.app.limits.callBudget).toBe(8);
+    expect(c.app.passThrough).toBe(true);
+  });
+
+  it('refuses serve-only settings with the reason', () => {
+    expect(() => parseWorkerEnv({ ...base, MB_DATABASE: '/x.db' })).toThrow(
+      /MB_DATABASE is not a Worker setting: .*D1/,
+    );
+    expect(() => parseWorkerEnv({ ...base, MB_TRUSTED_PROXIES: '10.0.0.1' })).toThrow(/CF-Connecting-IP/);
+  });
+
+  it('refuses unknown MB_ names and lists the valid ones', () => {
+    expect(() => parseWorkerEnv({ ...base, MB_API_KEY: 'x' })).toThrow(
+      /Unknown setting MB_API_KEY\. Valid: MB_MASTER_KEY/,
+    );
+  });
+
+  it('needs a public URL that is an origin', () => {
+    expect(() => parseWorkerEnv({ MB_MASTER_KEY: KEY })).toThrow(/MB_PUBLIC_URL is not set/);
+    expect(() => parseWorkerEnv({ ...base, MB_PUBLIC_URL: 'https://x.example.test/path' })).toThrow(
+      /without a path/,
+    );
+  });
+
+  it('keeps the test endpoint to test mode and loopback', () => {
+    expect(() => parseWorkerEnv({ ...base, MB_TEST_ENDPOINT: 'http://127.0.0.1:9' })).toThrow(/MB_TEST_MODE/);
+    expect(() =>
+      parseWorkerEnv({ ...base, MB_TEST_MODE: 'true', MB_TEST_ENDPOINT: 'https://evil.example.test' }),
+    ).toThrow(/loopback/);
+  });
+
+  it('never puts a value in a message', () => {
+    const secretish = 'not-a-number-s3cr3t';
+    try {
+      parseWorkerEnv({ ...base, MB_CALL_BUDGET: secretish });
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(WorkerConfigError);
+      expect(String((e as Error).message)).not.toContain(secretish);
+    }
+  });
+});

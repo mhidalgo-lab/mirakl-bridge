@@ -1,0 +1,21 @@
+// The Worker's configuration for local development and tests. `pnpm cf:setup` writes the deployed one
+// (wrangler.deploy.jsonc, git-ignored) with your D1 database id and public URL. Secrets (MB_MASTER_KEY) are never here.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mirakl-bridge",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mirakl-bridge",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "triggers": { "crons": ["17 3 * * *"] },
+  "vars": {
+    "MB_PUBLIC_URL": "http://127.0.0.1:8787"
+  }
+}

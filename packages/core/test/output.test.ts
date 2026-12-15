@@ -65,4 +65,12 @@ describe('redact', () => {
     );
     expect(text).not.toMatch(/abcdef123456|abcdefghijk|eyJhbGci|AAA/);
   });
+
+  it("removes this server's device and admin tokens from free text", () => {
+    const device = `mbd_${'A1b2C3d4E5'.repeat(4)}xyz`;
+    const admin = `mba_${'z9Y8x7W6v5'.repeat(4)}-_q`;
+    const text = redact(`row value ${device} and (${admin}).`);
+    expect(text).toBe('row value [REDACTED_TOKEN] and ([REDACTED_TOKEN]).');
+    expect(redact('mbd_short')).toBe('mbd_short');
+  });
 });

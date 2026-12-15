@@ -2,7 +2,7 @@
 // What the host (the `serve` command on Node, the Worker in Phase 3) hands the app. The app keeps no module state:
 // everything a request needs comes from here or from storage (ADR-0005, AGENTS.md rule 3).
 import type { Keyring } from '@mirakl-bridge/auth';
-import type { Clock, FetchLike, Limits, Logger, Random } from '@mirakl-bridge/core';
+import type { Clock, FetchLike, GatePolicy, Limits, Logger, Random } from '@mirakl-bridge/core';
 import type { Storage } from '@mirakl-bridge/storage';
 
 /** Per-person and per-device request limits of this server (P2-07), per minute. */
@@ -69,4 +69,15 @@ export interface AppDeps {
    * (one per minute). IPv6 clients are bucketed by /64. Nothing else keys a lock-out on an address.
    */
   readonly clientAddress?: (request: Request, env: unknown) => string | undefined;
+  /**
+   * Host hook: whether a request may wait in an in-process queue until another request's upstream call ends. Node:
+   * yes (the default). Workers: no, because a promise must not cross a request boundary (L-201); there every upstream
+   * request runs at once and the shared gate's leases in storage keep the per-credential concurrency cap.
+   */
+  readonly queueAcrossRequests?: boolean;
+  /**
+   * Host tuning of the shared upstream gate (P2-07). Workers: a lease lives only a little longer than one upstream
+   * request, because a cancelled invocation may never release it, and waiting requests poll storage less often.
+   */
+  readonly gate?: Pick<GatePolicy, 'leaseTtlMs' | 'maxWaitMs' | 'pollMs'>;
 }

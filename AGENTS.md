@@ -9,16 +9,18 @@ Rules for anyone changing this repository, human or coding agent. They hold unle
 | `packages/core` | Everything domain and MCP: Mirakl REST client, auth, operation catalogue, tools, output contract, shared upstream gate. **Web runtime only.** |
 | `packages/storage` | Records, schema, forward-only migrations and every query over a small `SqlDriver`. **Web runtime only.** |
 | `packages/storage-sqlite` | The `node:sqlite` driver (Node). |
+| `packages/storage-d1` | The Cloudflare D1 driver. **Web runtime only.** |
 | `packages/auth` | Secret sealing (envelope encryption), master keys, device and admin tokens, the permission resolver. **Web runtime only.** |
 | `packages/http-app` | The Hono app of the team server: MCP endpoints, token auth, limits, audit, pass-through, admin API. **Web runtime only.** |
 | `apps/cli` | `mirakl-bridge`, the published npm package: config, stdio, `doctor`, snippets, `serve`, `admin`. Bundles the packages above. |
+| `apps/worker` | The team server on Cloudflare Workers + D1 (ADR-0019); its tests run under workerd (`--project worker`). Not published to npm. |
 | `plugins/mirakl-bridge` | Claude Code plugin: `.mcp.json` (generated), commands, skills. |
 | `docker/` | Dockerfile of the team server image (distroless, non-root, read-only root); `pnpm smoke:docker`. |
 | `live/` | Read-only checks against a real test instance (`MB_LIVE_*`), run by people with access. |
 | `scripts/` | Repository checks, release, evals, smoke tests, `check:guide`. |
 | `docs/` | Roadmap, architecture, ADRs, research, threat model, security inventories, guides, task files. |
 
-Planned (docs/ROADMAP.md): `apps/worker` (Cloudflare) and a D1 driver (Phase 3), identity and admin panel (Phase 4).
+Planned (docs/ROADMAP.md): identity and admin panel (Phase 4).
 
 ## Commands
 

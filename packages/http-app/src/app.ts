@@ -60,6 +60,13 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
     });
     const run = next();
     run.catch(() => undefined);
+    // On Workers, work still running when the response goes out (a timed-out call's lease release and audit rows) or
+    // when the client goes away is cancelled unless registered: hand it to waitUntil. Node has no execution context.
+    try {
+      c.executionCtx.waitUntil(run.catch(() => undefined));
+    } catch {
+      // no execution context: the process keeps running
+    }
     try {
       await Promise.race([run, timeout]);
     } finally {

@@ -87,12 +87,12 @@ Same Hono app and core on Workers. No in-flight I/O shared between requests (L-2
 
 | ID | Task | Priority | Depends on | Status |
 |---|---|---|---|---|
-| P3-01 | [Worker entry, bindings and boot single-flight](tasks/phase-3/P3-01-worker-entry-bindings-and-boot-single-flight.md) | high | P2-18 | todo |
-| P3-02 | [D1 adapter and shared migration runner](tasks/phase-3/P3-02-d1-adapter-and-shared-migration-runner.md) | high | P3-01 | todo |
+| P3-01 | [Worker entry, bindings and boot single-flight](tasks/phase-3/P3-01-worker-entry-bindings-and-boot-single-flight.md) | high | P2-18 | done |
+| P3-02 | [D1 adapter and shared migration runner](tasks/phase-3/P3-02-d1-adapter-and-shared-migration-runner.md) | high | P3-01 | done |
 | P3-03 | [Workers limit presets and per-call budgets](tasks/phase-3/P3-03-workers-limit-presets-and-per-call-budgets.md) | high | P3-01 | todo |
 | P3-04 | [Rate limiting on Workers](tasks/phase-3/P3-04-rate-limiting-on-workers.md) | high | P3-02 | todo |
 | P3-05 | [Cloudflare setup script](tasks/phase-3/P3-05-cloudflare-setup-script.md) | medium | P3-01, P3-02 | todo |
-| P3-06 | [Worker test suite (workerd)](tasks/phase-3/P3-06-worker-test-suite-workerd.md) | high | P3-01 | todo |
+| P3-06 | [Worker test suite (workerd)](tasks/phase-3/P3-06-worker-test-suite-workerd.md) | high | P3-01 | done |
 | P3-07 | [Cloudflare docs (deploy, limits, costs, custom domain)](tasks/phase-3/P3-07-cloudflare-docs-deploy-limits-costs-custom-domain.md) | medium | P3-05 | todo |
 | P3-08 | [Scheduled jobs: audit purge and key rotation on D1](tasks/phase-3/P3-08-scheduled-jobs-audit-purge-and-key-rotation.md) | medium | P3-02 | todo |
 | P3-09 | [CPU benchmark and cost check](tasks/phase-3/P3-09-cpu-benchmark-and-cost-check.md) | medium | P3-06 | todo |
