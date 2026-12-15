@@ -5,7 +5,7 @@
 // Other processes wait up to the busy timeout. DatabaseSync is synchronous: a waiting lock blocks this process's event
 // loop for at most that long.
 
-import { closeSync, existsSync, openSync } from 'node:fs';
+import { closeSync, openSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import {
   createSqlStorage,
@@ -25,8 +25,9 @@ export function openSqliteDriver(path: string, options: SqliteOptions = {}): Sql
   const busy = options.busyTimeoutMs ?? 5000;
   if (!Number.isInteger(busy) || busy < 0)
     throw new RangeError('busyTimeoutMs must be a non-negative integer');
-  if (path !== ':memory:' && !existsSync(path)) {
-    // A new database file is private to the server's user. SQLite gives its -wal and -shm files the same mode.
+  if (path !== ':memory:') {
+    // Create-if-missing in one call (O_CREAT, no separate existence check): a new database file is private to the
+    // server's user, an existing one keeps its mode. SQLite gives its -wal and -shm files the same mode.
     closeSync(openSync(path, 'a', 0o600));
   }
   const db = new DatabaseSync(path);
