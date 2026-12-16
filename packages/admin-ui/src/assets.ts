@@ -2,6 +2,7 @@
 // Static assets of the panel (P4-03): compiled into the bundle (`assets.generated.ts`) so `serve` and the Worker serve
 // the same bytes without a file system or a static-assets binding.
 import { GENERATED_ASSETS } from './assets.generated.ts';
+import { PERMISSIONS_POLICY } from './headers.ts';
 
 export interface StaticAsset {
   /** Published file name, with a content hash (`panel.<hash>.css`). */
@@ -40,6 +41,8 @@ export function assetResponse(pathname: string): Response | undefined {
       'Content-Type': asset.type,
       'Cache-Control': ASSET_CACHE_CONTROL,
       'X-Content-Type-Options': 'nosniff',
+      'Permissions-Policy': PERMISSIONS_POLICY,
+      'Cross-Origin-Resource-Policy': 'same-origin',
     },
   });
 }

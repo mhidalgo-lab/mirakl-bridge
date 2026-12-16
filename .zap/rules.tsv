@@ -1,0 +1,6 @@
+# ZAP baseline rules (zap-baseline.py -c): ID, IGNORE|WARN|FAIL, optional name. Only justified IGNOREs; see docs/dev/testing.md.
+10024	IGNORE	(Sensitive Information in URL: the audit and token filters carry person and workspace ids such as ?user=usr_..., which are not secrets, never credentials; the alert is the parameter name "user")
+10027	IGNORE	(Suspicious Comments: matches ordinary words in our own 40-line panel.js, which holds no comments with credentials or TODOs)
+10049	IGNORE	(Non-Storable Content: every panel page is Cache-Control no-store on purpose, because pages carry CSRF tokens and one-time secrets)
+10112	IGNORE	(Session Management Response Identified: informational; the sign-in start and callback set the session cookies by design, HttpOnly and SameSite=Lax)
+10031	IGNORE	(User Controllable HTML Element Attribute: filter forms echo a valid filter value into its input; Hono JSX escapes every attribute, a hostile value is not reflected at all, and the CSP forbids inline script and handlers; pages.test.tsx renders hostile strings in every field)
