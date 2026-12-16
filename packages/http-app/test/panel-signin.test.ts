@@ -57,6 +57,10 @@ describe('the sign-in page', () => {
       expect(r.headers.get('referrer-policy'), path).toBe('same-origin');
       expect(r.headers.get('x-content-type-options'), path).toBe('nosniff');
       expect(r.headers.get('x-frame-options'), path).toBe('DENY');
+      expect(r.headers.get('permissions-policy'), path).toContain('camera=()');
+      expect(r.headers.get('cross-origin-opener-policy'), path).toBe('same-origin');
+      expect(r.headers.get('cross-origin-embedder-policy'), path).toBe('require-corp');
+      expect(r.headers.get('cross-origin-resource-policy'), path).toBe('same-origin');
     }
   });
 

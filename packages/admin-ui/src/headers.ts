@@ -13,6 +13,9 @@ export const PANEL_CSP: string = [
   "base-uri 'none'",
 ].join('; ');
 
+/** Browser features the panel never uses, switched off (found by the ZAP baseline scan). */
+export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
+
 /**
  * Headers a panel page sets itself. `no-store` because pages carry CSRF tokens and one-time secrets. The referrer policy
  * is `same-origin`, not `no-referrer`: with `no-referrer` browsers send `Origin: null` on every form POST (Fetch
@@ -26,5 +29,9 @@ export function panelHeaders(): Record<string, string> {
     'Referrer-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
+    'Permissions-Policy': PERMISSIONS_POLICY,
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Embedder-Policy': 'require-corp',
+    'Cross-Origin-Resource-Policy': 'same-origin',
   };
 }

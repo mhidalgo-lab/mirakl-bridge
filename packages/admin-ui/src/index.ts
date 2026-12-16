@@ -88,7 +88,7 @@ export {
   flashFromQuery,
   flashLocation,
 } from './flash.ts';
-export { PANEL_CSP, panelHeaders } from './headers.ts';
+export { PANEL_CSP, PERMISSIONS_POLICY, panelHeaders } from './headers.ts';
 export { localHref, tryLocalHref } from './href.ts';
 export {
   type AccountWorkspaceItem,
