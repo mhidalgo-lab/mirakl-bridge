@@ -117,6 +117,10 @@ describe('admin: user erase (against a stub of POST /users/:id/erase)', () => {
         role: 'member',
         disabledAt: 1,
       });
+    if (req.method === 'POST' && req.url === `/admin/api/v1/users/${ID}/unbind`) {
+      res.writeHead(204);
+      return res.end();
+    }
     res.writeHead(404, { 'content-type': 'application/json' });
     res.end('{"error":{"code":"MB_NOT_FOUND","message":"x"}}');
   });
@@ -126,6 +130,15 @@ describe('admin: user erase (against a stub of POST /users/:id/erase)', () => {
   });
   afterAll(() => server.close());
   const env = () => ({ ...ENV, MB_ADMIN_URL: url, MB_ADMIN_TOKEN: 'mba_stub' });
+
+  it('user unbind posts to the unbind route by email and says so', async () => {
+    calls.length = 0;
+    const r = await cli(['admin', 'user', 'unbind', '--user', 'grace@harbor-lane.example'], env());
+    expect(r.code).toBe(0);
+    expect(calls.at(-1)).toBe(`POST /admin/api/v1/users/${ID}/unbind`);
+    expect(r.out).toMatch(/Unbound/);
+    expect((await cli(['admin', 'user', 'unbind'], env())).err).toMatch(/--user is required/);
+  });
 
   it('with --yes erases by email and prints the user, as JSON on request', async () => {
     calls.length = 0;

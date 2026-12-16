@@ -261,12 +261,20 @@ mirakl-bridge admin user list
 To stop someone's access without erasing them, use `user update <email> --disabled` (reversible) or
 `token revoke`. What erasure does and does not remove is in [data protection](../security/data-protection.md).
 
+To make someone sign in again from scratch, unbind their identity: `mirakl-bridge admin user unbind --user EMAIL`
+removes the stored sign-in identity and ends their browser sessions; their next sign-in binds again by verified email.
+Admins can do this for members, owners for anyone. The panel's Users page offers the same.
+
 ## 7. Devices and tokens
 
 Each person gets one device token per device, for one workspace. Tokens are shown **once**, when they are made: the
 server keeps only a hash, so a lost token is replaced, not recovered. They expire after 90 days unless you say
 `--expires-days N`. A person can hold at most 10 live device tokens. To revoke, use the token's id from `token list`;
-revoking is immediate. Disabling a user or removing a grant also stops their tokens at once, and deleting a workspace
+revoking is immediate. A person can be given at most 20 device tokens an hour. Making a token **for someone else** is
+owner-only (the CLI needs an owner's admin token, the panel asks the owner to sign in again); admins make tokens for
+themselves only, and on a `personal` workspace (bring your own key) nobody makes a token for another person: each person
+creates their own under Account, because it runs on their own Mirakl key. Revoked and expired tokens are deleted when the
+audit retention has passed. Demoting an admin to member revokes their admin tokens. Disabling a user or removing a grant also stops their tokens at once, and deleting a workspace
 revokes its tokens.
 
 Hand the token to the person through your own channel (a password manager's share, not chat or email), and ask them to

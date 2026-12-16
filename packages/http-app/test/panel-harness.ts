@@ -58,6 +58,10 @@ export async function panel(
         ? P
         : never
       : never;
+    /** The fake instance's options (hostile upstream text, errors). */
+    fake?: NonNullable<Parameters<typeof harness>[0]>['fake'];
+    /** A storage to use instead of a fresh in-memory one (to count queries). */
+    storage?: NonNullable<Parameters<typeof harness>[0]>['storage'];
   } = {},
 ): Promise<Panel> {
   let h!: Harness;
@@ -68,6 +72,8 @@ export async function panel(
     identityFetch: idp.fetch,
     ...(options.pages === undefined ? {} : { pages: options.pages }),
     ...(options.clientAddress === undefined ? {} : { clientAddress: options.clientAddress }),
+    ...(options.fake === undefined ? {} : { fake: options.fake }),
+    ...(options.storage === undefined ? {} : { storage: options.storage }),
   });
   const seen: string[] = [];
   const p: Panel = Object.assign(h, {

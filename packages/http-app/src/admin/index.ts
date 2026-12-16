@@ -9,6 +9,7 @@ import { bootstrapRoute } from './bootstrap-link.ts';
 import { credentialRoutes } from './credentials.ts';
 import { ApiError } from './errors.ts';
 import { instanceRoutes } from './instances.ts';
+import { personalKeyRoutes } from './personal-keys.ts';
 import { tokenRoutes } from './tokens.ts';
 import { userRoutes } from './users.ts';
 import { workspaceRoutes } from './workspaces.ts';
@@ -24,6 +25,7 @@ export function adminApi(deps: AppDeps, services: SharedServices): Hono {
   instanceRoutes(router);
   credentialRoutes(router);
   workspaceRoutes(router);
+  personalKeyRoutes(router);
   tokenRoutes(router);
 
   app.notFound((c) => {

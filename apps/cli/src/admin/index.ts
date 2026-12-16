@@ -25,6 +25,8 @@ export const ADMIN_USAGE = `Usage: mirakl-bridge admin <resource> <verb> [option
 Targets: the local database (MB_DATABASE + MB_MASTER_KEY; default) or a remote server (MB_ADMIN_URL + MB_ADMIN_TOKEN,
 or --remote). --json prints the API's JSON. Secrets are read from standard input (--secret-stdin) or from a named
 environment variable (--secret-env NAME), never from the command line.
+Device tokens: \`token create --user\` for another person needs an owner's admin token, and nobody makes a device token for
+another person on a personal workspace; admins create their own only.
 
 Setup (local only):
   admin init --name NAME --email EMAIL [--token-only]   Create the first owner and print their admin token once

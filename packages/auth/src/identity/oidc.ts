@@ -64,6 +64,15 @@ export interface OidcProviderOptions {
    * fixed instead, so a discovery document cannot widen the allow-list.
    */
   readonly allowDiscoveredHosts?: boolean;
+  /**
+   * Store the identity subject as `<issuer>|<sub>` (generic OIDC), so repointing the configured issuer can never sign
+   * in a person bound under another one whose `sub` collides. Google has a fixed issuer and keeps the bare `sub`.
+   */
+  readonly bindIssuer?: boolean;
+  /** Add `prompt=login` to a re-authentication request (default true; Google does not document that value). */
+  readonly reauthPromptLogin?: boolean;
+  /** Extra authorization parameters sent only on a re-authentication (Google: ask for `auth_time` through `claims`). */
+  readonly reauthParams?: Readonly<Record<string, string>>;
 }
 
 const PROTOCOL_PARAMS = new Set([
@@ -242,8 +251,9 @@ export function createOidcProvider(options: OidcProviderOptions): RedirectIdenti
       url.searchParams.set('code_challenge_method', 'S256');
       if (request.reauth === true) {
         // OIDC Core 3.1.2.1: force a fresh authentication; `max_age=0` obliges the IdP to report `auth_time`.
-        url.searchParams.set('prompt', 'login');
+        if (options.reauthPromptLogin !== false) url.searchParams.set('prompt', 'login');
         url.searchParams.set('max_age', '0');
+        for (const [k, v] of Object.entries(options.reauthParams ?? {})) url.searchParams.set(k, v);
       }
       return url;
     },
@@ -282,6 +292,8 @@ export function createOidcProvider(options: OidcProviderOptions): RedirectIdenti
       if (typeof subject !== 'string' || subject === '' || subject.length > 255) {
         throw new IdentityError('invalid_token', 'ID token has no usable subject');
       }
+      const stored = options.bindIssuer === true ? `${meta.issuer}|${subject}` : subject;
+      if (stored.length > 255) throw new IdentityError('invalid_token', 'ID token has no usable subject');
       options.checkClaims?.(claims);
 
       let source: Record<string, unknown> = claims as Record<string, unknown>;
@@ -304,7 +316,7 @@ export function createOidcProvider(options: OidcProviderOptions): RedirectIdenti
       const authTime = (claims as Record<string, unknown>)['auth_time'];
       return Object.freeze({
         provider: options.id,
-        subject,
+        subject: stored,
         email,
         emailVerified: true,
         displayName: displayNameOf(source) ?? displayNameOf(claims as Record<string, unknown>),

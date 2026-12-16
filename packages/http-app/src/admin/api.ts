@@ -38,13 +38,22 @@ export interface Req {
   readonly requestId: string;
   readonly isOwner: boolean;
   /** The path id, checked for shape; a malformed id is a 404 like an unknown one. */
-  id(resource: string): string;
+  id(resource: string, param?: string): string;
   body<S extends z.ZodType>(schema: S, options?: { optional?: boolean }): Promise<z.output<S>>;
   query<S extends z.ZodType>(schema: S): z.output<S>;
   /** The audit row of this mutation (outcome ok), to pass to the storage call. */
   audit(extra?: { targetId?: string; workspaceId?: string }): NewAuditRecord;
   requireOwner(what: string): void;
 }
+
+/**
+ * What a shared operation needs from its caller: the admin API frame (`Req`) and the panel (which has a signed-in
+ * session instead of a token) both provide it, so one function holds the check, the validation and the audit row.
+ */
+export type OpContext = Pick<
+  Req,
+  'deps' | 'services' | 'now' | 'requestId' | 'isOwner' | 'audit' | 'requireOwner'
+>;
 
 export interface RouteSpec {
   /** `<resource>.<verb>`: present on every mutation; it is the audit action. */
@@ -197,7 +206,7 @@ export async function recordAuthFailure(
   }
 }
 
-function toApiError(e: unknown, deps: AppDeps, requestId: string): ApiError {
+export function toApiError(e: unknown, deps: AppDeps, requestId: string): ApiError {
   if (e instanceof ApiError) return e;
   if (isStorageError(e)) return fromStorage(e);
   // Anything else is ours to fix: log the kind only (messages may come from a driver), answer with a reference.
@@ -251,8 +260,8 @@ export function createRouter(app: Hono, deps: AppDeps, services: SharedServices)
             now,
             requestId,
             isOwner,
-            id(resource) {
-              const parsed = IdParam.safeParse(c.req.param('id'));
+            id(resource, param = 'id') {
+              const parsed = IdParam.safeParse(c.req.param(param));
               if (!parsed.success) throw notFound(resource);
               return parsed.data;
             },

@@ -10,7 +10,10 @@ export type { IdentityProviderId };
  */
 export interface VerifiedIdentity {
   readonly provider: IdentityProviderId;
-  /** Stable subject at the provider (`sub`, or GitHub's numeric user id). Never the email or a GitHub login. */
+  /**
+   * Stable subject at the provider: Google's `sub`, GitHub's numeric user id, `<issuer>|<sub>` for generic OIDC and
+   * `<team>|<sub>` for Cloudflare Access (the issuer is part of the identity). Never the email or a GitHub login.
+   */
   readonly subject: string;
   readonly email: string;
   readonly emailVerified: true;

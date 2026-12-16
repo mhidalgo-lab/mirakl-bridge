@@ -98,7 +98,7 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
   );
   app.route('/admin/api/v1', adminApi(deps, services));
 
-  mountPanel(app, deps);
+  mountPanel(app, deps, services);
 
   app.notFound(() => errorResponse(404, 'MB_NOT_FOUND', 'Not found.'));
   app.onError((error) => {

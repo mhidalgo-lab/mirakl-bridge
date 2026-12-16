@@ -248,6 +248,68 @@ export interface AuditRecord {
 
 export type NewAuditRecord = Omit<AuditRecord, 'seq'>;
 
+/** A bounded audit search (P4-05). `from` and `to` are required: every search is a time range (`from <= at < to`). */
+export interface AuditSearch {
+  readonly from: number;
+  readonly to: number;
+  readonly kind?: AuditRecord['kind'];
+  readonly action?: string;
+  readonly outcome?: AuditRecord['outcome'];
+  readonly userId?: string;
+  readonly workspaceId?: string;
+  readonly errorCode?: string;
+  /** Rows per page, 1-500; default 50. */
+  readonly limit?: number;
+  /** Opaque cursor of the previous page: continues below its last scanned row. */
+  readonly after?: string;
+  /** Most index entries one call examines, 100-20000; default 2000. */
+  readonly scanCap?: number;
+}
+
+export interface AuditSearchPage {
+  readonly items: readonly AuditRecord[];
+  /** Present when there may be more to see (including after a short page). */
+  readonly next?: string;
+  /** True when the page stopped at the scan cap: it can hold fewer rows than asked for although `next` leads on. */
+  readonly truncated: boolean;
+}
+
+/** One group of `audit.usage` (tool calls only). `key` is null for calls that carry no such id. */
+export interface UsageGroup {
+  readonly key: string | null;
+  readonly calls: number;
+  readonly upstreamRequests: number;
+  readonly errors: number;
+  readonly refused: number;
+  /** Mean duration of the calls that recorded one, rounded; undefined when none did. */
+  readonly avgDurationMs?: number;
+}
+
+export interface UsageReport {
+  readonly totals: Omit<UsageGroup, 'key'>;
+  /** The most active groups, at most `top` each, busiest first; the rest is `total - sum of these`. */
+  readonly byWorkspace: readonly UsageGroup[];
+  readonly byTool: readonly UsageGroup[];
+  readonly byUser: readonly UsageGroup[];
+  /** Tool rows examined. */
+  readonly scanned: number;
+  /** True when the period holds more tool rows than the scan cap: the figures cover the newest `scanned` rows. */
+  readonly capped: boolean;
+}
+
+/** Display names for ids on a page: `users` and `workspaces` map an id to its name. Unknown ids are absent. */
+export interface DirectoryNames {
+  readonly users: ReadonlyMap<string, string>;
+  readonly workspaces: ReadonlyMap<string, string>;
+}
+
+/** One grant of a person with its workspace and, on a personal workspace, the person's own key. */
+export interface AccountWorkspace {
+  readonly grant: GrantRecord;
+  readonly workspace: WorkspaceRecord;
+  readonly credential?: CredentialRecord;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The effective-permission row (P2-04): everything one MCP request needs, read in one round trip.
 
@@ -257,7 +319,7 @@ export interface AccessRow {
   readonly workspace: WorkspaceRecord;
   readonly grant: GrantRecord;
   readonly instance: InstanceRecord;
-  /** Absent for pass-through workspaces. */
+  /** Absent for pass-through workspaces, and for a personal workspace whose caller has no usable key of their own. */
   readonly credential?: CredentialRecord;
 }
 
@@ -336,6 +398,17 @@ export interface Storage {
     get(id: string): Promise<UserRecord | undefined>;
     byEmail(email: string): Promise<UserRecord | undefined>;
     list(page?: PageRequest): Promise<Page<UserRecord>>;
+    /** Up to 100 users by id in one query (unknown ids are absent; no order). For rows that show who a record belongs to. */
+    getMany(ids: readonly string[]): Promise<UserRecord[]>;
+    /**
+     * The panel's user search. With `emailPrefix` (1 to 64 printable ASCII characters, lower-cased here) the rows are
+     * the emails in that range, in email order, read through the unique email index; otherwise the rows are in creation
+     * order like `list`. `role` and `disabled` narrow either. Keyset paged: cost follows the page and the matches
+     * walked, never the number of users.
+     */
+    find(
+      query?: PageRequest & { emailPrefix?: string; role?: UserRole; disabled?: boolean },
+    ): Promise<Page<UserRecord>>;
     /**
      * With `keepOneOwner`, a patch that demotes or disables an enabled owner applies only while another enabled owner
      * remains (decided in the same statement as the change; otherwise `StorageError('conflict')`).
@@ -394,12 +467,18 @@ export interface Storage {
       opts?: MutationOptions & { maxPerUser?: number },
     ): Promise<SessionRecord | undefined>;
     get(id: string): Promise<SessionRecord | undefined>;
+    /** A user's sessions, newest first, at most `limit` (the per-user cap keeps the list short). Expired rows may still be among them. */
+    recentForUser(userId: string, limit?: number): Promise<SessionRecord[]>;
     /** Sets `last_seen_at` when the stored value is a minute or more behind; best effort, never throws. */
     touch(id: string, now: number): Promise<void>;
     delete(id: string, opts?: MutationOptions): Promise<boolean>;
     /** Ends every session of a user; returns how many. */
     deleteForUser(userId: string, opts?: MutationOptions): Promise<number>;
     countForUser(userId: string): Promise<number>;
+    /** A person's own sessions, newest first, keyset paged (`/account/sessions`). */
+    listForUser(userId: string, page?: PageRequest): Promise<Page<SessionRecord>>;
+    /** Ends every session of a user except `keepId`; returns how many. */
+    deleteOthersForUser(userId: string, keepId: string, opts?: MutationOptions): Promise<number>;
     /** Deletes sessions past their absolute expiry, or idle since before `idleBefore`; at most `max`; returns how many. */
     purge(now: number, idleBefore: number, max: number): Promise<number>;
   };
@@ -424,6 +503,8 @@ export interface Storage {
     ): Promise<CredentialRecord>;
     get(id: string): Promise<CredentialRecord | undefined>;
     list(page?: PageRequest & { instanceId?: string }): Promise<Page<CredentialRecord>>;
+    /** Like `list` but only the shared credentials of stored workspaces: personal keys (`userId` set) are left out. */
+    listShared(page?: PageRequest & { instanceId?: string }): Promise<Page<CredentialRecord>>;
     /**
      * Replaces the sealed secret (rotation re-wrap, or a new key) and optionally its validation. With `expect`, only
      * while the stored sealed value is that one (one statement; the audit row is written only when it applies).
@@ -502,6 +583,8 @@ export interface Storage {
     /** Live (not revoked, not expired) tokens of a user, for the per-user cap. */
     countLive(userId: string, kind: TokenKind, now: number): Promise<number>;
     revoke(id: string, now: number, opts?: MutationOptions): Promise<void>;
+    /** Deletes tokens revoked or expired before `before`, at most `max` per call; returns how many. */
+    purgeDead(before: number, max: number): Promise<number>;
     /** Best effort, at most once a minute per token (callers throttle); never fails a request. */
     touch(id: string, now: number): Promise<void>;
   };
@@ -513,6 +596,66 @@ export interface Storage {
     ): Promise<Page<AuditRecord>>;
     /** Deletes rows older than `before`, at most `max` per call; returns how many. */
     purge(before: number, max: number): Promise<number>;
+    /**
+     * Newest first within a required time range, filtered by exact column values (P4-05). Cost is bounded by
+     * `scanCap` index entries per call whatever the filters (see `sql-storage.ts`).
+     */
+    search(q: AuditSearch): Promise<AuditSearchPage>;
+    /**
+     * Tool-call statistics of `from <= at < to`: one pass over at most `scanCap` rows (default 10000, max 50000) of
+     * kind `tool`, grouped per workspace, tool and user, the busiest `top` (default 10, max 50) of each.
+     */
+    usage(q: { from: number; to: number; top?: number; scanCap?: number }): Promise<UsageReport>;
+  };
+  /** Names for ids, in batches (never one lookup per row). At most 200 ids of each kind. */
+  readonly directory: {
+    names(ids: { users?: readonly string[]; workspaces?: readonly string[] }): Promise<DirectoryNames>;
+  };
+  /**
+   * What a person sees in `/account` (P4-06, P4-07): their grants with the workspace and, for a personal workspace,
+   * their own key. Oldest grant first, keyset paged. `personalOnly` keeps personal workspaces only.
+   */
+  readonly account: {
+    workspaces(
+      userId: string,
+      page?: PageRequest & { personalOnly?: boolean },
+    ): Promise<Page<AccountWorkspace>>;
+  };
+  /** Personal keys (ADR-0022, P4-07): a credential owned by one person, pointed at by their grant. */
+  readonly personalKeys: {
+    /**
+     * ONE guarded batch: while the grant `grantId` belongs to `userId`, is on `workspaceId`, the workspace is personal
+     * with exactly this instance and role, and the grant still points at `replaces` (or at nothing), inserts the
+     * credential (owned by `userId`), points the grant at it and deletes the replaced one. The person holds at most
+     * `maxPerUser` keys (a replacement does not add one). With `opts.audit` the audit row is written in the same batch
+     * and only when it applies. `StorageError('conflict')` when the guard does not hold, nothing written.
+     */
+    set(
+      input: {
+        readonly grantId: string;
+        readonly userId: string;
+        readonly workspaceId: string;
+        readonly instanceId: string;
+        readonly role: Role;
+        /** The credential the grant points at now, if any. */
+        readonly replaces?: string;
+        readonly maxPerUser: number;
+        readonly credential: {
+          readonly id: string;
+          readonly name: string;
+          readonly authKind: AuthKind;
+          readonly sealed: SealedSecret;
+          readonly hint: string;
+          readonly validation?: CredentialValidation;
+        };
+      },
+      now: number,
+      opts?: MutationOptions,
+    ): Promise<CredentialRecord>;
+    /** Unpoints the grant and deletes its credential in one batch. Returns false when the grant has no key of that person. */
+    remove(grantId: string, userId: string, opts?: MutationOptions): Promise<boolean>;
+    /** How many personal keys a person holds. */
+    count(userId: string): Promise<number>;
   };
   /** Everything one MCP request needs (P2-04), in one round trip: a live token of this hash for this workspace slug,
    * an enabled user, a grant of that user on that workspace. Undefined when any part is missing. Expiry and

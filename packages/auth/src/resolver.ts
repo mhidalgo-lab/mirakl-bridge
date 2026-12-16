@@ -37,6 +37,7 @@ export type ResolveErrorCode =
   | 'user-disabled'
   | 'wrong-workspace'
   | 'missing-credential'
+  | 'missing-personal-key'
   | 'missing-pass-through-key'
   | 'role-mismatch'
   | 'seller-allowlist'
@@ -116,10 +117,10 @@ export async function resolveAccess(
       'A shop allowlist is only valid on an operator workspace; this grant has one on a seller workspace.',
     );
 
-  // TODO(P4-07): personal workspaces use the grant holder's own credential. Until that resolution exists they are
-  // refused like a workspace whose credential is missing (the route answers MB_WORKSPACE_UNAVAILABLE).
-  if (workspace.mode === 'personal')
-    throw new ResolveError('missing-credential', 'A personal workspace has no credential to use yet.');
+  // A personal workspace (ADR-0022) uses the grant holder's own credential and nothing else. The access query already
+  // joins it only when it is this person's, for this instance and role; the checks below repeat that here (defence in
+  // depth), so a row from any other source is refused as well.
+  const personal = workspace.mode === 'personal';
   const passThrough = workspace.mode === 'pass-through';
   let auth: ConnectionAuth;
   let credentialId: string;
@@ -139,7 +140,17 @@ export async function resolveAccess(
     credentialId = `pt:${workspace.id}:${user.id}`;
   } else {
     if (credential === undefined)
-      throw new ResolveError('missing-credential', 'A stored workspace needs its credential.');
+      throw personal
+        ? new ResolveError('missing-personal-key', 'The person has no key of their own for this workspace.')
+        : new ResolveError('missing-credential', 'A stored workspace needs its credential.');
+    if (personal) {
+      if (credential.userId !== user.id || grant.credentialId !== credential.id)
+        throw new ResolveError('missing-personal-key', 'The credential is not this person’s own key.');
+      if (credential.instanceId !== workspace.instanceId)
+        throw new ResolveError('invalid-connection', 'The personal key is for another instance.');
+    } else if (credential.userId !== undefined) {
+      throw new ResolveError('missing-credential', 'A stored workspace cannot use a person’s own key.');
+    }
     if (credential.role !== workspace.role)
       throw new ResolveError('role-mismatch', 'The workspace role differs from its credential’s role.');
     const secret = await unseal(keyring, credential.sealed, credentialAad(credential));

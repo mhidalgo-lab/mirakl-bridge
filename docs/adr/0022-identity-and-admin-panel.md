@@ -1,6 +1,6 @@
 # ADR-0022: Identity, sessions and the admin panel (Phase 4)
 
-- Status: accepted (amended during P4-03: panel pages send `Referrer-Policy: same-origin`, see "The panel")
+- Status: accepted (amended during P4-03: panel pages send `Referrer-Policy: same-origin`, see "The panel"; amended during P4-09: device tokens for someone else are owner-only, see "Roles and CSRF"; identities of generic OIDC and Cloudflare Access are stored as `<issuer>|<sub>` and `<team>|<sub>`, re-authentication through OIDC needs a fresh `auth_time`, panel requests and successful sign-ins are also limited per person, and email binding trusts every enabled provider, so enable only providers that verify email ownership, see "Consequences")
 - Date: 2026-12-16
 
 ## Context
@@ -79,7 +79,7 @@ no storage write; it is single-use (cleared on the callback) and bound to the br
 **Roles and CSRF.** Every panel route checks the role on the server: `/admin/*` needs owner or admin, `/account/*` any
 signed-in person. The rules of the admin API apply unchanged, because panel and API call the same operations (handler
 bodies move into shared functions in `packages/http-app/src/admin/`; one authorization check, one audit row per
-change). Only owners create, promote, demote, disable, erase or unbind admins and owners. Every change is a POST with a
+change). Only owners create, promote, demote, disable, erase or unbind admins and owners. Amended during P4-09 (owner decision 5, `docs/security/phase-4-review.md` A1): a device token for someone else is owner-only and needs re-authentication in the panel, on a `personal` workspace nobody, owners included, makes a device token for anyone but themselves, and admins make device tokens only for themselves; this lives in the shared `createToken` operation, so the admin API, the panel and `admin token create --user` all follow it, and a refused attempt leaves a `refused` audit row. Every change is a POST with a
 CSRF token (HMAC-SHA256 of the session secret, compared in constant time) and passes the existing Origin check; GET
 never changes anything. **Re-authentication** for sensitive actions (instances, credentials, roles, owner-only data
 switches, erasure, unbinding, admin-token revocation, personal keys): the session's `authenticated_at` must be under 10
@@ -135,3 +135,11 @@ Members get a panel without the operator handing out admin tokens, and Phase 5's
 The server now makes requests to identity providers, a second, narrow outbound path. New contracts: the URLs, the
 environment variables, the `personal` mode, the setup command, migration 3 and the audit actions above. The release is
 0.5.0. Admin tokens and the CLI stay the path for automation and recovery.
+
+Amended during P4-09 (review): email binding trusts every enabled provider equally, because a person an admin created
+is bound to whichever identity first arrives with that verified email. Enable only providers that verify email
+ownership. Re-authentication is as strong as the provider allows: generic OIDC must report a fresh `auth_time` (the
+request carries `max_age=0` and `prompt=login`); Google is asked for `auth_time` through `claims` and a stale one is
+refused, but Google sends it only when the project enables it, so without it Google's round trip counts (like GitHub's);
+Cloudflare Access counts a freshly verified assertion and leaves the
+real control to Access's own session policy, and GitHub cannot be forced to prompt.

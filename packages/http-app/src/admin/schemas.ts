@@ -105,16 +105,20 @@ export const WorkspaceCreate = z.strictObject({
     message: 'must be 1 to 40 lower-case letters, digits or "-", not starting or ending with "-"',
   }),
   name: text(200),
-  mode: z.enum(['stored', 'pass-through']).default('stored'),
+  /** `personal` (ADR-0022): an instance and a role, each person's own key in their grant. */
+  mode: z.enum(['stored', 'pass-through', 'personal']).default('stored'),
   instanceId: id,
   credentialId: id.optional(),
-  /** Pass-through only: the role callers' keys must have. */
+  /** Pass-through and personal: the role callers' keys must have. */
   role: z.enum(['operator', 'seller']).optional(),
   groups,
   customerData: z.boolean().default(false),
   accounting: z.boolean().default(false),
   locale: locale.optional(),
 });
+
+/** The panel and the REST API accept the same shape (all three modes). */
+export const PanelWorkspaceCreate = WorkspaceCreate;
 
 export const WorkspacePatch = z
   .strictObject({

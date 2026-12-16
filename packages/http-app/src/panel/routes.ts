@@ -39,6 +39,13 @@ const INSECURE = (name: string): string => name.replace('__Host-', '');
 const STATE_SECONDS = 600;
 const NOTICES: readonly SignInNotice[] = ['refused', 'signed-out', 'expired', 'reauth'];
 const MAX_FORM_BYTES = 4096;
+/** Successful sign-ins per person: minting sessions in a loop is throttled whatever the provider. */
+export const SIGNIN_LIMIT = 10;
+export const SIGNIN_WINDOW_MS = 10 * 60_000;
+/** A re-authentication through an OIDC provider must carry an `auth_time` no older than this. */
+export const REAUTH_MAX_AGE_MS = 5 * 60_000;
+/** Clock skew allowed between the provider's `auth_time` and ours. */
+const REAUTH_SKEW_MS = 60_000;
 
 const b64 = (bytes: Uint8Array): string =>
   btoa(String.fromCharCode(...bytes))
@@ -124,6 +131,23 @@ export function registerAuthRoutes(
     if (old.ok) await deps.storage.sessions.delete(old.session.id).catch(() => undefined);
   }
 
+  /** Records the sign-in on the identity (last sign-in, current provider email); never blocks the sign-in. */
+  async function touchSignIn(
+    identityId: string,
+    email: string,
+    now: number,
+    requestId: string,
+  ): Promise<void> {
+    try {
+      await deps.storage.identities.touchSignIn(identityId, now, email);
+    } catch (e) {
+      deps.logger.warn('last sign-in could not be recorded', {
+        requestId,
+        error: e instanceof Error ? e.name : 'unknown',
+      });
+    }
+  }
+
   /** Signs a verified identity in: policy, new session, cookies. */
   async function completeSignIn(
     who: VerifiedIdentity,
@@ -171,6 +195,21 @@ export function registerAuthRoutes(
         setCookie(setupCookie, sealed, cookieOpts(STATE_SECONDS)),
       ]);
     }
+    const throttle = await deps.storage.limits.hit(
+      `sgn:${outcome.user.id}`,
+      SIGNIN_LIMIT,
+      SIGNIN_WINDOW_MS,
+      o.now,
+    );
+    if (!throttle.allowed) {
+      deps.logger.info('sign-in refused', {
+        requestId: o.requestId,
+        provider: who.provider,
+        reason: 'throttled',
+      });
+      await failedSignIn(o.address, o.now, o.requestId);
+      return refusedRedirect(o.clear);
+    }
     const issued = await issueSession(deps.storage, {
       user: outcome.user,
       identity: outcome.identity,
@@ -180,7 +219,7 @@ export function registerAuthRoutes(
       random: deps.random,
       audit: {
         at: o.now,
-        kind: 'admin',
+        kind: 'auth',
         action: 'signin.ok',
         outcome: 'ok',
         userId: outcome.user.id,
@@ -191,6 +230,7 @@ export function registerAuthRoutes(
       await failedSignIn(o.address, o.now, o.requestId);
       return refusedRedirect(o.clear);
     }
+    await touchSignIn(outcome.identity.id, who.email, o.now, o.requestId);
     await endOldSession(o.oldCookie, o.now);
     return redirectResponse(o.returnTo, [
       ...o.clear,
@@ -290,6 +330,10 @@ export function registerAuthRoutes(
           await failedSignIn(address, now, requestId);
           return refusedRedirect();
         }
+        // Access has no redirect flow to force a prompt: a freshly verified assertion is the re-authentication (the
+        // moment of this verification counts, not the assertion's `iat`, which stays fixed for Access's own session).
+        // Access's session policy is the real control over how long that can go on.
+        if (reauth) who = { ...who, authenticatedAt: now };
         return completeSignIn(who, { now, requestId, address, returnTo, oldCookie, clear: [] });
       }
       const state = b64(deps.random.bytes(32));
@@ -382,6 +426,31 @@ export function registerAuthRoutes(
         });
         await failedSignIn(address, now, requestId);
         return refusedRedirect(clear);
+      }
+      const reauth = state['reauth'] === true;
+      // A re-authentication through OIDC must prove the person signed in again just now: `max_age=0` obliges the
+      // provider to say when (`auth_time`). A provider that sends none, or an old one, did not re-authenticate; the
+      // session stays as it was and the person is asked again. (GitHub cannot be forced to prompt: its round trip is
+      // kept and the limit is documented.)
+      // Google sends `auth_time` only when the project enabled it: without one, Google's round trip is kept (like
+      // GitHub's; documented), and a stale one is refused. Generic OIDC must send it (OIDC Core, `max_age`).
+      if (reauth && (provider.id === 'oidc' || provider.id === 'google')) {
+        const at = who.authenticatedAt;
+        const missingAllowed = provider.id === 'google';
+        if (
+          (at === undefined && !missingAllowed) ||
+          (at !== undefined && (now - at > REAUTH_MAX_AGE_MS || at - now > REAUTH_SKEW_MS))
+        ) {
+          deps.logger.info('re-authentication refused', {
+            requestId,
+            provider: provider.id,
+            code: at === undefined ? 'reauth_missing_auth_time' : 'reauth_stale',
+          });
+          return redirectResponse(
+            `/auth/reauth${returnTo === '/account' ? '' : `?return=${encodeURIComponent(returnTo)}`}`,
+            clear,
+          );
+        }
       }
       return completeSignIn(who, {
         now,
@@ -501,7 +570,7 @@ export function registerAuthRoutes(
         random: deps.random,
         audit: {
           at: now,
-          kind: 'admin',
+          kind: 'auth',
           action: 'signin.ok',
           outcome: 'ok',
           userId: claimed.user.id,
@@ -510,6 +579,7 @@ export function registerAuthRoutes(
       });
       const clear = [clearCookie(setupCookie, secure)];
       if (issued === undefined) return redirectResponse(signInUrl('refused'), clear);
+      await touchSignIn(claimed.identity.id, pending.email, now, requestId);
       await endOldSession(readCookie(c.req.header('cookie'), kit.sessionCookie), now);
       return redirectResponse('/admin', [
         ...clear,
@@ -539,7 +609,7 @@ export function registerAuthRoutes(
           'This form is no longer valid. Go back, reload the page and try again.',
         );
       await deps.storage.sessions.delete(found.session.id, {
-        audit: { at: now, kind: 'admin', action: 'signout', outcome: 'ok', userId: found.user.id, requestId },
+        audit: { at: now, kind: 'auth', action: 'signout', outcome: 'ok', userId: found.user.id, requestId },
       });
       return redirectResponse(signInUrl('signed-out'), clear);
     }),

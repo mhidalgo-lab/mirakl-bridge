@@ -25,12 +25,14 @@ import {
   mapWorkspace,
   SESSION_COLS,
   selectCols,
+  subRow,
   TOKEN_COLS,
   USER_COLS,
   WORKSPACE_COLS,
 } from './rows.ts';
 import {
   type AccessRow,
+  type AccountWorkspace,
   type AuditRecord,
   type CredentialRecord,
   type GrantRecord,
@@ -49,6 +51,7 @@ import {
   StorageError,
   type TokenKind,
   type TokenRecord,
+  type UsageGroup,
   type UserRecord,
   type UserRole,
   type WorkspaceRecord,
@@ -272,6 +275,59 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         mapUser,
       ),
     list: (page) => listPage({ table: 'users', cols: USER_COLS, tag: 'usr', page, map: mapUser }),
+    async getMany(ids) {
+      const wanted = [...new Set(ids)].slice(0, 100);
+      if (wanted.length === 0) return [];
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(USER_COLS)} FROM users WHERE id IN (${wanted.map(() => '?').join(', ')})`,
+        params: wanted,
+      });
+      return rows.map(mapUser);
+    },
+    async find(q) {
+      const where: string[] = [];
+      const params: SqlValue[] = [];
+      if (q?.role !== undefined) {
+        where.push('role = ?');
+        params.push(q.role);
+      }
+      if (q?.disabled !== undefined)
+        where.push(q.disabled ? 'disabled_at IS NOT NULL' : 'disabled_at IS NULL');
+      if (q?.emailPrefix === undefined)
+        return listPage({
+          table: 'users',
+          cols: USER_COLS,
+          tag: 'usr',
+          where,
+          params,
+          page: q,
+          map: mapUser,
+        });
+      const prefix = q.emailPrefix.toLowerCase();
+      need(/^[\x21-\x7e]{1,64}$/.test(prefix), 'users.emailPrefix');
+      // The range [prefix, prefix with its last character raised by one) is exactly the emails starting with it.
+      const upper = prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+      const limit = pageLimit(q);
+      where.push('email >= ?', 'email < ?');
+      params.push(prefix, upper);
+      if (q.after !== undefined) {
+        const [email] = decodeCursor('usm', q.after, 's') as [string];
+        where.push('email > ?');
+        params.push(email);
+      }
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(USER_COLS)} FROM users WHERE ${where.join(' AND ')} ORDER BY email ASC LIMIT ?`,
+        params: [...params, limit + 1],
+      });
+      const slice = rows.slice(0, limit);
+      const last = slice[slice.length - 1];
+      return {
+        items: slice.map(mapUser),
+        ...(rows.length > limit && last !== undefined
+          ? { next: encodeCursor('usm', [String(last['email'])]) }
+          : {}),
+      };
+    },
     async update(uid, patch, opts) {
       const current = (await users.get(uid)) ?? notFound('user');
       const sets: Array<[string, SqlValue]> = [];
@@ -292,6 +348,12 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         (patch.disabledAt !== undefined && patch.disabledAt !== null) ||
         (patch.role !== undefined && RANK[patch.role] < RANK[current.role]);
       const statements: SqlStatement[] = [];
+      // Demoted to member: the admin tokens go too, in the same batch (re-promotion must not revive them).
+      if (patch.role === 'member' && current.role !== 'member')
+        statements.push({
+          sql: `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND kind = 'admin' AND revoked_at IS NULL${lastOwner ? ` AND ${lastOwner.sql}` : ''}`,
+          params: [opts?.audit?.at ?? Date.now(), uid, ...(lastOwner?.params ?? [])],
+        });
       if (endsSessions)
         statements.push({
           sql: `DELETE FROM sessions WHERE user_id = ?${lastOwner ? ` AND ${lastOwner.sql}` : ''}`,
@@ -313,7 +375,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       if ((await users.get(uid)) === undefined) notFound('user');
       // Every statement carries the same guard; none of them changes who is an enabled owner before the last one.
       const lastOwner = otherOwnerRemains(uid);
-      const [, , , , erased] = await write(
+      const [, , , , , erased] = await write(
         [
           {
             sql: `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND ${lastOwner.sql}`,
@@ -329,6 +391,11 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
           },
           {
             sql: `DELETE FROM grants WHERE user_id = ? AND ${lastOwner.sql}`,
+            params: [uid, ...lastOwner.params],
+          },
+          // Their personal keys (ADR-0022): the grants that pointed at them are gone, so the secrets go with the person.
+          {
+            sql: `DELETE FROM credentials WHERE user_id = ? AND ${lastOwner.sql}`,
             params: [uid, ...lastOwner.params],
           },
           patchSql(
@@ -525,6 +592,14 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       return getById('sessions', SESSION_COLS, sid, mapSession);
     },
     get: (sid) => getById('sessions', SESSION_COLS, sid, mapSession),
+    async recentForUser(uid, limit = 50) {
+      need(Number.isInteger(limit) && limit >= 1 && limit <= 100, 'sessions.limit');
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(SESSION_COLS)} FROM sessions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
+        params: [uid, limit],
+      });
+      return rows.map(mapSession);
+    },
     async touch(sid, now) {
       try {
         await driver.run({
@@ -553,6 +628,40 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       return (
         (await one('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?', [uid], (r) => Number(r['n']))) ?? 0
       );
+    },
+    async listForUser(uid, page) {
+      const limit = pageLimit(page);
+      const where = ['user_id = ?'];
+      const params: SqlValue[] = [uid];
+      if (page?.after !== undefined) {
+        const [at, sid] = decodeCursor('ses', page.after, 'ns') as [number, string];
+        where.push('(created_at < ? OR (created_at = ? AND id < ?))');
+        params.push(at, at, sid);
+      }
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(SESSION_COLS)} FROM sessions WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`,
+        params: [...params, limit + 1],
+      });
+      const slice = rows.slice(0, limit);
+      const last = slice[slice.length - 1];
+      const more = rows.length > limit && last !== undefined;
+      return {
+        items: slice.map(mapSession),
+        ...(more ? { next: encodeCursor('ses', [Number(last['created_at']), String(last['id'])]) } : {}),
+      };
+    },
+    async deleteOthersForUser(uid, keepId, opts) {
+      const [res] = await write(
+        [{ sql: 'DELETE FROM sessions WHERE user_id = ? AND id <> ?', params: [uid, keepId] }],
+        {
+          audit: opts?.audit,
+          guard: {
+            sql: 'EXISTS (SELECT 1 FROM sessions WHERE user_id = ? AND id <> ?)',
+            params: [uid, keepId],
+          },
+        },
+      );
+      return res?.changes ?? 0;
     },
     async purge(now, idleBefore, max) {
       need(isInt(max) && max > 0, 'sessions.purge max');
@@ -601,6 +710,11 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     },
   };
 
+  /** Deletes every personal key that no grant points at (after grants were deleted in the same batch). */
+  const orphanKeys = (): SqlStatement => ({
+    sql: `DELETE FROM credentials WHERE user_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grants WHERE grants.credential_id = credentials.id)`,
+  });
+
   // -------------------------------------------------------------------------------------------------------------
   const credentials: Storage['credentials'] = {
     async create(input, now, opts) {
@@ -640,6 +754,19 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         cols: CREDENTIAL_COLS,
         tag: 'crd',
         where: page?.instanceId === undefined ? [] : ['instance_id = ?'],
+        params: page?.instanceId === undefined ? [] : [page.instanceId],
+        page,
+        map: mapCredential,
+      });
+    },
+    listShared(page) {
+      // The shared credentials only (no owner). `credentials_user` answers `user_id IS NULL` directly, so the cost is
+      // the number of shared credentials (admin-made, few), not of personal keys (one or more per person).
+      return listPage({
+        table: 'credentials INDEXED BY credentials_user',
+        cols: CREDENTIAL_COLS,
+        tag: 'crd',
+        where: page?.instanceId === undefined ? ['user_id IS NULL'] : ['user_id IS NULL', 'instance_id = ?'],
         params: page?.instanceId === undefined ? [] : [page.instanceId],
         page,
         map: mapCredential,
@@ -721,6 +848,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         const cred = await credentials.get(input.credentialId);
         if (!cred) notFound('credential');
         need(cred.instanceId === input.instanceId, 'workspaces.credentialId');
+        // A person's own key is never a shared credential (ADR-0022).
+        need(cred.userId === undefined, 'workspaces.credentialId');
       }
       const wid = id('wsp');
       await write(
@@ -782,6 +911,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
           },
           { sql: 'DELETE FROM grants WHERE workspace_id = ?', params: [wid] },
           { sql: 'DELETE FROM workspaces WHERE id = ?', params: [wid] },
+          // The personal keys of the deleted grants (ADR-0022): the keys of this instance that nothing points at now.
+          orphanKeys(),
         ],
         { audit: opts?.audit, guard: exists('workspaces', wid), fk: 'delete' },
       );
@@ -846,7 +977,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       return (await grants.get(gid)) ?? notFound('grant');
     },
     async delete(gid, now, opts) {
-      if ((await grants.get(gid)) === undefined) notFound('grant');
+      const current = await grants.get(gid);
+      if (current === undefined) notFound('grant');
       await write(
         [
           {
@@ -856,8 +988,156 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
             params: [now, gid, gid],
           },
           { sql: 'DELETE FROM grants WHERE id = ?', params: [gid] },
+          // The person's personal key for this workspace goes with the grant (ADR-0022).
+          ...(current.credentialId === undefined
+            ? []
+            : [
+                {
+                  sql: `DELETE FROM credentials WHERE id = ? AND user_id = ? AND NOT EXISTS (SELECT 1 FROM grants WHERE credential_id = credentials.id)`,
+                  params: [current.credentialId, current.userId],
+                },
+              ]),
         ],
-        { audit: opts?.audit, guard: exists('grants', gid) },
+        { audit: opts?.audit, guard: exists('grants', gid), fk: 'delete' },
+      );
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const account: Storage['account'] = {
+    async workspaces(uid, page) {
+      const limit = pageLimit(page);
+      const where = ['g.user_id = ?'];
+      const params: SqlValue[] = [uid];
+      if (page?.personalOnly === true) where.push(`w.mode = 'personal'`);
+      if (page?.after !== undefined) {
+        const [at, gid] = decodeCursor('acw', page.after, 'ns') as [number, string];
+        where.push('(g.created_at > ? OR (g.created_at = ? AND g.id > ?))');
+        params.push(at, at, gid);
+      }
+      const rows = await driver.all({
+        sql: `SELECT ${[selectCols(GRANT_COLS, 'g', 'g_'), selectCols(WORKSPACE_COLS, 'w', 'w_'), selectCols(CREDENTIAL_COLS, 'c', 'c_')].join(', ')}
+          FROM grants g
+          JOIN workspaces w ON w.id = g.workspace_id
+          LEFT JOIN credentials c ON c.id = g.credential_id AND c.user_id = g.user_id
+          WHERE ${where.join(' AND ')} ORDER BY g.created_at ASC, g.id ASC LIMIT ?`,
+        params: [...params, limit + 1],
+      });
+      const slice = rows.slice(0, limit);
+      const last = slice[slice.length - 1];
+      const more = rows.length > limit && last !== undefined;
+      return {
+        items: slice.map(
+          (r): AccountWorkspace => ({
+            grant: mapGrant(subRow(r, 'g_')),
+            workspace: mapWorkspace(subRow(r, 'w_')),
+            ...(r['c_id'] === null || r['c_id'] === undefined
+              ? {}
+              : { credential: mapCredential(subRow(r, 'c_')) }),
+          }),
+        ),
+        ...(more ? { next: encodeCursor('acw', [Number(last['g_created_at']), String(last['g_id'])]) } : {}),
+      };
+    },
+  };
+
+  const personalKeys: Storage['personalKeys'] = {
+    async set(input, now, opts) {
+      const c = input.credential;
+      need(ID.test(c.id), 'credentials.id');
+      need(LABEL.test(c.name), 'credentials.name');
+      need(c.hint.length <= 16, 'credentials.hint');
+      need(isInt(c.sealed.kv), 'credentials.sealed');
+      need(c.authKind !== 'oauth2', 'credentials.authKind');
+      need(isInt(input.maxPerUser) && input.maxPerUser > 0, 'personalKeys.maxPerUser');
+      const replaces = input.replaces ?? '';
+      const guard: Guard = {
+        sql: `EXISTS (SELECT 1 FROM grants g JOIN workspaces w ON w.id = g.workspace_id
+            WHERE g.id = ? AND g.user_id = ? AND g.workspace_id = ? AND w.mode = 'personal' AND w.instance_id = ? AND w.role = ?
+              AND COALESCE(g.credential_id, '') = ?)
+          AND ((SELECT COUNT(*) FROM credentials WHERE user_id = ?) < ? OR ? <> '')`,
+        params: [
+          input.grantId,
+          input.userId,
+          input.workspaceId,
+          input.instanceId,
+          input.role,
+          replaces,
+          input.userId,
+          input.maxPerUser,
+          replaces,
+        ],
+      };
+      const values: SqlValue[] = [
+        c.id,
+        input.instanceId,
+        c.name,
+        input.role,
+        c.authKind,
+        null,
+        JSON.stringify(c.sealed),
+        c.hint,
+        null,
+        c.validation ? JSON.stringify(c.validation) : null,
+        now,
+        input.userId,
+        c.sealed.kv,
+      ];
+      const [inserted] = await write(
+        [
+          {
+            sql: `INSERT INTO credentials (${CREDENTIAL_COLS.join(', ')}, kv) SELECT ${values.map(() => '?').join(', ')} WHERE ${guard.sql}`,
+            params: [...values, ...guard.params],
+          },
+          {
+            sql: `UPDATE grants SET credential_id = ? WHERE id = ? AND COALESCE(credential_id, '') = ? AND EXISTS (SELECT 1 FROM credentials WHERE id = ?)`,
+            params: [c.id, input.grantId, replaces, c.id],
+          },
+          {
+            sql: `DELETE FROM credentials WHERE id = ? AND user_id = ? AND NOT EXISTS (SELECT 1 FROM grants WHERE credential_id = credentials.id)`,
+            params: [replaces, input.userId],
+          },
+        ],
+        { audit: forCreate(opts, c.id, input.workspaceId), guard, fk: 'create' },
+      );
+      if (!inserted?.changes)
+        throw new StorageError(
+          'conflict',
+          'the grant is not a personal grant of this person, changed meanwhile, or the person holds the most personal keys',
+        );
+      return (await credentials.get(c.id)) as CredentialRecord;
+    },
+    async remove(gid, uid, opts) {
+      const g = await grants.get(gid);
+      if (g === undefined || g.userId !== uid || g.credentialId === undefined) return false;
+      const guard: Guard = {
+        sql: `EXISTS (SELECT 1 FROM grants WHERE id = ? AND user_id = ? AND credential_id = ?)`,
+        params: [gid, uid, g.credentialId],
+      };
+      const [unpointed] = await write(
+        [
+          {
+            sql: `UPDATE grants SET credential_id = NULL WHERE id = ? AND user_id = ? AND credential_id = ?`,
+            params: [gid, uid, g.credentialId],
+          },
+          {
+            sql: `DELETE FROM credentials WHERE id = ? AND user_id = ? AND NOT EXISTS (SELECT 1 FROM grants WHERE credential_id = credentials.id)`,
+            params: [g.credentialId, uid],
+          },
+        ],
+        {
+          audit: opts?.audit ? { ...opts.audit, targetId: opts.audit.targetId ?? g.credentialId } : undefined,
+          guard,
+          fk: 'delete',
+        },
+      );
+      return (unpointed?.changes ?? 0) > 0;
+    },
+    async count(uid) {
+      return (
+        (await one('SELECT COUNT(*) AS n FROM credentials WHERE user_id = ?', [uid], (r) =>
+          Number(r['n']),
+        )) ?? 0
       );
     },
   };
@@ -950,6 +1230,14 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         { audit: opts?.audit, guard: exists('tokens', tid) },
       );
     },
+    async purgeDead(before, max) {
+      need(isInt(max) && max > 0, 'tokens.purgeDead max');
+      const res = await driver.run({
+        sql: `DELETE FROM tokens WHERE id IN (SELECT id FROM tokens WHERE (revoked_at IS NOT NULL AND revoked_at < ?) OR (expires_at IS NOT NULL AND expires_at < ?) LIMIT ?)`,
+        params: [before, before, max],
+      });
+      return res.changes;
+    },
     async touch(tid, now) {
       try {
         await driver.run({
@@ -1017,6 +1305,157 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       });
       return res.changes;
     },
+
+    /**
+     * Cost bound (P4-05). Whatever the filters, one call examines at most `scanCap` entries of the `audit_at` index
+     * inside the required time range (`INDEXED BY` pins the plan: the index already yields `(at, rowid)` order, so
+     * there is never a sort of the whole range). Only the filters the indexes cannot serve with a time range (kind,
+     * action, outcome, user, workspace, error code) make a row-by-row look-up necessary; they run over those
+     * `scanCap` entries only. With such filters a first, index-only query finds where the scan window ends; the
+     * second reads the rows of that window. A call that stops at the window's end hands back a cursor to continue
+     * below it, so a rare filter costs many cheap calls, never one unbounded one. Rows read per call: at most
+     * `scanCap` index entries + `scanCap` table rows (+ `limit` when there is no filter): 2000 by default, which on
+     * D1's free plan (5 million rows read a day) is a few hundred page views, not a hazard.
+     */
+    async search(q) {
+      need(isInt(q.from) && isInt(q.to) && q.from < q.to, 'audit.search range');
+      const limit = q.limit ?? 50;
+      need(isInt(limit) && limit >= 1 && limit <= 500, 'audit.search limit');
+      const scanCap = q.scanCap ?? 2000;
+      need(isInt(scanCap) && scanCap >= 100 && scanCap <= 20_000, 'audit.search scanCap');
+      const base = ['at >= ?', 'at < ?'];
+      const baseParams: SqlValue[] = [q.from, q.to];
+      if (q.after !== undefined) {
+        const [at, seq] = decodeCursor('audx', q.after, 'nn') as [number, number];
+        base.push('(at < ? OR (at = ? AND seq < ?))');
+        baseParams.push(at, at, seq);
+      }
+      const filters: string[] = [];
+      const filterParams: SqlValue[] = [];
+      const eq = (col: string, v: string | undefined, what: string) => {
+        if (v === undefined) return;
+        need(typeof v === 'string' && v.length > 0 && v.length <= 128, what);
+        filters.push(`${col} = ?`);
+        filterParams.push(v);
+      };
+      if (q.kind !== undefined) need(['tool', 'admin', 'auth'].includes(q.kind), 'audit.search kind');
+      if (q.outcome !== undefined)
+        need(['ok', 'error', 'refused'].includes(q.outcome), 'audit.search outcome');
+      eq('kind', q.kind, 'audit.search kind');
+      eq('action', q.action, 'audit.search action');
+      eq('outcome', q.outcome, 'audit.search outcome');
+      eq('user_id', q.userId, 'audit.search userId');
+      eq('workspace_id', q.workspaceId, 'audit.search workspaceId');
+      eq('error_code', q.errorCode, 'audit.search errorCode');
+
+      let boundary: { at: number; seq: number } | undefined;
+      const where = [...base];
+      const params: SqlValue[] = [...baseParams];
+      if (filters.length > 0) {
+        const [edge] = await driver.all({
+          sql: `SELECT at, seq FROM audit INDEXED BY audit_at WHERE ${base.join(' AND ')} ORDER BY at DESC, seq DESC LIMIT 1 OFFSET ?`,
+          params: [...baseParams, scanCap - 1],
+        });
+        if (edge !== undefined) {
+          boundary = { at: Number(edge['at']), seq: Number(edge['seq']) };
+          where.push('(at > ? OR (at = ? AND seq >= ?))');
+          params.push(boundary.at, boundary.at, boundary.seq);
+        }
+      }
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(AUDIT_COLS)} FROM audit INDEXED BY audit_at WHERE ${[...where, ...filters].join(' AND ')} ORDER BY at DESC, seq DESC LIMIT ?`,
+        params: [...params, ...filterParams, limit + 1],
+      });
+      const cursorOf = (at: number, seq: number) => encodeCursor('audx', [at, seq]);
+      if (rows.length > limit) {
+        const last = rows[limit - 1] as SqlRow;
+        return {
+          items: rows.slice(0, limit).map(mapAudit),
+          next: cursorOf(Number(last['at']), Number(last['seq'])),
+          truncated: false,
+        };
+      }
+      const items: AuditRecord[] = rows.map(mapAudit);
+      return boundary === undefined
+        ? { items, truncated: false }
+        : { items, next: cursorOf(boundary.at, boundary.seq), truncated: true };
+    },
+
+    /**
+     * One pass, one statement. The CTE takes the newest `scanCap` rows of the range from the `audit_at` index (any
+     * kind, so a flood of authentication refusals cannot make it read more), materialised once; the five outer
+     * selects (scanned, totals, per workspace, per tool, per user) aggregate that set in memory and return at most
+     * `3 * top + 2` rows. Rows read: at most `scanCap` index entries plus as many table rows: 10,000 by default,
+     * about 1 / 250 of D1's free daily allowance per view, and no CPU on the Worker beyond mapping a few dozen rows.
+     */
+    async usage(q) {
+      need(isInt(q.from) && isInt(q.to) && q.from < q.to, 'audit.usage range');
+      const top = q.top ?? 10;
+      need(isInt(top) && top >= 1 && top <= 50, 'audit.usage top');
+      const scanCap = q.scanCap ?? 10_000;
+      need(isInt(scanCap) && scanCap >= 100 && scanCap <= 50_000, 'audit.usage scanCap');
+      const aggregates = `count(*) AS calls, coalesce(sum(coalesce(r, 0)), 0) AS up, coalesce(sum(o = 'error'), 0) AS err, coalesce(sum(o = 'refused'), 0) AS ref, avg(d) AS avgd`;
+      const group = (dim: string, col: string) =>
+        `SELECT * FROM (SELECT '${dim}' AS dim, ${col} AS k, ${aggregates} FROM s WHERE kind = 'tool' GROUP BY ${col} ORDER BY calls DESC, up DESC, k LIMIT ?)`;
+      const rows = await driver.all({
+        sql: `WITH s AS MATERIALIZED (
+          SELECT kind, workspace_id AS w, action AS a, user_id AS u, outcome AS o, upstream_requests AS r, duration_ms AS d
+          FROM audit INDEXED BY audit_at WHERE at >= ? AND at < ? ORDER BY at DESC LIMIT ?)
+          SELECT 'n' AS dim, NULL AS k, count(*) AS calls, 0 AS up, 0 AS err, 0 AS ref, NULL AS avgd FROM s
+          UNION ALL SELECT 't', NULL, ${aggregates} FROM s WHERE kind = 'tool'
+          UNION ALL ${group('w', 'w')}
+          UNION ALL ${group('a', 'a')}
+          UNION ALL ${group('u', 'u')}`,
+        params: [q.from, q.to, scanCap, top, top, top],
+      });
+      const toGroup = (r: SqlRow): UsageGroup => {
+        const avg = r['avgd'];
+        return {
+          key: r['k'] === null || r['k'] === undefined ? null : String(r['k']),
+          calls: Number(r['calls']),
+          upstreamRequests: Number(r['up']),
+          errors: Number(r['err']),
+          refused: Number(r['ref']),
+          ...(avg === null || avg === undefined ? {} : { avgDurationMs: Math.round(Number(avg)) }),
+        };
+      };
+      const of = (dim: string) => rows.filter((r) => r['dim'] === dim).map(toGroup);
+      const { key: _key, ...totals } = of('t')[0] ?? toGroup({ calls: 0, up: 0, err: 0, ref: 0 });
+      const scanned = of('n')[0]?.calls ?? 0;
+      return {
+        totals,
+        byWorkspace: of('w'),
+        byTool: of('a'),
+        byUser: of('u'),
+        scanned,
+        capped: scanned >= scanCap,
+      };
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const directory: Storage['directory'] = {
+    async names(ids) {
+      const lookup = async (table: 'users' | 'workspaces', wanted: readonly string[] | undefined) => {
+        const out = new Map<string, string>();
+        const unique = [...new Set(wanted ?? [])].filter((id) => typeof id === 'string' && ID.test(id));
+        need(unique.length <= 200, 'directory.names ids');
+        for (let i = 0; i < unique.length; i += 90) {
+          const chunk = unique.slice(i, i + 90);
+          const rows = await driver.all({
+            sql: `SELECT id, name FROM ${table} WHERE id IN (${chunk.map(() => '?').join(', ')})`,
+            params: chunk,
+          });
+          for (const r of rows) out.set(String(r['id']), String(r['name']));
+        }
+        return out;
+      };
+      const [users, workspaces] = await Promise.all([
+        lookup('users', ids.users),
+        lookup('workspaces', ids.workspaces),
+      ]);
+      return { users, workspaces };
+    },
   };
 
   // -------------------------------------------------------------------------------------------------------------
@@ -1061,6 +1500,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     grants,
     tokens,
     audit,
+    directory,
     async access(tokenHash, workspaceSlug, now): Promise<AccessRow | undefined> {
       return one(
         `SELECT ${ACCESS_SELECT}
@@ -1069,13 +1509,19 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
          JOIN workspaces w ON w.slug = ? AND w.id = t.workspace_id
          JOIN grants g ON g.workspace_id = w.id AND g.user_id = u.id
          JOIN instances i ON i.id = w.instance_id
-         LEFT JOIN credentials c ON c.id = w.credential_id
+         LEFT JOIN credentials c ON c.id = (CASE WHEN w.mode = 'personal' THEN g.credential_id ELSE w.credential_id END)
+           AND (
+             (w.mode = 'personal' AND c.user_id = u.id AND c.instance_id = w.instance_id AND c.role = w.role)
+             OR (w.mode <> 'personal' AND c.user_id IS NULL)
+           )
          WHERE t.hash = ? AND t.kind = 'device' AND t.revoked_at IS NULL
            AND (t.expires_at IS NULL OR t.expires_at > ?) AND u.disabled_at IS NULL`,
         [workspaceSlug, tokenHash, now],
         mapAccess,
       );
     },
+    account,
+    personalKeys,
     limits: createLimitStore(driver, id),
     settings: {
       async get(key) {

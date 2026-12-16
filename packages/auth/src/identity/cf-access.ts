@@ -73,7 +73,7 @@ export function createCloudflareAccessProvider(options: CloudflareAccessOptions)
           'the Access assertion carries no user email (service token?)',
         );
       }
-      if (typeof subject !== 'string' || subject === '' || subject.length > 255) {
+      if (typeof subject !== 'string' || subject === '' || subject.length > 190) {
         throw new IdentityError('invalid_token', 'the Access assertion has no subject');
       }
       // Access issued the assertion after its own IdP login for this email: Access is the email verifier here.
@@ -82,7 +82,8 @@ export function createCloudflareAccessProvider(options: CloudflareAccessOptions)
       const iat = claims['iat'];
       return Object.freeze({
         provider: 'cf-access',
-        subject,
+        // The team is part of the identity: another team's assertion with a colliding `sub` is another person.
+        subject: `${team}|${subject}`,
         email,
         emailVerified: true,
         displayName: null,

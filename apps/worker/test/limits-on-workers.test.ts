@@ -89,4 +89,37 @@ describe('scheduled purge bounds', () => {
     const second = await purgeOnce(runtime, now, { batch: 2, maxBatches: 10 });
     expect(second).toMatchObject({ sessionsDeleted: 2, more: false });
   });
+
+  it('purges dead tokens in at most two batches a run (the ADR-0021 budget), and keeps live and recent ones', async () => {
+    const world = await seedWorld();
+    const runtime = await bootRuntime(env as unknown as WorkerEnv);
+    const now = Date.now();
+    const person = await world.storage.users.create(
+      { name: 'Ada', email: 'tok@example.com', role: 'owner' },
+      now,
+    );
+    const retentionMs = runtime.config.app.auditRetentionDays * 86_400_000;
+    const space = { id: world.workspaceId };
+    const make = async (i: number, expiresAt: number) =>
+      world.storage.tokens.create(
+        {
+          kind: 'device',
+          userId: person.id,
+          workspaceId: space.id,
+          name: `t${i}`,
+          hash: String(i).padStart(64, 'f'),
+          expiresAt,
+        },
+        now - retentionMs * 3,
+      );
+    for (let i = 0; i < 6; i++) await make(i, now - retentionMs - 1_000); // expired before the window
+    const live = await make(10, now + 86_400_000);
+    const recent = await make(11, now - 1_000);
+    const first = await purgeOnce(runtime, now, { batch: 2, maxBatches: 10 });
+    expect(first).toMatchObject({ tokensDeleted: 4, more: true });
+    const second = await purgeOnce(runtime, now, { batch: 2, maxBatches: 10 });
+    expect(second).toMatchObject({ tokensDeleted: 2, more: false });
+    expect(await world.storage.tokens.get(live.id)).toBeDefined();
+    expect(await world.storage.tokens.get(recent.id)).toBeDefined();
+  });
 });

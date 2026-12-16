@@ -38,6 +38,11 @@ export function createGoogleProvider(options: GoogleProviderOptions): RedirectId
     clientId: options.clientId,
     clientSecret: options.clientSecret,
     scopes: ['openid', 'email', 'profile'],
+    reauthPromptLogin: false,
+    // Google documents neither `prompt=login` nor `max_age`; it returns `auth_time` only when asked through `claims`
+    // and when the project enables it in its Google settings (developers.google.com/identity/openid-connect,
+    // "auth_time"). Ask for it; the panel enforces it when it comes back and otherwise keeps the round trip.
+    reauthParams: { claims: JSON.stringify({ id_token: { auth_time: { essential: true } } }) },
     authParams: hd === undefined ? { prompt: 'select_account' } : { prompt: 'select_account', hd },
     ...(hd === undefined
       ? {}

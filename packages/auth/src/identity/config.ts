@@ -276,6 +276,7 @@ export function createIdentityRuntime(
           scopes: p.scopes,
           http,
           allowDiscoveredHosts: true,
+          bindIssuer: true,
           ...clock,
         });
       default:

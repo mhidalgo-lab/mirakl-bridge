@@ -13,7 +13,7 @@ Server-side sessions with caps per user, owner/admin/member roles, CSRF tokens, 
 
 ## Acceptance
 
-- [ ] Only owners create, demote, disable or unbind administrators
+- [x] Only owners create, demote, disable or unbind administrators
 
 ## Done
 
@@ -24,6 +24,11 @@ batch, at most 20 per person, idle and absolute limits, purged with the audit pu
 recounted: 43). Tests: `packages/http-app/test/panel-guards.test.ts`, `panel-signin.test.ts` (fixation, cap, expiry,
 CSRF of another session, re-authentication, open-redirect refusals), `packages/storage/test/identity-contract.ts`.
 
-The acceptance line "Only owners create, demote, disable or unbind administrators" is left open: create, demote and
-disable are owner-only in the admin API since Phase 2 (`admin-resources.test.ts`), but no route unbinds an identity yet.
-The unbind route arrives with the admin screens (P4-04) and must be owner-only for admins and owners.
+The last acceptance line is proved by `packages/http-app/test/panel-people.test.ts` (P4-04, people screens): only owners
+create, promote, demote, disable, erase or unbind admins and owners (an admin gets a fixed refusal, no change and a
+`refused` audit row for every one of those actions); admins manage members only; the last enabled owner cannot be
+disabled or erased through the panel; the panel refuses a change of one's own role; role changes, disabling, erasing and
+unbinding end the person's sessions in the same batch. Unbinding is `POST /admin/users/<id>/unbind` in the panel and
+`POST /admin/api/v1/users/<id>/unbind` in the API, one shared operation (`identity.unbind` audit row).
+The admin API itself still lets an owner change their own role (the existing last-owner test relies on it); the
+"cannot change one's own role" rule applies to the panel.

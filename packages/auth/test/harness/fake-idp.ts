@@ -53,6 +53,8 @@ export interface Switches {
   githubPrimaryUppercase?: boolean;
   /** Put the issuer's `iss` callback parameter in the authorization response. */
   callbackIss?: string;
+  /** Never report `auth_time`, even when the request forced a fresh login (an IdP that ignores `max_age`). */
+  noAuthTime?: boolean;
   /** Cloudflare Access assertion claim overrides. */
   accessType?: string;
   accessNoEmail?: boolean;
@@ -83,6 +85,8 @@ interface Grant {
   challenge: string;
   nonce: string | undefined;
   which: 'oidc' | 'google' | 'github';
+  /** The request carried `max_age=0`: a real IdP then authenticates again and reports `auth_time`. */
+  forced: boolean;
 }
 
 interface KeyPair {
@@ -169,6 +173,7 @@ export class FakeIdp {
       challenge,
       nonce: p.get('nonce') ?? undefined,
       which,
+      forced: p.get('max_age') === '0',
     });
     const back = new URL(p.get('redirect_uri') ?? '');
     back.searchParams.set('code', code);
@@ -199,6 +204,7 @@ export class FakeIdp {
     if (g.person.name !== undefined) claims['name'] = g.person.name;
     if (g.person.hd !== undefined) claims['hd'] = g.person.hd;
     if (g.person.authTime !== undefined) claims['auth_time'] = g.person.authTime;
+    else if (g.forced && s.noAuthTime !== true) claims['auth_time'] = now;
     return this.#sign(claims, s);
   }
 

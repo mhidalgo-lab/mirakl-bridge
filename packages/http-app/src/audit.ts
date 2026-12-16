@@ -102,11 +102,14 @@ const DEFAULT_SESSION_IDLE_MS = 30 * 60_000;
 /**
  * Deletes audit rows older than `retentionDays`, `batch` rows per storage call so no single statement runs long, and
  * the expired shared-limit rows (windows, leases, back-offs: they only ever grow otherwise) in the same pass.
- * Sessions past their absolute expiry, or idle longer than `sessionIdleMs`, go in the same pass (ADR-0022). Returns how
+ * Tokens revoked or expired before the retention window go as well. Sessions past their absolute expiry, or idle longer than `sessionIdleMs`, go in the same pass (ADR-0022). Returns how
  * many audit rows were deleted. The CLI command and a periodic timer of the host call it (P2-08).
  */
 export async function purgeAudit(
-  storage: Pick<Storage, 'audit' | 'limits'> & { readonly sessions?: Storage['sessions'] },
+  storage: Pick<Storage, 'audit' | 'limits'> & {
+    readonly sessions?: Storage['sessions'];
+    readonly tokens?: Pick<Storage['tokens'], 'purgeDead'>;
+  },
   retentionDays: number,
   now: number,
   batch = 1000,
@@ -131,6 +134,11 @@ export async function purgeAudit(
   if (storage.sessions !== undefined)
     for (let pass = 0; pass < 100_000; pass++) {
       if ((await storage.sessions.purge(now, now - sessionIdleMs, batch)) < batch) break;
+    }
+  // Device and admin tokens revoked or expired longer ago than the audit retention: the rows are dead weight.
+  if (storage.tokens !== undefined)
+    for (let pass = 0; pass < 100_000; pass++) {
+      if ((await storage.tokens.purgeDead(before, batch)) < batch) break;
     }
   return total;
 }

@@ -23,6 +23,18 @@ export const FLASH_MESSAGES = {
   revoked: { kind: 'success', text: 'Revoked. It stopped working at once.' },
   disabled: { kind: 'success', text: 'Disabled.' },
   enabled: { kind: 'success', text: 'Enabled.' },
+  erased: {
+    kind: 'success',
+    text: 'Erased. The name and email were replaced; tokens, grants, sessions and sign-in were removed.',
+  },
+  unbound: {
+    kind: 'success',
+    text: 'Sign-in identity removed and sessions ended. Their next sign-in binds again by email.',
+  },
+  sessions_ended: { kind: 'success', text: 'Sessions ended. The person must sign in again.' },
+  own_role: { kind: 'error', text: 'You cannot change your own role. Ask another owner.' },
+  confirm_needed: { kind: 'error', text: 'Tick the box to confirm. Nothing changed.' },
+  own_sessions_ended: { kind: 'success', text: 'Your other sessions were signed out.' },
   validated: { kind: 'info', text: 'Checked against the Mirakl instance. The result is below.' },
   last_owner: {
     kind: 'error',
@@ -38,6 +50,39 @@ export const FLASH_MESSAGES = {
     text: 'The service is unavailable right now. Nothing changed. Try again in a moment.',
   },
   failed: { kind: 'error', text: 'That did not work. Try again in a moment.' },
+  // Resources (P4-04).
+  instance_url_refused: {
+    kind: 'error',
+    text: 'The server policy does not allow that instance address. Nothing was added.',
+  },
+  pass_through_off: {
+    kind: 'error',
+    text: 'Pass-through workspaces are turned off on this server. Nothing was added.',
+  },
+  credential_rejected: {
+    kind: 'error',
+    text: 'The instance did not accept that key. Check the key, the instance and the role. Nothing was stored.',
+  },
+  credential_mismatch: {
+    kind: 'error',
+    text: 'That key works, but as the other role (operator or seller). Choose the matching role. Nothing was stored.',
+  },
+  token_limit: {
+    kind: 'error',
+    text: 'You already have 10 live device tokens. Revoke one you no longer use under My devices, then try again.',
+  },
+  key_needed: {
+    kind: 'error',
+    text: 'This workspace uses your own key. Store it under My keys first.',
+  },
+  key_refused: {
+    kind: 'error',
+    text: 'The marketplace did not accept that key for this workspace, or it is for the other role. Nothing was stored.',
+  },
+  key_limit: {
+    kind: 'error',
+    text: 'You already hold 20 personal keys, or the workspace changed meanwhile. Nothing was stored.',
+  },
 } as const satisfies Readonly<Record<string, FlashMessage>>;
 
 export type FlashCode = keyof typeof FLASH_MESSAGES;

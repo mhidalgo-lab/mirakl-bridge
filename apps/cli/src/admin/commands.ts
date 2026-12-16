@@ -391,7 +391,7 @@ export const COMMANDS: Record<string, Command> = {
       accounting: 'boolean',
       locale: 'string',
     },
-    usage: `workspace add --slug SLUG --name NAME --instance <name|id> [--credential <name|id>] [--mode stored|pass-through] [--role operator|seller] [--groups a,b] [--customer-data] [--accounting] [--locale en_US]  (${GROUP_HELP})`,
+    usage: `workspace add --slug SLUG --name NAME --instance <name|id> [--credential <name|id>] [--mode stored|pass-through|personal] [--role operator|seller] [--groups a,b] [--customer-data] [--accounting] [--locale en_US]  (${GROUP_HELP})`,
     async run(ctx, p) {
       noArgs(p);
       const instanceId = await resolve(ctx, 'instance', str(p, 'instance'), '--instance');
@@ -701,6 +701,18 @@ export const COMMANDS: Record<string, Command> = {
         }
       }
       showOne(ctx, 'user', await call(ctx, 'POST', `/users/${id}/erase`));
+    },
+  },
+
+  'user unbind': {
+    flags: { user: 'string' },
+    usage:
+      'user unbind --user <email|id>  (removes the sign-in identity and ends the sessions; the next sign-in binds again by email; owner only for admins and owners)',
+    async run(ctx, p) {
+      noArgs(p);
+      const id = await resolve(ctx, 'user', str(p, 'user'), '--user');
+      await call(ctx, 'POST', `/users/${id}/unbind`);
+      ctx.out('Unbound. Their sessions ended.');
     },
   },
 
