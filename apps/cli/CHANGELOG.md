@@ -1,5 +1,16 @@
 # mirakl-bridge
 
+## 0.4.0
+
+### Minor Changes
+
+- 6a944bf: New admin commands for running the team server on Cloudflare: `admin export` and `admin import-sql` move a `serve` database to a Worker with its secrets re-wrapped under the Worker's master key, `admin init --remote` creates the first owner from a one-time setup code read on standard input, and `admin key status` shows the Worker's scheduled master-key rotation.
+
+### Patch Changes
+
+- 075f41b: `mirakl-bridge serve` uses less CPU per request: each request builds only the tools, prompts or resources its message can reach, reads its body once, and the SQLite storage reuses compiled statements. Answers are unchanged.
+- 5c11f87: On `mirakl-bridge serve`, a tool that costs more upstream requests than the call budget allows is hidden as before, and on a connection that authenticates with OAuth2 one request of the budget is now kept for the token exchange, so an offered tool can no longer run out of budget halfway. `whoami` says why tools are hidden (`budgetReason`).
+
 ## 0.3.0
 
 ### Minor Changes
