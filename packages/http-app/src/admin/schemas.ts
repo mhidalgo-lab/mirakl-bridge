@@ -116,6 +116,14 @@ export const WorkspaceCreate = z.strictObject({
   locale: locale.optional(),
 });
 
+/**
+ * What the panel accepts: the API's shape plus the `personal` mode (ADR-0022: an instance and a role, each person's own
+ * key in their grant). The REST API keeps `WorkspaceCreate`.
+ */
+export const PanelWorkspaceCreate = WorkspaceCreate.extend({
+  mode: z.enum(['stored', 'pass-through', 'personal']).default('stored'),
+});
+
 export const WorkspacePatch = z
   .strictObject({
     name: text(200).optional(),

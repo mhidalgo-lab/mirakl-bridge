@@ -46,6 +46,15 @@ export interface Req {
   requireOwner(what: string): void;
 }
 
+/**
+ * What a shared operation needs from its caller: the admin API frame (`Req`) and the panel (which has a signed-in
+ * session instead of a token) both provide it, so one function holds the check, the validation and the audit row.
+ */
+export type OpContext = Pick<
+  Req,
+  'deps' | 'services' | 'now' | 'requestId' | 'isOwner' | 'audit' | 'requireOwner'
+>;
+
 export interface RouteSpec {
   /** `<resource>.<verb>`: present on every mutation; it is the audit action. */
   readonly action?: string;
