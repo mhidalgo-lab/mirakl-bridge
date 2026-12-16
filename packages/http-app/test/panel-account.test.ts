@@ -457,7 +457,7 @@ describe('/account/keys', () => {
     s.p.clock.advance(11 * 60_000);
     const csrf = await s.csrf(s.ada.b);
     const stale = await s.ada.b.fetch('/account/keys', { method: 'POST', form: { ...form, _csrf: csrf } });
-    expect([stale.status, stale.location]).toEqual([303, '/auth/reauth']);
+    expect([stale.status, stale.location]).toEqual([303, '/auth/reauth?return=%2Faccount%2Fkeys']);
     expect(await s.p.storage.personalKeys.count(s.ada.id)).toBe(0);
     await s.ada.b.signIn('oidc', ADA, { reauth: true });
     const fresh = await s.ada.b.fetch('/account/keys', {
@@ -470,7 +470,7 @@ describe('/account/keys', () => {
       method: 'POST',
       form: { _csrf: await s.csrf(s.ada.b), workspace: s.pw.id, confirm: 'yes' },
     });
-    expect(del.location).toBe('/auth/reauth');
+    expect(del.location).toBe('/auth/reauth?return=%2Faccount%2Fkeys');
     expect(await s.p.storage.personalKeys.count(s.ada.id)).toBe(1);
   });
 

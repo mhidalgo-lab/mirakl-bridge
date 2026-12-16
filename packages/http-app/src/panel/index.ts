@@ -18,7 +18,9 @@ export {
   createPanelKit,
   type PanelGuards,
   type PanelKit,
+  reauthRedirect,
   SESSION_REQUESTS_PER_MINUTE,
+  USER_REQUESTS_PER_MINUTE,
 } from './middleware.ts';
 export {
   type AuthPages,
@@ -54,7 +56,8 @@ export function mountPanel(
   // The admin API and the first-owner page under /admin keep their own headers.
   app.use('*', async (c, next) => {
     await next();
-    if (isPanelPath(new URL(c.req.url).pathname)) c.res = withPanelHeaders(c.res);
+    // The decoded path, as routing sees it: `/%61ccount` is `/account` and gets the panel's headers too.
+    if (isPanelPath(c.req.path)) c.res = withPanelHeaders(c.res);
   });
   const guards = createGuards(kit);
   registerAuthRoutes(app, kit, pub.origin);

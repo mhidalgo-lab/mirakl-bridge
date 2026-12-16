@@ -192,7 +192,8 @@ describe('the guards', () => {
     ]);
     const csrf = await csrfFrom(b);
     const post = await call('/admin/x', b.session, { method: 'POST', headers: { 'x-csrf-token': csrf } });
-    expect([post.status, post.headers.get('location')]).toEqual([303, '/auth/reauth']);
+    // a POST goes back to its form's page (no Referer here: the resource path)
+    expect([post.status, post.headers.get('location')]).toEqual([303, '/auth/reauth?return=%2Fadmin%2Fx']);
 
     // /auth/reauth offers the providers with reauth=1 and the way back; a new sign-in makes it recent again
     const page = await b.fetch('/auth/reauth?return=%2Fadmin%2Fsensitive');

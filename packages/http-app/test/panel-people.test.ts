@@ -432,7 +432,10 @@ describe('roles, disabling and erasing: the owner boundaries', () => {
       [`/admin/users/${w.cal.id}/unbind`, { confirm: 'yes' }],
     ] as const) {
       const r = await post(w.a, path, w.csrf.a, form);
-      expect([r.status, r.location], path).toEqual([303, '/auth/reauth']);
+      expect([r.status, r.location], path).toEqual([
+        303,
+        `/auth/reauth?return=${encodeURIComponent(`/admin/users/${w.cal.id}`)}`,
+      ]);
     }
     expect((await w.p.storage.users.get(w.cal.id))?.role).toBe('member');
   });

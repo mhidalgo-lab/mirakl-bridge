@@ -1,6 +1,6 @@
 # ADR-0022: Identity, sessions and the admin panel (Phase 4)
 
-- Status: accepted (amended during P4-03: panel pages send `Referrer-Policy: same-origin`, see "The panel")
+- Status: accepted (amended during P4-03: panel pages send `Referrer-Policy: same-origin`, see "The panel"; amended during P4-09: identities of generic OIDC and Cloudflare Access are stored as `<issuer>|<sub>` and `<team>|<sub>`, re-authentication through OIDC needs a fresh `auth_time`, panel requests and successful sign-ins are also limited per person, and email binding trusts every enabled provider, so enable only providers that verify email ownership, see "Consequences")
 - Date: 2026-12-16
 
 ## Context
@@ -135,3 +135,9 @@ Members get a panel without the operator handing out admin tokens, and Phase 5's
 The server now makes requests to identity providers, a second, narrow outbound path. New contracts: the URLs, the
 environment variables, the `personal` mode, the setup command, migration 3 and the audit actions above. The release is
 0.5.0. Admin tokens and the CLI stay the path for automation and recovery.
+
+Amended during P4-09 (review): email binding trusts every enabled provider equally, because a person an admin created
+is bound to whichever identity first arrives with that verified email. Enable only providers that verify email
+ownership. Re-authentication is as strong as the provider allows: Google and generic OIDC must report a fresh
+`auth_time` (the request carries `max_age=0`), Cloudflare Access counts a freshly verified assertion and leaves the
+real control to Access's own session policy, and GitHub cannot be forced to prompt.

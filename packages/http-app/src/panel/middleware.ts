@@ -20,6 +20,8 @@ import { clearCookie, htmlResponse, readCookie, redirectResponse, safeReturn } f
 import { type AuthPages, defaultPages } from './pages.ts';
 
 export const SESSION_REQUESTS_PER_MINUTE = 120;
+/** All of a person's sessions together: minting new sessions does not reset it. */
+export const USER_REQUESTS_PER_MINUTE = 300;
 const WINDOW_MS = 60_000;
 const MAX_FORM_BYTES = 8192;
 
@@ -80,6 +82,59 @@ const here = (c: Context): string => {
   return `${u.pathname}${u.search}`;
 };
 
+/** Reads a copy of the body up to `cap` bytes: false when it is longer (the request itself stays unread). */
+async function withinCap(req: Request, cap: number): Promise<boolean> {
+  const declared = Number(req.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declared) && declared > cap) return false;
+  const stream = req.clone().body;
+  if (stream === null) return true;
+  const reader = stream.getReader();
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return true;
+      total += value.byteLength;
+      if (total > cap) return false;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+/** The path of a resource page for a form posted to `path`: a trailing action segment (not an id) is dropped. */
+function resourcePath(path: string): string {
+  const parts = path.split('/').filter((x) => x !== '');
+  const last = parts[parts.length - 1] ?? '';
+  if (parts.length >= 3 && !/^[a-z]{3}_[a-z2-7]{26}$/.test(last)) parts.pop();
+  return `/${parts.join('/')}`;
+}
+
+/**
+ * The redirect to `/auth/reauth` for a request whose sign-in is too old. The way back is always a GET panel path: the
+ * request itself on a GET; on a POST the form's page, from the Referer when that is a same-origin panel path, else
+ * the resource page derived from the request path. Both go through `safeReturn`.
+ */
+export function reauthRedirect(c: Context): Response {
+  const url = new URL(c.req.url);
+  let back = '';
+  if (c.req.method === 'GET' || c.req.method === 'HEAD') {
+    back = safeReturn(here(c), '');
+  } else {
+    const referer = c.req.header('referer');
+    if (referer !== undefined) {
+      try {
+        const r = new URL(referer);
+        if (r.origin === url.origin) back = safeReturn(`${r.pathname}${r.search}`, '');
+      } catch {
+        // not a URL: fall through to the derived page
+      }
+    }
+    if (back === '') back = safeReturn(resourcePath(c.req.path), '');
+  }
+  return redirectResponse(`/auth/reauth${back === '' ? '' : `?return=${encodeURIComponent(back)}`}`);
+}
+
 export function createGuards(kit: PanelKit): PanelGuards {
   const { deps } = kit;
   const requireSession: PanelGuards['requireSession'] = async (c, next) => {
@@ -102,12 +157,16 @@ export function createGuards(kit: PanelKit): PanelGuards {
       return res;
     }
     try {
-      const hit = await deps.storage.limits.hit(
+      const bySession = await deps.storage.limits.hit(
         `ses:${found.session.id}`,
         SESSION_REQUESTS_PER_MINUTE,
         WINDOW_MS,
         now,
       );
+      const byUser = bySession.allowed
+        ? await deps.storage.limits.hit(`usr:${found.user.id}`, USER_REQUESTS_PER_MINUTE, WINDOW_MS, now)
+        : bySession;
+      const hit = bySession.allowed ? byUser : bySession;
       if (!hit.allowed) {
         const wait = Math.max(1, Math.ceil((hit.resetAt - now) / 1000));
         return kit.errorPage(429, 'Slow down', `Too many requests. Try again in ${wait} seconds.`, {
@@ -153,12 +212,12 @@ export function createGuards(kit: PanelKit): PanelGuards {
     if (presented === undefined) {
       const type = c.req.header('content-type') ?? '';
       if (/^application\/x-www-form-urlencoded/i.test(type) || /^multipart\/form-data/i.test(type)) {
-        const length = Number(c.req.header('content-length') ?? '0');
-        if (Number.isFinite(length) && length <= MAX_FORM_BYTES * 8) {
-          const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
-          const v = form['_csrf'];
-          if (typeof v === 'string') presented = v;
-        }
+        // The cap is enforced on the bytes actually read (a chunked body has no Content-Length to trust).
+        if (!(await withinCap(c.req.raw, MAX_FORM_BYTES * 8)))
+          return kit.errorPage(413, 'Too large', 'The request is larger than this server accepts.');
+        const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
+        const v = form['_csrf'];
+        if (typeof v === 'string') presented = v;
       }
     }
     const cookie = readCookie(c.req.header('cookie'), kit.sessionCookie);
@@ -179,9 +238,7 @@ export function createGuards(kit: PanelKit): PanelGuards {
       await next();
       return undefined;
     }
-    const get = c.req.method === 'GET' || c.req.method === 'HEAD';
-    const back = get ? safeReturn(here(c), '') : '';
-    return redirectResponse(`/auth/reauth${back === '' ? '' : `?return=${encodeURIComponent(back)}`}`);
+    return reauthRedirect(c);
   };
 
   return { requireSession, requireRole, requireCsrf, requireRecentAuth };
