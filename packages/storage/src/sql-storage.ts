@@ -281,6 +281,50 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       });
       return rows.map(mapUser);
     },
+    async find(q) {
+      const where: string[] = [];
+      const params: SqlValue[] = [];
+      if (q?.role !== undefined) {
+        where.push('role = ?');
+        params.push(q.role);
+      }
+      if (q?.disabled !== undefined)
+        where.push(q.disabled ? 'disabled_at IS NOT NULL' : 'disabled_at IS NULL');
+      if (q?.emailPrefix === undefined)
+        return listPage({
+          table: 'users',
+          cols: USER_COLS,
+          tag: 'usr',
+          where,
+          params,
+          page: q,
+          map: mapUser,
+        });
+      const prefix = q.emailPrefix.toLowerCase();
+      need(/^[\x21-\x7e]{1,64}$/.test(prefix), 'users.emailPrefix');
+      // The range [prefix, prefix with its last character raised by one) is exactly the emails starting with it.
+      const upper = prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+      const limit = pageLimit(q);
+      where.push('email >= ?', 'email < ?');
+      params.push(prefix, upper);
+      if (q.after !== undefined) {
+        const [email] = decodeCursor('usm', q.after, 's') as [string];
+        where.push('email > ?');
+        params.push(email);
+      }
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(USER_COLS)} FROM users WHERE ${where.join(' AND ')} ORDER BY email ASC LIMIT ?`,
+        params: [...params, limit + 1],
+      });
+      const slice = rows.slice(0, limit);
+      const last = slice[slice.length - 1];
+      return {
+        items: slice.map(mapUser),
+        ...(rows.length > limit && last !== undefined
+          ? { next: encodeCursor('usm', [String(last['email'])]) }
+          : {}),
+      };
+    },
     async update(uid, patch, opts) {
       const current = (await users.get(uid)) ?? notFound('user');
       const sets: Array<[string, SqlValue]> = [];
@@ -534,6 +578,14 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       return getById('sessions', SESSION_COLS, sid, mapSession);
     },
     get: (sid) => getById('sessions', SESSION_COLS, sid, mapSession),
+    async listForUser(uid, limit = 50) {
+      need(Number.isInteger(limit) && limit >= 1 && limit <= 100, 'sessions.limit');
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(SESSION_COLS)} FROM sessions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
+        params: [uid, limit],
+      });
+      return rows.map(mapSession);
+    },
     async touch(sid, now) {
       try {
         await driver.run({

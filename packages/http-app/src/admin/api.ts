@@ -206,7 +206,7 @@ export async function recordAuthFailure(
   }
 }
 
-function toApiError(e: unknown, deps: AppDeps, requestId: string): ApiError {
+export function toApiError(e: unknown, deps: AppDeps, requestId: string): ApiError {
   if (e instanceof ApiError) return e;
   if (isStorageError(e)) return fromStorage(e);
   // Anything else is ours to fix: log the kind only (messages may come from a driver), answer with a reference.
