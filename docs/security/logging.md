@@ -13,7 +13,7 @@ See also: [cryptography](cryptography.md), [data protection](data-protection.md)
 | Sink | Written by | Read by | Retention |
 |---|---|---|---|
 | Process log (JSON lines on standard error) | `createLogger` in `packages/core/src/logger.ts`, used by `serve`, the admin CLI and `http-app` | the host operator (journald, container log driver, file redirect) | decided by the host, not by the server |
-| `audit` table of the database | `packages/http-app/src/audit.ts` (tool calls, auth and limit refusals), the admin API (`admin/api.ts` and storage mutations with `audit` options), `bootstrapOwner`, `key rotate` | owners and admins via `GET /admin/api/v1/audit` / `admin audit list`; the host operator via the database | `MB_AUDIT_RETENTION_DAYS` (default 90, maximum 3650), purged at start and every six hours |
+| `audit` table of the database | `packages/http-app/src/audit.ts` (tool calls, auth and limit refusals), the admin API (`admin/api.ts` and storage mutations with `audit` options), `bootstrapOwner`, `key rotate` | owners and admins via `GET /admin/api/v1/audit` / `admin audit list` and the panel's audit viewer, CSV export and usage page (`/admin/audit`, `/admin/usage`); the host operator via the database | `MB_AUDIT_RETENTION_DAYS` (default 90, maximum 3650), purged at start and every six hours |
 | `tokens.last_used_at` | `storage.tokens.touch` (at most once a minute per token and process) | owners and admins (`token list`) | with the token row |
 | `limit_windows`, `limit_leases`, `limit_backoff` tables | the limiter (`packages/storage/src/limits.ts`) | the host operator; never the API | **no purge in this version** (see 5) |
 | Command output (stdout and stderr of `admin` commands) | `apps/cli/src/admin/*` | whoever runs the command | the caller's terminal or CI log |
@@ -90,7 +90,7 @@ One row per event, in the `audit` table (`packages/storage/src/migrations.ts`):
 | `seq` | monotonic integer, the paging key |
 | `at` | epoch milliseconds |
 | `kind` | `tool` (a tool call), `admin` (a change or refused change through the admin API or CLI), `auth` (a refused sign-in, a refused request over a limit) |
-| `action` | the tool name (`search_orders`), the admin action (`grant.create`, `token.revoke`, `credential.replace-secret`, `audit.purge`, `key.rotate`, `owner.bootstrap`, `cli.local-session`, `signin.ok`, `signout`, `identity.bind`, `setup.redeem` …), or the auth event (`token.refused`, `rate.refused`, `signin.refused`, `setup.refused`) |
+| `action` | the tool name (`search_orders`), the admin action (`grant.create`, `token.revoke`, `credential.replace-secret`, `audit.purge`, `audit.export`, `key.rotate`, `owner.bootstrap`, `cli.local-session`, `signin.ok`, `signout`, `identity.bind`, `setup.redeem` …), or the auth event (`token.refused`, `rate.refused`, `signin.refused`, `setup.refused`) |
 | `outcome` | `ok`, `error`, or `refused` (our own limits and grants refused it: `MB_RATE_LIMITED`, `MB_SHOP_NOT_GRANTED`, a refused admin mutation) |
 | `user_id`, `token_id`, `workspace_id` | who, with which token, in which workspace (ids, not names) |
 | `target_id` | admin actions: the id of the record touched |
@@ -124,6 +124,8 @@ minimisation), and it is also what limits the log's usefulness for investigating
   effort basis (`outcome: refused`, with the error code).
 - `owner.bootstrap` and the first `token.create` (`admin init`), `key.rotate`, every local CLI session (`cli.local-session`)
   and the audit purge itself (written before it deletes, dated now, so it is never among the rows it removes).
+- Every CSV export of the audit from the panel (`audit.export`, kind `admin`, with the person's id; the filters are not
+  recorded). It is written before the first row is sent: if it cannot be written, there is no file.
 
 **Not recorded:** reads of the admin API (`GET`s: who listed users, who read the audit log), successful sign-ins as such
 (they appear as tool calls), failed admin-API sign-ins (see the threat model, T14), `/healthz`.
@@ -143,6 +145,18 @@ file; a process crash cannot.
 **Who can read it.** `GET /admin/api/v1/audit` is open to **admins and owners** (filters: workspace, user, since; keyset
 paged). Members cannot. The rows do not contain secrets, but they do show who used which workspace when; treat that as
 personal data of the team (see [data protection](data-protection.md)).
+
+**The panel's views (P4-05).** Admins and owners also read the audit at `/admin/audit` (filters: kind, action, outcome,
+person, workspace, error code and a time range, default the last seven days; keyset paged), export it at
+`POST /admin/audit.csv` and read per-workspace, per-tool and per-person tool-call totals at `/admin/usage` (24 hours,
+7 or 30 days). They show only the columns above (ids resolved to the names of our own users and workspaces; argument
+names, never values) and nothing upstream. The export is a POST with the session's CSRF token, not a GET, because it
+writes an audit row and reads many rows, which a link on another site must not be able to trigger. The file holds
+at most 50,000 rows, neutralises spreadsheet formulas (a cell starting with `=`, `+`, `-`, `@`, tab or carriage return
+gets a leading `'`) and ends with a `#` comment line when it stopped early. **Cost bound:** every search is a time
+range read from the `audit_at` index, and one call examines at most 2,000 index entries whatever the filters (a rare
+filter becomes several cheap pages, each saying so); one usage pass reads the newest 10,000 entries of the period at
+most. On D1's free plan that is a few thousand rows read per page view, against 5 million a day.
 
 ## 4. Client addresses
 
