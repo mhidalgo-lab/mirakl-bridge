@@ -400,16 +400,16 @@ export function describeIdentityContract(name: string, make: () => Promise<Stora
           await expect(s.users.find({ emailPrefix: bad })).rejects.toBeInstanceOf(StorageError);
       });
 
-      it('sessions.listForUser lists one user newest first, up to the limit', async () => {
+      it('sessions.recentForUser lists one user newest first, up to the limit', async () => {
         const a = await user('a@example.com');
         const b = await user('b@example.com');
         const first = await session(a, T0, '1');
         const second = await session(a, T0 + 1000, '2');
         await session(b, T0, '3');
-        expect((await s.sessions.listForUser(a.id)).map((x) => x.id)).toEqual([second?.id, first?.id]);
-        expect(await s.sessions.listForUser(a.id, 1)).toHaveLength(1);
-        expect(await s.sessions.listForUser('usr_aaaaaaaaaaaaaaaaaaaaaaaaaa')).toEqual([]);
-        await expect(s.sessions.listForUser(a.id, 0)).rejects.toBeInstanceOf(StorageError);
+        expect((await s.sessions.recentForUser(a.id)).map((x) => x.id)).toEqual([second?.id, first?.id]);
+        expect(await s.sessions.recentForUser(a.id, 1)).toHaveLength(1);
+        expect(await s.sessions.recentForUser('usr_aaaaaaaaaaaaaaaaaaaaaaaaaa')).toEqual([]);
+        await expect(s.sessions.recentForUser(a.id, 0)).rejects.toBeInstanceOf(StorageError);
       });
     });
 

@@ -117,7 +117,14 @@ describe('people pages', () => {
 
   it('hide what the person may not do, and never show the revoke form for a revoked token', () => {
     const t = pages['userDetailBare'] ?? '';
-    for (const word of ['/role"', '/disable"', '/unbind"', '/erase"', '/sessions"'])
+    // Forms of this user's page only (the nav also links /account/sessions).
+    for (const word of [
+      '/role"',
+      '/disable"',
+      '/unbind"',
+      '/erase"',
+      '/admin/users/usr_aaaaaaaaaaaaaaaaaaaaaaaaaa/sessions"',
+    ])
       expect(t).not.toContain(word);
     expect(t).toContain('This is you.');
     expect(pages['tokenDetailRevoked']).not.toContain('/revoke"');

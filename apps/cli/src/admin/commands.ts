@@ -391,7 +391,7 @@ export const COMMANDS: Record<string, Command> = {
       accounting: 'boolean',
       locale: 'string',
     },
-    usage: `workspace add --slug SLUG --name NAME --instance <name|id> [--credential <name|id>] [--mode stored|pass-through] [--role operator|seller] [--groups a,b] [--customer-data] [--accounting] [--locale en_US]  (${GROUP_HELP})`,
+    usage: `workspace add --slug SLUG --name NAME --instance <name|id> [--credential <name|id>] [--mode stored|pass-through|personal] [--role operator|seller] [--groups a,b] [--customer-data] [--accounting] [--locale en_US]  (${GROUP_HELP})`,
     async run(ctx, p) {
       noArgs(p);
       const instanceId = await resolve(ctx, 'instance', str(p, 'instance'), '--instance');

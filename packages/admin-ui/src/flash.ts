@@ -34,6 +34,7 @@ export const FLASH_MESSAGES = {
   sessions_ended: { kind: 'success', text: 'Sessions ended. The person must sign in again.' },
   own_role: { kind: 'error', text: 'You cannot change your own role. Ask another owner.' },
   confirm_needed: { kind: 'error', text: 'Tick the box to confirm. Nothing changed.' },
+  own_sessions_ended: { kind: 'success', text: 'Your other sessions were signed out.' },
   validated: { kind: 'info', text: 'Checked against the Mirakl instance. The result is below.' },
   last_owner: {
     kind: 'error',
@@ -65,6 +66,22 @@ export const FLASH_MESSAGES = {
   credential_mismatch: {
     kind: 'error',
     text: 'That key works, but as the other role (operator or seller). Choose the matching role. Nothing was stored.',
+  },
+  token_limit: {
+    kind: 'error',
+    text: 'You already have 10 live device tokens. Revoke one you no longer use under My devices, then try again.',
+  },
+  key_needed: {
+    kind: 'error',
+    text: 'This workspace uses your own key. Store it under My keys first.',
+  },
+  key_refused: {
+    kind: 'error',
+    text: 'The marketplace did not accept that key for this workspace, or it is for the other role. Nothing was stored.',
+  },
+  key_limit: {
+    kind: 'error',
+    text: 'You already hold 20 personal keys, or the workspace changed meanwhile. Nothing was stored.',
   },
 } as const satisfies Readonly<Record<string, FlashMessage>>;
 

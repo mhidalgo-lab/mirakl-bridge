@@ -246,7 +246,7 @@ export function registerPeopleScreens(
     if (person === undefined) return notFoundPage();
     const now = ctx.now;
     const identity = await storage.identities.byUser(id);
-    const sessions = (await storage.sessions.listForUser(id, 25)).filter(
+    const sessions = (await storage.sessions.recentForUser(id, 25)).filter(
       (s) => s.expiresAt > now && s.lastSeenAt > now - kit.limits.idleMs,
     );
     const grantPage = await storage.grants.list({ userId: id, limit: 10 });

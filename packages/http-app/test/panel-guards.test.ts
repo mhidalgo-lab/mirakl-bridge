@@ -260,12 +260,11 @@ describe('injected pages', () => {
     const b = p.browser();
     expect((await b.fetch('/auth/sign-in')).text).toBe('<html>signin google,github,oidc,cf-access </html>');
     await b.signIn('oidc', ADA);
-    expect((await b.fetch('/account')).text).toBe('<html>home account Ada owner 43</html>');
     expect((await b.fetch('/admin')).text).toBe('<html>home admin Ada owner 43</html>');
     expect((await b.fetch('/auth/start/nope')).text).toContain('error 404');
     expect(new Set(calls)).toEqual(new Set(['signIn', 'home', 'error']));
     // injected pages still get the panel's headers
-    expect((await b.fetch('/account')).res.headers.get('content-security-policy')).toContain(
+    expect((await b.fetch('/admin')).res.headers.get('content-security-policy')).toContain(
       "script-src 'self'",
     );
   });

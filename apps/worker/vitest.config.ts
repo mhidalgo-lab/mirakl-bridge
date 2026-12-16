@@ -35,6 +35,8 @@ export const SHARED_SUITES = [
   'packages/http-app/test/panel-signin.test.ts',
   'packages/http-app/test/panel-guards.test.ts',
   'packages/http-app/test/panel-audit.test.ts',
+  'packages/http-app/test/personal-workspace.test.ts',
+  'packages/http-app/test/panel-account.test.ts',
 ];
 
 /**

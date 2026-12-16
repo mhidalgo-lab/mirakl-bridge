@@ -91,6 +91,16 @@ export {
 export { PANEL_CSP, panelHeaders } from './headers.ts';
 export { localHref, tryLocalHref } from './href.ts';
 export {
+  type AccountWorkspaceItem,
+  accountPages,
+  type ConnectView,
+  type CreatedDevice,
+  type DeviceItem,
+  type KeyItem,
+  type SessionItem,
+  type WorkspaceMode,
+} from './screens/account.tsx';
+export {
   AUDIT_RANGES,
   type AuditFilterErrors,
   type AuditFilterValues,
@@ -106,3 +116,12 @@ export {
 } from './screens/audit.tsx';
 export * from './screens/people.tsx';
 export * as resources from './screens/resources.tsx';
+export {
+  CLIENT_IDS,
+  type ClientId,
+  type ClientSnippet,
+  clientSnippets,
+  type SnippetInput,
+  serverName,
+  TOKEN_PLACEHOLDER,
+} from './snippets.ts';

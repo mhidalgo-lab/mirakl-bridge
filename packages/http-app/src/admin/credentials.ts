@@ -19,7 +19,7 @@ import {
 } from '@mirakl-bridge/storage';
 import type { z } from 'zod';
 import { toolContext } from '../services.ts';
-import { listBody, type OpContext, pageRequest, type Router } from './api.ts';
+import { listBody, type OpContext, pageRequest, type Req, type Router } from './api.ts';
 import { ApiError, conflict, invalid, notFound } from './errors.ts';
 import { CredentialCreate, CredentialQuery, SecretReplace } from './schemas.ts';
 import { credentialView } from './views.ts';
@@ -61,7 +61,10 @@ export function connectionFor(
   }
 }
 
-async function probe(q: OpContext, conn: Connection): Promise<CredentialValidation> {
+export async function probe(
+  q: Pick<Req, 'deps' | 'services' | 'requestId'>,
+  conn: Connection,
+): Promise<CredentialValidation> {
   const cache = q.services.tokenCache;
   cache.delete(conn.credentialId); // never answer with a token of an older secret
   try {
@@ -82,7 +85,7 @@ async function probe(q: OpContext, conn: Connection): Promise<CredentialValidati
 }
 
 /** A key that does not authenticate, or authenticates as the other role, is not stored (P2-13). */
-function refuseUnusable(declared: 'operator' | 'seller', v: CredentialValidation): void {
+export function refuseUnusable(declared: 'operator' | 'seller', v: CredentialValidation): void {
   if (v.status === 'mismatch') {
     const shop = v.detectedRole === 'seller';
     throw new ApiError(

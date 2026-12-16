@@ -25,12 +25,12 @@ const MAX_FORM_BYTES = 8192;
 
 export interface PanelKit {
   readonly deps: AppDeps;
+  /** The app's shared services (limits, caches): screens that probe a Mirakl credential use them. */
+  readonly services: SharedServices;
   readonly pages: AuthPages;
   readonly secureCookies: boolean;
   readonly limits: SessionLimits;
   readonly sessionCookie: string;
-  /** The app's shared upstream services (limiters, token cache, gate): screens that call Mirakl use these. */
-  readonly services: SharedServices;
   /** A full-page error through the injected renderer. */
   errorPage(status: number, title: string, message: string, headers?: Record<string, string>): Response;
 }
@@ -59,11 +59,11 @@ export function createPanelKit(
   };
   return {
     deps,
+    services,
     pages,
     secureCookies,
     limits,
     sessionCookie: cookieNameFor(secureCookies),
-    services,
     errorPage(status, title, message, headers = {}) {
       const res = htmlResponse(pages.error({ status, title, message }), status);
       for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);

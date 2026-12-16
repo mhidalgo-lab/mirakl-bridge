@@ -708,7 +708,7 @@ describe('what the pages never contain', () => {
     ])
       await w.a.fetch(path);
     const pages = w.p.seen.join('\n');
-    const session = (await w.p.storage.sessions.listForUser(w.cal.id))[0];
+    const session = (await w.p.storage.sessions.recentForUser(w.cal.id))[0];
     expect(pages).not.toContain(session?.secretHash ?? 'unreachable');
     expect(pages).not.toContain('sub-cal');
     expect(pages).not.toContain((await w.p.storage.tokens.get(s.tokenId))?.hash ?? 'unreachable');

@@ -103,6 +103,29 @@ describe('workspaces', () => {
     expect(r.json.credentialId).toBeUndefined();
   });
 
+  it('personal workspaces: an instance and a role, no stored credential (ADR-0022)', async () => {
+    const w = await world();
+    const base = {
+      slug: 'mine',
+      name: 'Own keys',
+      mode: 'personal',
+      instanceId: w.instance.id,
+      groups: ['core'],
+    };
+    const r = await o('POST', '/workspaces', { ...base, role: 'seller' });
+    expect(r.status).toBe(201);
+    expect(r.json).toMatchObject({ mode: 'personal', role: 'seller' });
+    expect(r.json.credentialId).toBeUndefined();
+    for (const [body, field] of [
+      [{ ...base, slug: 'mine2' }, 'role'],
+      [{ ...base, slug: 'mine3', role: 'seller', credentialId: w.shop.id }, 'credentialId'],
+    ] as Array<[object, string]>) {
+      const bad = await o('POST', '/workspaces', body);
+      expect(bad.status, JSON.stringify(body)).toBe(422);
+      expect(bad.json.error.message).toMatch(new RegExp(`^${field}: `));
+    }
+  });
+
   it('list, get, patch, delete (deleting revokes its device tokens)', async () => {
     const w = await world();
     expect((await o('GET', '/workspaces?limit=1')).json.next).toBeTruthy();

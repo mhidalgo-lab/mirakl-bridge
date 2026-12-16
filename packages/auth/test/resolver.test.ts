@@ -311,3 +311,47 @@ describe('connectionNameFor', () => {
 it('ResolveError is an Error', () => {
   expect(new ResolveError('invalid-connection', 'x')).toBeInstanceOf(Error);
 });
+
+describe('resolveAccess: personal workspaces (ADR-0022)', () => {
+  // A personal workspace has no shared credential: the override clears the fixture's default one.
+  const personal = { mode: 'personal' as const };
+  const noShared = { ...personal, credentialId: undefined } as unknown as Partial<WorkspaceRecord>;
+  const own = { userId: 'usr_1' };
+  const withKey = { credentialId: 'crd_AAAAAAAAAAAAAAAAAAAAAAAAAA' };
+
+  it('uses the grant holder’s own credential and keys limits by it', async () => {
+    const access = await resolveAccess(await row(noShared, withKey, own), keyring, { now: NOW });
+    expect(access.connection.credentialId).toBe('crd_AAAAAAAAAAAAAAAAAAAAAAAAAA');
+    expect(access.passThrough).toBe(false);
+  });
+
+  it('says "no key yet" when the person has none, and refuses a key that is not theirs', async () => {
+    await expect(resolveAccess(await row(noShared, {}, null), keyring, { now: NOW })).rejects.toMatchObject({
+      code: 'missing-personal-key',
+    });
+    for (const credential of [{ userId: 'usr_2' }, {}]) {
+      await expect(
+        resolveAccess(await row(noShared, withKey, credential), keyring, {
+          now: NOW,
+        }),
+      ).rejects.toMatchObject({ code: 'missing-personal-key' });
+    }
+    await expect(
+      resolveAccess(await row(noShared, { credentialId: 'crd_BBBBBBBBBBBBBBBBBBBBBBBBBB' }, own), keyring, {
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: 'missing-personal-key' });
+  });
+
+  it('refuses a key of another instance or role, and a person’s key on a stored workspace', async () => {
+    await expect(
+      resolveAccess(await row(noShared, withKey, { ...own, instanceId: 'ins_2' }), keyring, { now: NOW }),
+    ).rejects.toMatchObject({ code: 'invalid-connection' });
+    await expect(
+      resolveAccess(await row(noShared, withKey, { ...own, role: 'seller' }), keyring, { now: NOW }),
+    ).rejects.toMatchObject({ code: 'role-mismatch' });
+    await expect(resolveAccess(await row({}, {}, own), keyring, { now: NOW })).rejects.toBeInstanceOf(
+      ResolveError,
+    );
+  });
+});
