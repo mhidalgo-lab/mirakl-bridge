@@ -159,6 +159,82 @@ export const MIGRATIONS: readonly Migration[] = [
       `ALTER TABLE limit_windows ADD COLUMN window_ms INTEGER NOT NULL DEFAULT 3600000`,
     ],
   },
+  {
+    // ADR-0022: identities and sessions (sign-in), the owner of a personal key, and the personal workspace mode.
+    version: 3,
+    statements: [
+      // One identity per person at most (unique user_id), and one person per identity (unique provider + subject).
+      `CREATE TABLE identities (
+        id TEXT PRIMARY KEY NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users (id),
+        provider TEXT NOT NULL CHECK (provider IN ('google','github','oidc','cf-access')),
+        subject TEXT NOT NULL,
+        email TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_sign_in_at INTEGER
+      )`,
+      `CREATE UNIQUE INDEX identities_provider_subject ON identities (provider, subject)`,
+      `CREATE UNIQUE INDEX identities_user ON identities (user_id)`,
+
+      // Only the SHA-256 of the cookie's secret is stored. Never exported (ADR-0021 bundles carry no sessions).
+      `CREATE TABLE sessions (
+        id TEXT PRIMARY KEY NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users (id),
+        identity_id TEXT NOT NULL REFERENCES identities (id),
+        provider TEXT NOT NULL CHECK (provider IN ('google','github','oidc','cf-access')),
+        secret_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        authenticated_at INTEGER NOT NULL,
+        last_seen_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      )`,
+      `CREATE INDEX sessions_user ON sessions (user_id, created_at, id)`,
+      `CREATE INDEX sessions_expiry ON sessions (expires_at)`,
+      `CREATE INDEX sessions_identity ON sessions (identity_id)`,
+
+      // SQLite cannot alter a CHECK, so workspaces is rebuilt: 'personal' joins the modes and credential_id is NULL
+      // for it as for pass-through. grants references workspaces and foreign keys are enforced (on D1 and on the Node
+      // driver). Dropping a referenced table with `PRAGMA defer_foreign_keys` does not work (the implicit DELETE of
+      // the DROP counts violations that re-inserting into a renamed copy never clears: the commit fails), and the
+      // pragma that switches enforcement off is a no-op inside a transaction. So the child rows are set aside and
+      // deleted first, the table is rebuilt while nothing references it, and the rows go back after the rename, when
+      // every parent row exists again. No pragma, so the same batch runs on both drivers.
+      `CREATE TABLE grants_v3_save AS SELECT id, workspace_id, user_id, "groups", customer_data, accounting, shop_ids, created_at FROM grants`,
+      `DELETE FROM grants`,
+      `CREATE TABLE workspaces_v3 (
+        id TEXT PRIMARY KEY NOT NULL,
+        slug TEXT NOT NULL,
+        name TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('stored','pass-through','personal')),
+        instance_id TEXT NOT NULL REFERENCES instances (id),
+        credential_id TEXT REFERENCES credentials (id),
+        role TEXT NOT NULL CHECK (role ${IN_ROLE}),
+        groups TEXT NOT NULL,
+        customer_data INTEGER NOT NULL CHECK (customer_data IN (0,1)),
+        accounting INTEGER NOT NULL CHECK (accounting IN (0,1)),
+        locale TEXT,
+        created_at INTEGER NOT NULL,
+        CHECK ((mode = 'stored') = (credential_id IS NOT NULL))
+      )`,
+      `INSERT INTO workspaces_v3 (id, slug, name, mode, instance_id, credential_id, role, "groups", customer_data, accounting, locale, created_at)
+        SELECT id, slug, name, mode, instance_id, credential_id, role, "groups", customer_data, accounting, locale, created_at FROM workspaces`,
+      `DROP TABLE workspaces`,
+      `ALTER TABLE workspaces_v3 RENAME TO workspaces`,
+      `CREATE UNIQUE INDEX workspaces_slug ON workspaces (slug)`,
+      `CREATE INDEX workspaces_instance ON workspaces (instance_id)`,
+      `CREATE INDEX workspaces_credential ON workspaces (credential_id)`,
+      `CREATE INDEX workspaces_page ON workspaces (created_at, id)`,
+      `INSERT INTO grants (id, workspace_id, user_id, "groups", customer_data, accounting, shop_ids, created_at)
+        SELECT id, workspace_id, user_id, "groups", customer_data, accounting, shop_ids, created_at FROM grants_v3_save`,
+      `DROP TABLE grants_v3_save`,
+
+      // A personal key is a credential owned by one person; the grant points at it (P4-07 uses both).
+      `ALTER TABLE credentials ADD COLUMN user_id TEXT REFERENCES users (id)`,
+      `CREATE INDEX credentials_user ON credentials (user_id)`,
+      `ALTER TABLE grants ADD COLUMN credential_id TEXT REFERENCES credentials (id)`,
+      `CREATE INDEX grants_credential ON grants (credential_id)`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

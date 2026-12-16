@@ -122,6 +122,8 @@ export interface CredentialRecord {
   /** Seller users with several shops: the shop every call acts for. */
   readonly shopId?: number;
   readonly validation?: CredentialValidation;
+  /** A personal key (ADR-0022): the person who owns it. Absent for the shared credentials of stored workspaces. */
+  readonly userId?: string;
   readonly createdAt: number;
 }
 
@@ -134,9 +136,10 @@ export interface WorkspaceRecord {
   /** URL segment, `^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$`; unique. */
   readonly slug: string;
   readonly name: string;
-  readonly mode: 'stored' | 'pass-through';
+  /** `personal` (ADR-0022): an instance and a role, with each person's own key in their grant (P4-07). */
+  readonly mode: 'stored' | 'pass-through' | 'personal';
   readonly instanceId: string;
-  /** Set in stored mode, absent in pass-through mode. */
+  /** Set in stored mode, absent in pass-through and personal mode. */
   readonly credentialId?: string;
   /** Pass-through mode: the role callers' keys must have. Stored mode: the credential's role. */
   readonly role: Role;
@@ -161,7 +164,43 @@ export interface GrantRecord {
   readonly accounting: boolean;
   /** Operator workspaces only: the shops this person may see; absent means every shop. Never empty. */
   readonly shopIds?: readonly number[];
+  /** Personal workspaces: the grant holder's own credential (ADR-0022). */
+  readonly credentialId?: string;
   readonly createdAt: number;
+}
+
+/** Who a person signed in with (ADR-0022). */
+export type IdentityProviderId = 'google' | 'github' | 'oidc' | 'cf-access';
+
+/** A person's one bound identity: `(provider, subject)` is unique, and so is `userId`. */
+export interface IdentityRecord {
+  readonly id: string;
+  readonly userId: string;
+  readonly provider: IdentityProviderId;
+  /** The provider's stable subject (`sub`, GitHub's numeric id). Never an email. */
+  readonly subject: string;
+  /** The verified email at the last bind: display only, never a key. */
+  readonly email: string;
+  readonly createdAt: number;
+  readonly lastSignInAt?: number;
+}
+
+/** A browser session of the panel. Only the SHA-256 of the cookie's secret is stored. */
+export interface SessionRecord {
+  /** `ses_…`: the first half of the cookie value. Not secret. */
+  readonly id: string;
+  readonly userId: string;
+  readonly identityId: string;
+  readonly provider: IdentityProviderId;
+  /** Lower-case hex SHA-256 of the cookie's secret half. */
+  readonly secretHash: string;
+  readonly createdAt: number;
+  /** When the person last proved who they are to the provider (the sign-in); re-authentication renews it. */
+  readonly authenticatedAt: number;
+  /** Written at most once a minute. */
+  readonly lastSeenAt: number;
+  /** Absolute expiry. */
+  readonly expiresAt: number;
 }
 
 /** `device`: one person on one device for one workspace (`mbd_…`). `admin`: the admin API (`mba_…`). */
@@ -307,12 +346,62 @@ export interface Storage {
       opts?: MutationOptions & { keepOneOwner?: boolean },
     ): Promise<UserRecord>;
     /**
-     * Right to erasure, one batch: revokes the user's tokens, deletes their grants, sets the name to `(erased)`, the
+     * Right to erasure, one batch: revokes the user's tokens, deletes their sessions, identities and grants, sets the name to `(erased)`, the
      * email to `erased-<id>@invalid` and `disabledAt` to `now`. Conflict when this would leave no enabled owner.
      * Audit rows keep only the user id.
      */
     erase(id: string, now: number, opts?: MutationOptions): Promise<UserRecord>;
     count(role?: UserRole): Promise<number>;
+  };
+  /** Sign-in identities (ADR-0022). Every change that removes or demotes a person also removes their sessions. */
+  readonly identities: {
+    find(provider: IdentityProviderId, subject: string): Promise<IdentityRecord | undefined>;
+    byUser(userId: string): Promise<IdentityRecord | undefined>;
+    /** Every identity of a user (at most one; a list so callers need not know that). */
+    list(userId: string): Promise<IdentityRecord[]>;
+    /**
+     * Guarded bind: inserts only while the user exists, is enabled and has no identity yet, and `(provider, subject)`
+     * is free; both checks are the insert's own conditions, so two concurrent binds make one identity. Otherwise
+     * `StorageError('conflict')` and no audit row.
+     */
+    bind(
+      input: { userId: string; provider: IdentityProviderId; subject: string; email: string },
+      now: number,
+      opts?: MutationOptions,
+    ): Promise<IdentityRecord>;
+    /**
+     * Creates a member and binds the identity in one batch (allow-listed domain, ADR-0022). Conflict when the email or
+     * the identity is taken (nothing is written). `audit.user` and `audit.bind` are the two audit rows.
+     */
+    provision(
+      input: { name: string; email: string; provider: IdentityProviderId; subject: string },
+      now: number,
+      opts?: { audit?: { user: NewAuditRecord; bind: NewAuditRecord } },
+    ): Promise<{ user: UserRecord; identity: IdentityRecord }>;
+    /** Unbinds: deletes the user's identity and all their sessions in one batch. Returns whether one existed. */
+    unbind(userId: string, opts?: MutationOptions): Promise<boolean>;
+    /** Records a sign-in (`last_sign_in_at`) and refreshes the stored email. */
+    touchSignIn(id: string, now: number, email: string): Promise<void>;
+  };
+  readonly sessions: {
+    /**
+     * Makes a session. In the same batch the user's oldest sessions beyond `maxPerUser` (default 20) end. The insert
+     * holds only while the user is enabled and the identity is theirs; otherwise undefined and nothing is written.
+     */
+    create(
+      input: Omit<SessionRecord, 'id' | 'createdAt' | 'lastSeenAt'>,
+      now: number,
+      opts?: MutationOptions & { maxPerUser?: number },
+    ): Promise<SessionRecord | undefined>;
+    get(id: string): Promise<SessionRecord | undefined>;
+    /** Sets `last_seen_at` when the stored value is a minute or more behind; best effort, never throws. */
+    touch(id: string, now: number): Promise<void>;
+    delete(id: string, opts?: MutationOptions): Promise<boolean>;
+    /** Ends every session of a user; returns how many. */
+    deleteForUser(userId: string, opts?: MutationOptions): Promise<number>;
+    countForUser(userId: string): Promise<number>;
+    /** Deletes sessions past their absolute expiry, or idle since before `idleBefore`; at most `max`; returns how many. */
+    purge(now: number, idleBefore: number, max: number): Promise<number>;
   };
   readonly instances: {
     create(
@@ -466,6 +555,24 @@ export interface Storage {
       },
       now: number,
     ): Promise<{ user: UserRecord; token: TokenRecord } | undefined>;
+    /**
+     * The first owner through sign-in (ADR-0022): ONE guarded batch that, while the code is valid and no owner exists,
+     * writes the audit row `setup.redeem`, creates the owner from the identity's verified email and name, binds the
+     * identity (audit `identity.bind`) and deletes the code (the same guard as `consume`). Of two concurrent calls at
+     * most one succeeds. Undefined when the code is not valid; a thrown `conflict` (email or identity taken) writes
+     * nothing and leaves the code usable.
+     */
+    claimWithIdentity(
+      input: {
+        hash: string;
+        name: string;
+        email: string;
+        provider: IdentityProviderId;
+        subject: string;
+        requestId?: string;
+      },
+      now: number,
+    ): Promise<{ user: UserRecord; identity: IdentityRecord } | undefined>;
     /** Deletes an expired code (or one left behind by an owner that exists now). Returns whether a row went. */
     purge(now: number): Promise<boolean>;
   };

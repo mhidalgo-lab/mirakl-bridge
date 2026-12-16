@@ -116,6 +116,10 @@ export async function resolveAccess(
       'A shop allowlist is only valid on an operator workspace; this grant has one on a seller workspace.',
     );
 
+  // TODO(P4-07): personal workspaces use the grant holder's own credential. Until that resolution exists they are
+  // refused like a workspace whose credential is missing (the route answers MB_WORKSPACE_UNAVAILABLE).
+  if (workspace.mode === 'personal')
+    throw new ResolveError('missing-credential', 'A personal workspace has no credential to use yet.');
   const passThrough = workspace.mode === 'pass-through';
   let auth: ConnectionAuth;
   let credentialId: string;
