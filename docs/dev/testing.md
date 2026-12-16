@@ -5,6 +5,7 @@
 | Unit, in-memory MCP, stdio e2e | `pnpm test` | nothing |
 | Smoke test of the built CLI | `pnpm build && pnpm smoke:stdio` | nothing |
 | Router eval (deterministic) | `pnpm eval:router` | nothing |
+| Browser suite for the panel (Playwright, Chromium) | `pnpm build && pnpm e2e` | `pnpm exec playwright install chromium` once; Docker only for the DAST scan |
 | Live suite | `pnpm test:live` | a test instance you may read |
 
 ## The fake instance
@@ -32,6 +33,25 @@ shape facts only (statuses, content types, rate-limit header names, field presen
 `spikes/instance/results/` (gitignored). It is the way to use an instance whose data must not be published, such as
 a client's staging instance (ADR-0015): run it locally, write conclusions in your own words, and add the instance
 host and the client's names to `.denylist.local` first.
+
+## Browser suite and DAST scan (`e2e/`)
+
+`pnpm e2e` (after `pnpm build`) starts the built `serve` on a temp SQLite file with a master key, the fake marketplace and
+a fake OpenID Connect provider on loopback ports (`MB_TEST_MODE=true`, which is the only way `serve` accepts an `http:`
+loopback issuer), then runs `e2e/panel.spec.ts` in two Playwright projects against two fresh stacks: `js` and `nojs`
+(`javaScriptEnabled: false`, proving the core flows work without JavaScript). The story runs from the setup code to a
+member calling a tool with a device token. Every page is watched for console errors, warnings and CSP violations. Pass
+Playwright options after `--` (`pnpm e2e -- --headed`); `--only-js` / `--only-nojs` pick one project. Traces of failures
+land in `node_modules/.cache/e2e-results`.
+
+`pnpm e2e:screenshots` also rewrites `docs/guide/img/panel/*.png` (fixed 1200 px viewport, dates, ids and addresses
+replaced by fixed ones, invented data only, no token or key on screen). Commit the images when a screen changed.
+
+`node e2e/stack.ts --serve --suite --info <file>` keeps that stack running after the suite and writes its addresses and
+an owner session cookie to `<file>`; `node e2e/zap.ts <file>` then runs the OWASP ZAP baseline scan (official image,
+pinned by digest) signed out and as the owner. `.github/workflows/dast.yml` does both weekly, on release and on demand;
+`.zap/rules.tsv` lists the justified ignores, and any other alert fails the run. On Docker Desktop add
+`--scan-host host.docker.internal` to `stack.ts` (a relay makes the host's loopback reachable); CI on Linux needs nothing.
 
 ## Live suite
 

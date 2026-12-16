@@ -87,6 +87,10 @@ the host and holds the master key is trusted, and every command still goes throu
 admin API. Do not export the token as `MB_ADMIN_TOKEN` for them: with `MB_ADMIN_URL` and `MB_ADMIN_TOKEN` set, the CLI
 manages the remote server instead (and `--local` forces the local database).
 
+Signing in to the panel (here with a generic single sign-on provider):
+
+![Sign-in page of the panel](img/panel/sign-in.png)
+
 ## 3. Instances
 
 An instance is the address of a Mirakl marketplace. The server limits where it will connect, because it sends
@@ -201,6 +205,10 @@ pass-through workspace is not served (`MB_WORKSPACE_UNAVAILABLE`) while `MB_PASS
 pass-through, the server cannot narrow a caller by what the key allows beyond the role: the key decides what Mirakl
 returns.
 
+In the panel, the Workspaces page lists every workspace and its address:
+
+![The Workspaces page](img/panel/workspaces.png)
+
 ## 6. People and grants
 
 Add people first. A member can use the workspaces they are granted and nothing else. Admins manage members, workspaces,
@@ -265,6 +273,10 @@ To make someone sign in again from scratch, unbind their identity: `mirakl-bridg
 removes the stored sign-in identity and ends their browser sessions; their next sign-in binds again by verified email.
 Admins can do this for members, owners for anyone. The panel's Users page offers the same.
 
+The grant editor, with the shop picker for an operator workspace:
+
+![The grant editor with the shop picker](img/panel/grant-editor.png)
+
 ## 7. Devices and tokens
 
 Each person gets one device token per device, for one workspace. Tokens are shown **once**, when they are made: the
@@ -284,6 +296,14 @@ OLD_ID="$(mirakl-bridge admin token create --user grace@example.com --workspace 
 mirakl-bridge admin token list --workspace harbor
 mirakl-bridge admin token revoke "$OLD_ID"
 ```
+
+People connect from the panel's Connect page: it shows the workspace address, creates a device token (shown once) and gives the settings for each client. The settings below carry a placeholder instead of a token.
+
+![The Connect page](img/panel/connect.png)
+
+On a workspace in personal-keys mode, each person first stores their own Mirakl key under My keys. The server checks it when it is saved, keeps it encrypted and never shows it again:
+
+![My keys page](img/panel/my-keys.png)
 
 ## 8. Run the server
 
@@ -493,6 +513,10 @@ allow, and export what you must keep elsewhere before it goes (`audit list --jso
 ```sh
 mirakl-bridge admin audit purge
 ```
+
+The panel's Audit page filters the same rows and exports them as CSV:
+
+![The Audit page](img/panel/audit.png)
 
 ## 14. Backups and restore
 
