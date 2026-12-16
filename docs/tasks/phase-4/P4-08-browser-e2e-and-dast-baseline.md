@@ -4,7 +4,7 @@ title: Browser E2E and DAST baseline
 status: todo
 priority: medium
 depends: [P4-04]
-adr: []
+adr: [0022]
 ---
 
 ## Scope

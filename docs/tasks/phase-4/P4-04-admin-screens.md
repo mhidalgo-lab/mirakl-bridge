@@ -4,7 +4,7 @@ title: Admin screens
 status: todo
 priority: high
 depends: [P4-03]
-adr: []
+adr: [0022]
 ---
 
 ## Scope

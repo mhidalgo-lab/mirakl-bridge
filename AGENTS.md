@@ -11,7 +11,8 @@ Rules for anyone changing this repository, human or coding agent. They hold unle
 | `packages/storage-sqlite` | The `node:sqlite` driver (Node). |
 | `packages/storage-d1` | The Cloudflare D1 driver. **Web runtime only.** |
 | `packages/auth` | Secret sealing (envelope encryption), master keys, device and admin tokens, the permission resolver. **Web runtime only.** |
-| `packages/http-app` | The Hono app of the team server: MCP endpoints, token auth, limits, audit, pass-through, admin API. **Web runtime only.** |
+| `packages/http-app` | The Hono app of the team server: MCP endpoints, token auth, limits, audit, pass-through, admin API, sign-in, sessions and panel routes. **Web runtime only.** |
+| `packages/admin-ui` | The panel's server-rendered pages (Hono JSX, strict CSP, no third-party code); renders only. **Web runtime only.** |
 | `apps/cli` | `mirakl-bridge`, the published npm package: config, stdio, `doctor`, snippets, `serve`, `admin`. Bundles the packages above. |
 | `apps/worker` | The team server on Cloudflare Workers + D1 (ADR-0019); its tests run under workerd (`--project worker`). Not published to npm. |
 | `plugins/mirakl-bridge` | Claude Code plugin: `.mcp.json` (generated), commands, skills. |
@@ -20,7 +21,7 @@ Rules for anyone changing this repository, human or coding agent. They hold unle
 | `scripts/` | Repository checks, release, evals, smoke tests, `check:guide`. |
 | `docs/` | Roadmap, architecture, ADRs, research, threat model, security inventories, guides, task files. |
 
-Planned (docs/ROADMAP.md): identity and admin panel (Phase 4).
+Planned (docs/ROADMAP.md): OAuth 2.1 for MCP clients (Phase 5).
 
 ## Commands
 
@@ -52,7 +53,8 @@ pnpm docs:tools    # regenerate docs/reference/tools.md after changing a tool
    or report text in a summary, note or error message outside an `<untrusted-data>` block. The hostile tests check
    every tool.
 7. **Outbound requests only through `outbound.ts`**, only to the configured instance and the Mirakl authentication
-   server (or a loopback test endpoint). No redirects followed; responses capped before parsing.
+   server (or a loopback test endpoint). No redirects followed; responses capped before parsing. Sign-in is the one
+   other outbound path (ADR-0022): the identity fetch in `packages/auth`, only to the enabled identity providers.
 8. **Declared cost is a ceiling** (ADR-0009). A tool's `cost` is the most upstream requests one call can make
    (retries and OAuth token exchanges spend the budget but are not counted in it); tests assert it.
 9. **Read-only in v1** (ADR-0010). The `writes` group is reserved; the registry refuses write kinds.

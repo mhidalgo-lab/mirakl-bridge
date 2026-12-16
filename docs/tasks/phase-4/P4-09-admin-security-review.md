@@ -4,7 +4,7 @@ title: Admin security review
 status: todo
 priority: high
 depends: [P4-04, P4-07]
-adr: []
+adr: [0022]
 ---
 
 ## Scope

@@ -4,7 +4,7 @@ title: Audit viewer and usage statistics
 status: todo
 priority: medium
 depends: [P4-03]
-adr: []
+adr: [0022]
 ---
 
 ## Scope
