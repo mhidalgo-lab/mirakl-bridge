@@ -4,7 +4,7 @@ title: Identity providers and owner bootstrap
 status: todo
 priority: high
 depends: [P2-18]
-adr: []
+adr: [0022]
 ---
 
 ## Scope

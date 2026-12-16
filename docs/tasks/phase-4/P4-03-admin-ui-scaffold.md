@@ -4,7 +4,7 @@ title: Admin UI scaffold
 status: todo
 priority: high
 depends: [P4-02]
-adr: []
+adr: [0022]
 ---
 
 ## Scope

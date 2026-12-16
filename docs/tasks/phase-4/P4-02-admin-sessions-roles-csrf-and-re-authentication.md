@@ -4,7 +4,7 @@ title: Admin sessions, roles, CSRF and re-authentication
 status: todo
 priority: high
 depends: [P4-01]
-adr: []
+adr: [0022]
 ---
 
 ## Scope
