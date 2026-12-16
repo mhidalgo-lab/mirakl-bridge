@@ -348,6 +348,12 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         (patch.disabledAt !== undefined && patch.disabledAt !== null) ||
         (patch.role !== undefined && RANK[patch.role] < RANK[current.role]);
       const statements: SqlStatement[] = [];
+      // Demoted to member: the admin tokens go too, in the same batch (re-promotion must not revive them).
+      if (patch.role === 'member' && current.role !== 'member')
+        statements.push({
+          sql: `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND kind = 'admin' AND revoked_at IS NULL${lastOwner ? ` AND ${lastOwner.sql}` : ''}`,
+          params: [opts?.audit?.at ?? Date.now(), uid, ...(lastOwner?.params ?? [])],
+        });
       if (endsSessions)
         statements.push({
           sql: `DELETE FROM sessions WHERE user_id = ?${lastOwner ? ` AND ${lastOwner.sql}` : ''}`,
@@ -1223,6 +1229,14 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         [{ sql: 'UPDATE tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?', params: [now, tid] }],
         { audit: opts?.audit, guard: exists('tokens', tid) },
       );
+    },
+    async purgeDead(before, max) {
+      need(isInt(max) && max > 0, 'tokens.purgeDead max');
+      const res = await driver.run({
+        sql: `DELETE FROM tokens WHERE id IN (SELECT id FROM tokens WHERE (revoked_at IS NOT NULL AND revoked_at < ?) OR (expires_at IS NOT NULL AND expires_at < ?) LIMIT ?)`,
+        params: [before, before, max],
+      });
+      return res.changes;
     },
     async touch(tid, now) {
       try {

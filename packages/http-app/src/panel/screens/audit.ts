@@ -55,6 +55,8 @@ const RANGE_MS: Readonly<Record<string, number>> = {
   '90d': 90 * DAY,
 };
 
+/** Longest filter value read; a longer one is an error on its field, never silently ignored. */
+const MAX_VALUE_LENGTH = 200;
 const ID_RE = /^[a-z]{2,8}_[a-z0-9_]{1,64}$/;
 const NAME_RE = /^[A-Za-z0-9_.()-]{1,64}$/;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -68,6 +70,8 @@ const MSG = {
   date: 'Use a date like 2026-12-31.',
   order: 'The end must be after the start.',
   span: `Choose at most ${MAX_SPAN_DAYS} days.`,
+  long: `Use at most ${MAX_VALUE_LENGTH} characters.`,
+  future: 'The start cannot be in the future.',
 } as const;
 
 export interface ParsedFilters {
@@ -80,7 +84,7 @@ export interface ParsedFilters {
 const clean = (v: unknown): string | undefined => {
   if (typeof v !== 'string') return undefined;
   const t = v.trim();
-  return t === '' || t.length > 200 ? undefined : t;
+  return t === '' ? undefined : t;
 };
 
 function parseDate(s: string): number | undefined {
@@ -93,7 +97,12 @@ function parseDate(s: string): number | undefined {
 /** Reads and validates the filters of the viewer and the export form. Pure: `now` is the request time. */
 export function parseAuditFilters(get: (name: string) => unknown, now: number): ParsedFilters {
   const errors: Record<string, string> = {};
-  const pick = (k: keyof AuditFilterValues): string | undefined => clean(get(k));
+  const pick = (k: keyof AuditFilterValues): string | undefined => {
+    const v = clean(get(k));
+    if (v === undefined || v.length <= MAX_VALUE_LENGTH) return v;
+    errors[k] = MSG.long;
+    return v.slice(0, MAX_VALUE_LENGTH); // what the form shows again; the request is refused
+  };
   const kind = pick('kind');
   const outcome = pick('outcome');
   const action = pick('action');
@@ -103,22 +112,23 @@ export function parseAuditFilters(get: (name: string) => unknown, now: number): 
   const range = pick('range') ?? '7d';
   const from = pick('from');
   const to = pick('to');
-  if (kind !== undefined && !(KINDS as readonly string[]).includes(kind)) errors['kind'] = MSG.choice;
+  if (kind !== undefined && !(KINDS as readonly string[]).includes(kind)) errors['kind'] ??= MSG.choice;
   if (outcome !== undefined && !(OUTCOMES as readonly string[]).includes(outcome))
-    errors['outcome'] = MSG.choice;
-  if (action !== undefined && !NAME_RE.test(action)) errors['action'] = MSG.name;
-  if (error !== undefined && !NAME_RE.test(error)) errors['error'] = MSG.name;
-  if (user !== undefined && !ID_RE.test(user)) errors['user'] = MSG.id;
-  if (workspace !== undefined && !ID_RE.test(workspace)) errors['workspace'] = MSG.id;
-  if (RANGE_MS[range] === undefined) errors['range'] = MSG.choice;
+    errors['outcome'] ??= MSG.choice;
+  if (action !== undefined && !NAME_RE.test(action)) errors['action'] ??= MSG.name;
+  if (error !== undefined && !NAME_RE.test(error)) errors['error'] ??= MSG.name;
+  if (user !== undefined && !ID_RE.test(user)) errors['user'] ??= MSG.id;
+  if (workspace !== undefined && !ID_RE.test(workspace)) errors['workspace'] ??= MSG.id;
+  if (RANGE_MS[range] === undefined) errors['range'] ??= MSG.choice;
 
   let start = now - (RANGE_MS[range] ?? RANGE_MS['7d'] ?? 0);
   let end = now + 1;
   if (from !== undefined || to !== undefined) {
     const f = from === undefined ? undefined : parseDate(from);
     const t = to === undefined ? undefined : parseDate(to);
-    if (from !== undefined && f === undefined) errors['from'] = MSG.date;
-    if (to !== undefined && t === undefined) errors['to'] = MSG.date;
+    if (from !== undefined && f === undefined) errors['from'] ??= MSG.date;
+    if (to !== undefined && t === undefined) errors['to'] ??= MSG.date;
+    if (f !== undefined && f > now) errors['from'] ??= MSG.future;
     if (errors['from'] === undefined && errors['to'] === undefined) {
       if (t !== undefined) end = Math.min(end, t + DAY);
       start = f ?? end - 7 * DAY;
@@ -386,8 +396,22 @@ export function registerAuditScreens(
     const form = await c.req.parseBody();
     const now = clock.now();
     const parsed = parseAuditFilters((k) => form[k], now);
+    // The viewer's form again, with the errors beside the fields and no file.
     if (parsed.search === undefined)
-      return kit.errorPage(400, 'Bad request', 'Those filters are not valid. Go back and check them.');
+      return htmlResponse(
+        auditPages.audit({
+          user: userOf(c),
+          filters: parsed.values,
+          errors: parsed.errors,
+          truncated: false,
+          scanCap: AUDIT_SCAN_CAP,
+          exportCap: EXPORT_MAX_ROWS,
+          flash: undefined,
+          rows: [],
+          period: { from: now - (RANGE_MS['7d'] ?? 0), to: now },
+        }),
+        400,
+      );
     // Fail closed: no row, no file. (A failed append throws and the frame answers 500.)
     await storage.audit.append({
       at: now,

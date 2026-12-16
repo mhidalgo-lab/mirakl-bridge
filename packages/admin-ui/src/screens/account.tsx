@@ -365,6 +365,7 @@ export function KeysPage(
                 name={`secret-${k.workspaceId}`}
                 label={k.key === undefined ? 'Your key' : 'New key (replaces the stored one)'}
                 type="password"
+                autocomplete="off"
                 required
                 maxlength={2048}
               />

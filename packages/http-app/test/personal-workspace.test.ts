@@ -277,6 +277,7 @@ describe('storing a personal key (admin API)', () => {
     const { storage } = w.h;
     const instanceId = w.pw.instanceId;
     for (let i = 0; i < 20; i++) {
+      w.h.clock.advance(2 * 60_000); // the probe limit (10 per 10 minutes) is not what this test is about
       const ws = await storage.workspaces.create(
         {
           slug: `extra-${i}`,
@@ -297,15 +298,80 @@ describe('storing a personal key (admin API)', () => {
       const r = await w.api('PUT', `/workspaces/${ws.id}/grants/${w.ada.id}/key`, { secret: KEYS.ada });
       expect(r.status, `key ${i}`).toBe(200);
     }
+    w.h.clock.advance(11 * 60_000);
     const over = await w.setKey(w.ada.id, KEYS.ada);
     expect(over.status).toBe(409);
     expect(await storage.personalKeys.count(w.ada.id)).toBe(20);
+    w.h.clock.advance(11 * 60_000);
     // replacing one of the twenty is still allowed
     const ws0 = await storage.workspaces.bySlug('extra-0');
     expect(
       (await w.api('PUT', `/workspaces/${ws0?.id}/grants/${w.ada.id}/key`, { secret: KEYS.adaNew })).status,
     ).toBe(200);
     expect(await storage.personalKeys.count(w.ada.id)).toBe(20);
+  });
+});
+
+describe('probes of a personal key are limited per person (review A4)', () => {
+  it('answers 429 before any upstream request after 10 checks in 10 minutes, and again after the window', async () => {
+    const w = await world();
+    for (let i = 0; i < 10; i++) expect((await w.setKey(w.ada.id, KEYS.ada)).status, `try ${i}`).toBe(200);
+    const upstream = w.calls.length;
+    const over = await w.setKey(w.ada.id, KEYS.ada);
+    expect(over.status).toBe(429);
+    expect(over.json.error.code).toBe('MB_RATE_LIMITED');
+    expect(w.calls.length).toBe(upstream); // refused before the probe
+    // someone else is not affected, and the window ends
+    expect((await w.setKey(w.ben.id, KEYS.ben)).status).toBe(200);
+    w.h.clock.advance(10 * 60_000 + 1);
+    expect((await w.setKey(w.ada.id, KEYS.ada)).status).toBe(200);
+  });
+});
+
+describe('the generic credential routes act on shared credentials only (review A2)', () => {
+  it('list, get, validate, replace and delete answer not found for a personal key, for admins and owners', async () => {
+    const w = await world();
+    expect((await w.setKey(w.ada.id, KEYS.ada)).status).toBe(200);
+    const grant = await w.h.storage.grants.get(w.ada.grantId);
+    const personalId = grant?.credentialId as string;
+    expect(personalId).toBeDefined();
+    const shared = (await w.h.storage.workspaces.bySlug('shared-stored'))?.credentialId as string;
+    expect(shared).toBeDefined();
+    // an admin (not an owner) and the owner
+    const admin = await w.h.storage.users.create(
+      { name: 'Ann', email: 'ann@example.com', role: 'admin' },
+      FIXED_NOW,
+    );
+    const text = newToken('admin');
+    await w.h.storage.tokens.create(
+      {
+        kind: 'admin',
+        userId: admin.id,
+        name: 'cli',
+        hash: await hashToken(text),
+        expiresAt: FIXED_NOW + 86_400_000,
+      },
+      FIXED_NOW,
+    );
+    for (const token of [w.admin, text]) {
+      const list = await w.api('GET', '/credentials', undefined, token);
+      expect(list.status).toBe(200);
+      const ids = list.json.items.map((c: { id: string }) => c.id);
+      expect(ids).toContain(shared);
+      expect(ids).not.toContain(personalId);
+      expect((await w.api('GET', `/credentials/${personalId}`, undefined, token)).status).toBe(404);
+      expect((await w.api('GET', `/credentials/${shared}`, undefined, token)).status).toBe(200);
+      const before = w.calls.length;
+      expect((await w.api('POST', `/credentials/${personalId}/validate`, undefined, token)).status).toBe(404);
+      expect(w.calls.length).toBe(before); // no probe with the person's key
+    }
+    expect((await w.api('PUT', `/credentials/${personalId}/secret`, { secret: KEYS.adaNew })).status).toBe(
+      404,
+    );
+    expect((await w.api('DELETE', `/credentials/${personalId}`)).status).toBe(404);
+    expect((await w.h.storage.credentials.get(personalId))?.userId).toBe(w.ada.id);
+    // the personal-key route still works
+    expect((await w.api('DELETE', `/workspaces/${w.pw.id}/grants/${w.ada.id}/key`)).status).toBe(204);
   });
 });
 

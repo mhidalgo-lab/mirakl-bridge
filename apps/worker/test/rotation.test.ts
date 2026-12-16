@@ -263,8 +263,9 @@ describe('scheduled key rotation', () => {
     expect(await storage.sessions.get(dead?.id ?? '')).toBeDefined(); // not purged by this run either
     await runScheduled(runtime, cron(SCHEDULE_CRON, PURGE_SLOT));
     const daily = meter.take();
-    // 50 D1 queries per invocation on the Free plan; the daily run stays well below (ADR-0021: 20 + 3 + 1 + 19 = 43 at most)
-    expect(daily.calls).toBeLessThan(45);
+    // 50 D1 queries per invocation on the Free plan; the daily run stays well below (ADR-0021: 20 + 3 + 2 + 1 + 19 = 45 at most)
+    expect(daily.calls).toBeLessThan(50);
+    expect(daily.calls).toBeLessThanOrEqual(45);
     expect(await storage.sessions.get(dead?.id ?? '')).toBeUndefined();
     expect(await storage.sessions.get(live?.id ?? '')).toBeDefined();
     expect(await storage.settings.get('bootstrap.code')).toBeUndefined();

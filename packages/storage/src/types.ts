@@ -583,6 +583,8 @@ export interface Storage {
     /** Live (not revoked, not expired) tokens of a user, for the per-user cap. */
     countLive(userId: string, kind: TokenKind, now: number): Promise<number>;
     revoke(id: string, now: number, opts?: MutationOptions): Promise<void>;
+    /** Deletes tokens revoked or expired before `before`, at most `max` per call; returns how many. */
+    purgeDead(before: number, max: number): Promise<number>;
     /** Best effort, at most once a minute per token (callers throttle); never fails a request. */
     touch(id: string, now: number): Promise<void>;
   };
