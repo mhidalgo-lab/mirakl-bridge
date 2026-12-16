@@ -58,7 +58,7 @@
   },
   "overrides": [
     {
-      "includes": ["scripts/**", "spikes/**", "apps/cli/**", "live/**"],
+      "includes": ["scripts/**", "spikes/**", "apps/cli/**", "live/**", "e2e/**"],
       "linter": {
         "rules": {
           "suspicious": {

@@ -1,0 +1,7 @@
+{
+  "extends": "../scripts/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM"]
+  },
+  "include": [".", "../scripts/cli-harness.ts"]
+}
