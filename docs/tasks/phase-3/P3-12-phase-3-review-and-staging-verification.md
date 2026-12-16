@@ -18,7 +18,7 @@ Review, threat-model section for the Worker, read-only checks from a staging Wor
 - [x] `pnpm cf:setup` run end to end against a real Cloudflare account
 - [x] Findings filed as tasks
 - [ ] Read-only checks from a staging Worker against a real test instance (people with access, as P2-18)
-- [ ] Release 0.4.0 (the Phase 3 minor; the roadmap's "v0.3" predates the 0.3.0 release of Phase 2)
+- [x] Release 0.4.0 (the Phase 3 minor; the roadmap's "v0.3" predates the 0.3.0 release of Phase 2): npm, GitHub Release `v0.4.0`, MCP Registry, and image `ghcr.io/mhidalgo-lab/mirakl-bridge:0.4.0`
 
 ## Done
 
