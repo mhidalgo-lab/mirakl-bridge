@@ -16,6 +16,7 @@ import {
   type UserRecord,
   type WorkspaceRecord,
 } from '../src/index.ts';
+import { describeAuditSearchContract } from './audit-search-contract.ts';
 import { describeIdentityContract } from './identity-contract.ts';
 
 export interface StorageHandle {
@@ -1186,4 +1187,5 @@ export function describeStorageContract(name: string, make: () => Promise<Storag
     });
   });
   describeIdentityContract(name, make);
+  describeAuditSearchContract(name, make);
 }

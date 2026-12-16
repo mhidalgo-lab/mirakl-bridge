@@ -248,6 +248,61 @@ export interface AuditRecord {
 
 export type NewAuditRecord = Omit<AuditRecord, 'seq'>;
 
+/** A bounded audit search (P4-05). `from` and `to` are required: every search is a time range (`from <= at < to`). */
+export interface AuditSearch {
+  readonly from: number;
+  readonly to: number;
+  readonly kind?: AuditRecord['kind'];
+  readonly action?: string;
+  readonly outcome?: AuditRecord['outcome'];
+  readonly userId?: string;
+  readonly workspaceId?: string;
+  readonly errorCode?: string;
+  /** Rows per page, 1-500; default 50. */
+  readonly limit?: number;
+  /** Opaque cursor of the previous page: continues below its last scanned row. */
+  readonly after?: string;
+  /** Most index entries one call examines, 100-20000; default 2000. */
+  readonly scanCap?: number;
+}
+
+export interface AuditSearchPage {
+  readonly items: readonly AuditRecord[];
+  /** Present when there may be more to see (including after a short page). */
+  readonly next?: string;
+  /** True when the page stopped at the scan cap: it can hold fewer rows than asked for although `next` leads on. */
+  readonly truncated: boolean;
+}
+
+/** One group of `audit.usage` (tool calls only). `key` is null for calls that carry no such id. */
+export interface UsageGroup {
+  readonly key: string | null;
+  readonly calls: number;
+  readonly upstreamRequests: number;
+  readonly errors: number;
+  readonly refused: number;
+  /** Mean duration of the calls that recorded one, rounded; undefined when none did. */
+  readonly avgDurationMs?: number;
+}
+
+export interface UsageReport {
+  readonly totals: Omit<UsageGroup, 'key'>;
+  /** The most active groups, at most `top` each, busiest first; the rest is `total - sum of these`. */
+  readonly byWorkspace: readonly UsageGroup[];
+  readonly byTool: readonly UsageGroup[];
+  readonly byUser: readonly UsageGroup[];
+  /** Tool rows examined. */
+  readonly scanned: number;
+  /** True when the period holds more tool rows than the scan cap: the figures cover the newest `scanned` rows. */
+  readonly capped: boolean;
+}
+
+/** Display names for ids on a page: `users` and `workspaces` map an id to its name. Unknown ids are absent. */
+export interface DirectoryNames {
+  readonly users: ReadonlyMap<string, string>;
+  readonly workspaces: ReadonlyMap<string, string>;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The effective-permission row (P2-04): everything one MCP request needs, read in one round trip.
 
@@ -528,6 +583,20 @@ export interface Storage {
     ): Promise<Page<AuditRecord>>;
     /** Deletes rows older than `before`, at most `max` per call; returns how many. */
     purge(before: number, max: number): Promise<number>;
+    /**
+     * Newest first within a required time range, filtered by exact column values (P4-05). Cost is bounded by
+     * `scanCap` index entries per call whatever the filters (see `sql-storage.ts`).
+     */
+    search(q: AuditSearch): Promise<AuditSearchPage>;
+    /**
+     * Tool-call statistics of `from <= at < to`: one pass over at most `scanCap` rows (default 10000, max 50000) of
+     * kind `tool`, grouped per workspace, tool and user, the busiest `top` (default 10, max 50) of each.
+     */
+    usage(q: { from: number; to: number; top?: number; scanCap?: number }): Promise<UsageReport>;
+  };
+  /** Names for ids, in batches (never one lookup per row). At most 200 ids of each kind. */
+  readonly directory: {
+    names(ids: { users?: readonly string[]; workspaces?: readonly string[] }): Promise<DirectoryNames>;
   };
   /** Everything one MCP request needs (P2-04), in one round trip: a live token of this hash for this workspace slug,
    * an enabled user, a grant of that user on that workspace. Undefined when any part is missing. Expiry and
