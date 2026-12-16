@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+// Responses, cookies and headers of the panel's pages: one place for the ADR-0022 header set.
+
+/** The panel's Content-Security-Policy: scripts and styles from this origin only, nothing inline, no framing. */
+export const PANEL_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+
+/** Sets the panel's headers on a response (a copy when its headers are immutable). */
+export function withPanelHeaders(res: Response): Response {
+  const apply = (h: Headers) => {
+    h.set('content-security-policy', PANEL_CSP);
+    h.set('cache-control', 'no-store');
+    h.set('referrer-policy', 'no-referrer');
+    h.set('x-content-type-options', 'nosniff');
+    h.set('x-frame-options', 'DENY');
+  };
+  try {
+    apply(res.headers);
+    return res;
+  } catch {
+    const headers = new Headers(res.headers);
+    apply(headers);
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  }
+}
+
+export function htmlResponse(body: string, status = 200, cookies: readonly string[] = []): Response {
+  const headers = new Headers({ 'content-type': 'text/html; charset=utf-8' });
+  for (const c of cookies) headers.append('set-cookie', c);
+  return new Response(body, { status, headers });
+}
+
+export function redirectResponse(location: string, cookies: readonly string[] = [], status = 303): Response {
+  const headers = new Headers({ location });
+  for (const c of cookies) headers.append('set-cookie', c);
+  return new Response(null, { status, headers });
+}
+
+/** The value of cookie `name` in a `Cookie` header, or undefined (first one wins; a duplicate is not trusted over it). */
+export function readCookie(header: string | null | undefined, name: string): string | undefined {
+  if (header === null || header === undefined || header.length > 8192) return undefined;
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
+  }
+  return undefined;
+}
+
+export interface CookieOptions {
+  readonly secure: boolean;
+  /** Seconds; 0 clears the cookie. */
+  readonly maxAge: number;
+}
+
+/** `Set-Cookie` text: HttpOnly, SameSite=Lax (the provider's redirect back is a top-level navigation), Path=/, Secure on https. */
+export function setCookie(name: string, value: string, o: CookieOptions): string {
+  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.floor(o.maxAge))}${o.secure ? '; Secure' : ''}`;
+}
+
+export const clearCookie = (name: string, secure: boolean): string =>
+  setCookie(name, '', { secure, maxAge: 0 });
+
+/**
+ * A same-origin relative path inside the panel (`/account...`, `/admin...` but neither the admin API nor the bootstrap
+ * page), or `fallback`. Everything else, an absolute URL, `//host`, a backslash, a control character, is refused.
+ */
+export function safeReturn(value: string | null | undefined, fallback = '/account'): string {
+  if (value === null || value === undefined || value.length === 0 || value.length > 300) return fallback;
+  if (!value.startsWith('/') || value.startsWith('//') || /[\\\p{Cc}]/u.test(value)) return fallback;
+  let url: URL;
+  try {
+    url = new URL(value, 'https://panel.invalid');
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== 'https://panel.invalid') return fallback;
+  const path = url.pathname;
+  const inArea = /^\/(account|admin)(\/|$)/.test(path);
+  if (!inArea || /^\/admin\/(api|bootstrap)(\/|$)/.test(path)) return fallback;
+  return `${path}${url.search}`;
+}

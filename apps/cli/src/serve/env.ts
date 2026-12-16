@@ -2,6 +2,12 @@
 // The environment of `serve` and of the local `admin` commands (ADR-0018). The names are a public contract. Unknown
 // MB_* names fail like they do for stdio, but this set is separate from stdio's: a stdio-only name (MB_URL, MB_API_KEY…)
 // is unknown here, because a team server never takes a credential from its environment.
+import {
+  IDENTITY_ENV_KEYS,
+  type IdentityConfig,
+  IdentityConfigError,
+  parseIdentityConfig,
+} from '@mirakl-bridge/auth';
 import { DEFAULT_CONCURRENCY, MAX_CONCURRENCY } from '@mirakl-bridge/core';
 import type { AppConfig } from '@mirakl-bridge/http-app';
 import {
@@ -39,6 +45,7 @@ export const SERVE_ENV_KEYS = [
   'MB_LIMITS_RESPONSE_BYTES',
   'MB_LIMITS_TIMEOUT_MS',
   'MB_LOG_LEVEL',
+  ...IDENTITY_ENV_KEYS,
 ] as const;
 
 /** Names the `admin` commands read: serve's (local mode opens the same database) and the remote target. */
@@ -118,6 +125,16 @@ const DEFAULT_RATE_LIMITS = {
   authFailuresPerMinute: 30,
 };
 
+/** The sign-in settings (ADR-0022); a half-configured provider fails with the name of the missing setting. */
+function identityFrom(env: Env, testMode: boolean): IdentityConfig {
+  try {
+    return parseIdentityConfig(env, { testMode });
+  } catch (error) {
+    if (error instanceof IdentityConfigError) throw new ConfigError(error.message);
+    throw error;
+  }
+}
+
 /** Reads and validates the environment. Messages name settings, never values. */
 export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
   checkKnownEnv(env, options.knownKeys ?? (options.mode === 'serve' ? SERVE_ENV_KEYS : ADMIN_ENV_KEYS));
@@ -144,6 +161,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
         'MB_ALLOWED_INSTANCE_DOMAINS must be a comma-separated list of domain names such as marketplace.example.com.',
       );
   const limits = limitsFrom(env);
+  const identity = options.mode === 'serve' ? identityFrom(env, testMode) : undefined;
   const app: AppConfig = {
     publicUrl,
     passThrough: flag('MB_PASS_THROUGH', env['MB_PASS_THROUGH']),
@@ -156,6 +174,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     requestTimeoutMs: 120_000,
     rateLimits: DEFAULT_RATE_LIMITS,
     auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', env['MB_AUDIT_RETENTION_DAYS'], 90, 3650),
+    ...(identity === undefined ? {} : { identity }),
   };
   return {
     database: (env['MB_DATABASE'] as string).trim(),

@@ -90,7 +90,7 @@ One row per event, in the `audit` table (`packages/storage/src/migrations.ts`):
 | `seq` | monotonic integer, the paging key |
 | `at` | epoch milliseconds |
 | `kind` | `tool` (a tool call), `admin` (a change or refused change through the admin API or CLI), `auth` (a refused sign-in, a refused request over a limit) |
-| `action` | the tool name (`search_orders`), the admin action (`grant.create`, `token.revoke`, `credential.replace-secret`, `audit.purge`, `key.rotate`, `owner.bootstrap`, `cli.local-session` …), or the auth event (`token.refused`, `rate.refused`) |
+| `action` | the tool name (`search_orders`), the admin action (`grant.create`, `token.revoke`, `credential.replace-secret`, `audit.purge`, `key.rotate`, `owner.bootstrap`, `cli.local-session`, `signin.ok`, `signout`, `identity.bind`, `setup.redeem` …), or the auth event (`token.refused`, `rate.refused`, `signin.refused`, `setup.refused`) |
 | `outcome` | `ok`, `error`, or `refused` (our own limits and grants refused it: `MB_RATE_LIMITED`, `MB_SHOP_NOT_GRANTED`, a refused admin mutation) |
 | `user_id`, `token_id`, `workspace_id` | who, with which token, in which workspace (ids, not names) |
 | `target_id` | admin actions: the id of the record touched |

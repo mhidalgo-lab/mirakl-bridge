@@ -25,7 +25,8 @@
   },
   "dependencies": {
     "@mirakl-bridge/core": "workspace:*",
-    "@mirakl-bridge/storage": "workspace:*"
+    "@mirakl-bridge/storage": "workspace:*",
+    "jose": "6.2.19"
   },
   "devDependencies": {
     "fast-check": "4.11.0",

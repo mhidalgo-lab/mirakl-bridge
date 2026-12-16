@@ -3,6 +3,12 @@
 // settings that only make sense for a process (database path, listen address, reverse proxies, private addresses) are
 // not accepted here and fail with a hint, like any other unknown MB_* name.
 import {
+  IDENTITY_ENV_KEYS,
+  type IdentityConfig,
+  IdentityConfigError,
+  parseIdentityConfig,
+} from '@mirakl-bridge/auth';
+import {
   DEFAULT_CONCURRENCY,
   DEFAULT_LIMITS,
   HARD_LIMITS,
@@ -43,6 +49,8 @@ export const WORKER_ENV_KEYS = [
   'MB_LIMITS_RESPONSE_BYTES',
   'MB_LIMITS_TIMEOUT_MS',
   'MB_LOG_LEVEL',
+  // Sign-in (ADR-0022). The client secrets are Worker secrets (`wrangler secret put`), never `vars`.
+  ...IDENTITY_ENV_KEYS,
 ] as const;
 
 /** `serve` settings that have no meaning on Workers, with the reason given to the operator. */
@@ -192,6 +200,18 @@ const RATE_LIMITS = {
   authFailuresPerMinute: 30,
 } as const;
 
+/** The sign-in settings, read as text from vars and secrets; a half-configured provider names the missing setting. */
+function identityFrom(env: WorkerEnv, testMode: boolean): IdentityConfig {
+  const values: Record<string, string | undefined> = {};
+  for (const name of IDENTITY_ENV_KEYS) values[name] = text(env, name);
+  try {
+    return parseIdentityConfig(values, { testMode });
+  } catch (error) {
+    if (error instanceof IdentityConfigError) throw new WorkerConfigError(error.message);
+    throw error;
+  }
+}
+
 /** Reads and validates the Worker's settings. Throws `WorkerConfigError`; messages name settings, never values. */
 export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
   const names = Object.keys(env).filter((k) => k.startsWith('MB_'));
@@ -241,6 +261,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     requestTimeoutMs: 120_000,
     rateLimits: RATE_LIMITS,
     auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', text(env, 'MB_AUDIT_RETENTION_DAYS'), 90, 3650),
+    identity: identityFrom(env, testMode),
   };
   return {
     app,

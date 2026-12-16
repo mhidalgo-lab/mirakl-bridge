@@ -57,12 +57,12 @@ This amends ADR-0018's "Nothing else is served": `GET /admin/bootstrap` is also 
 
 **Scheduled jobs.** One Cron Trigger, `*/10 * * * *`: every run does one rotation step (no D1 query beyond boot unless
 `MB_MASTER_KEY_PREVIOUS` is set), and the run in the first ten minutes of 03:00 UTC also does the audit and limit-row
-purge and deletes an expired bootstrap code; a run of any other cron string (an older daily cron, or a manual trigger given another cron) purges too. One trigger, not two
+purge, deletes expired sessions (ADR-0022) and deletes an expired bootstrap code; a run of any other cron string (an older daily cron, or a manual trigger given another cron) purges too. One trigger, not two
 (amended during P3-12): the Workers Free plan allows 5 Cron Triggers per account, and the staging account ran out. Free plan limits that shaped the budget (Workers limits, checked 2026-12-15): 10 ms of CPU per Cron Trigger
 invocation and 50 subrequests per invocation. D1 queries are held under 50 per invocation to stay inside the stricter
-reading. A purge run is at most 20 queries (batches of 500, at most 10 per kind) plus 1; a rotation step is `2n + 3`
+reading. A purge run is at most 20 queries (batches of 500, at most 10 per kind), plus 3 for expired sessions (batches of 500, at most 3) and 1 for the bootstrap code: 24; a rotation step is `2n + 3`
 queries for `n` credentials (`updateSealed` reads the row and then writes it under a guard; one read and one write of the
-status; one list), with `n = 8`: 19 queries. Both together stay under 45.
+status; one list), with `n = 8`: 19 queries. Both together are 43, under 45.
 
 **Rotation on the Worker.** While `MB_MASTER_KEY_PREVIOUS` is set, each step re-wraps up to 8 credentials still on an
 older key version (`rotateCredentials` with `maxRows`; only the data key and `kv` change). Progress lives in the

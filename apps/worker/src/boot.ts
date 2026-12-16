@@ -26,6 +26,8 @@ export interface WorkerRuntime {
 export interface BootOptions {
   /** Outbound fetch for Mirakl; defaults to the platform's `fetch`. */
   readonly fetch?: AppDeps['fetch'];
+  /** Fetch that reaches the identity providers; defaults to the platform's `fetch`. */
+  readonly identityFetch?: AppDeps['fetch'];
   readonly onUsage?: D1DriverOptions['onUsage'];
   readonly logger?: Logger;
   readonly clock?: AppDeps['clock'];
@@ -94,6 +96,7 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     keyring,
     config: config.app,
     fetch: options.fetch ?? platformFetch,
+    identityFetch: options.identityFetch ?? platformFetch,
     clock: options.clock ?? systemClock,
     random: webCryptoRandom,
     logger,

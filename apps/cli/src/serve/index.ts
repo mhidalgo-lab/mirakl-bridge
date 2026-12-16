@@ -82,7 +82,13 @@ export async function startServe(env: Env, options: ServeOptions = {}): Promise<
 
     const purge = async (): Promise<void> => {
       try {
-        const deleted = await purgeAudit(storage, config.app.auditRetentionDays, deps.clock.now());
+        const deleted = await purgeAudit(
+          storage,
+          config.app.auditRetentionDays,
+          deps.clock.now(),
+          undefined,
+          config.app.identity?.sessionIdleMs,
+        );
         if (deleted > 0)
           logger.info('audit purge', { deleted, retentionDays: config.app.auditRetentionDays });
       } catch (error) {

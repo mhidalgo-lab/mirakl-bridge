@@ -120,3 +120,62 @@ describe('serve environment', () => {
     expect(parseListen('localhost:0')).toEqual({ host: 'localhost', port: 0 });
   });
 });
+
+describe('sign-in settings (ADR-0022)', () => {
+  it('has no provider and the default session limits when nothing is set', () => {
+    const c = parseServeEnv(BASE, { mode: 'serve' });
+    expect(c.app.identity?.providers).toEqual([]);
+    expect(c.app.identity?.sessionIdleMs).toBe(30 * 60_000);
+    expect(c.app.identity?.sessionMaxMs).toBe(12 * 3_600_000);
+  });
+
+  it('reads the providers, the domain allow-list and the session limits', () => {
+    const c = parseServeEnv(
+      {
+        ...BASE,
+        MB_GOOGLE_CLIENT_ID: 'harbor-lane-panel',
+        MB_GOOGLE_CLIENT_SECRET: 'secret-value-123456',
+        MB_OIDC_ISSUER: 'https://login.example.com',
+        MB_OIDC_CLIENT_ID: 'harbor-lane-panel',
+        MB_OIDC_CLIENT_SECRET: 'secret-value-123456',
+        MB_LOGIN_ALLOW_DOMAINS: 'Example.com, example.org',
+        MB_SESSION_IDLE_MINUTES: '15',
+        MB_SESSION_MAX_HOURS: '8',
+      },
+      { mode: 'serve' },
+    );
+    expect(c.app.identity?.providers.map((p) => p.kind)).toEqual(['google', 'oidc']);
+    expect(c.app.identity?.allowDomains).toEqual(['example.com', 'example.org']);
+    expect(c.app.identity?.sessionIdleMs).toBe(15 * 60_000);
+    expect(c.app.identity?.sessionMaxMs).toBe(8 * 3_600_000);
+  });
+
+  it('names the missing variable of a half-configured provider, never a value', () => {
+    const message = fails({ ...BASE, MB_GITHUB_CLIENT_ID: 'harbor-lane-panel' });
+    expect(message).toMatch(/MB_GITHUB_CLIENT_SECRET/);
+    expect(message).not.toContain('harbor-lane-panel');
+    expect(
+      fails({
+        ...BASE,
+        MB_OIDC_ISSUER: 'http://127.0.0.1:9100',
+        MB_OIDC_CLIENT_ID: 'a',
+        MB_OIDC_CLIENT_SECRET: 'b',
+      }),
+    ).toMatch(/MB_OIDC_ISSUER/);
+  });
+
+  it('allows a loopback http issuer only in test mode', () => {
+    const oidc = {
+      ...BASE,
+      MB_OIDC_ISSUER: 'http://127.0.0.1:9100',
+      MB_OIDC_CLIENT_ID: 'harbor-lane-panel',
+      MB_OIDC_CLIENT_SECRET: 'secret-value-123456',
+    };
+    expect(() => parseServeEnv({ ...oidc, MB_TEST_MODE: 'true' }, { mode: 'serve' })).not.toThrow();
+  });
+
+  it('does not read them for the local admin commands, which still accept the names', () => {
+    const c = parseServeEnv({ ...BASE, MB_GITHUB_CLIENT_ID: 'only-half' }, { mode: 'admin' });
+    expect(c.app.identity).toBeUndefined();
+  });
+});

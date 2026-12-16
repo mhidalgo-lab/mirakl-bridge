@@ -16,6 +16,7 @@ import {
   type UserRecord,
   type WorkspaceRecord,
 } from '../src/index.ts';
+import { describeIdentityContract } from './identity-contract.ts';
 
 export interface StorageHandle {
   readonly storage: Storage;
@@ -1141,4 +1142,5 @@ export function describeStorageContract(name: string, make: () => Promise<Storag
       });
     });
   });
+  describeIdentityContract(name, make);
 }

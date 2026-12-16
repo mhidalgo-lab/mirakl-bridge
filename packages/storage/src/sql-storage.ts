@@ -11,15 +11,19 @@ import {
   AUDIT_COLS,
   CREDENTIAL_COLS,
   GRANT_COLS,
+  IDENTITY_COLS,
   INSTANCE_COLS,
   mapAccess,
   mapAudit,
   mapCredential,
   mapGrant,
+  mapIdentity,
   mapInstance,
+  mapSession,
   mapToken,
   mapUser,
   mapWorkspace,
+  SESSION_COLS,
   selectCols,
   TOKEN_COLS,
   USER_COLS,
@@ -30,6 +34,7 @@ import {
   type AuditRecord,
   type CredentialRecord,
   type GrantRecord,
+  type IdentityRecord,
   type InstanceRecord,
   type MutationOptions,
   type NewAuditRecord,
@@ -45,6 +50,7 @@ import {
   type TokenKind,
   type TokenRecord,
   type UserRecord,
+  type UserRole,
   type WorkspaceRecord,
 } from './types.ts';
 
@@ -68,6 +74,8 @@ function notFound(what: string): never {
 function need(cond: boolean, message: string): void {
   if (!cond) invalid(message);
 }
+const RANK: Readonly<Record<UserRole, number>> = { owner: 3, admin: 2, member: 1 };
+const PROVIDERS: ReadonlySet<string> = new Set(['google', 'github', 'oidc', 'cf-access']);
 const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n);
 const bit = (b: boolean): number => (b ? 1 : 0);
 
@@ -265,7 +273,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       ),
     list: (page) => listPage({ table: 'users', cols: USER_COLS, tag: 'usr', page, map: mapUser }),
     async update(uid, patch, opts) {
-      if ((await users.get(uid)) === undefined) notFound('user');
+      const current = (await users.get(uid)) ?? notFound('user');
       const sets: Array<[string, SqlValue]> = [];
       if (patch.name !== undefined) {
         need(patch.name.trim().length > 0 && patch.name.length <= 200, 'users.name');
@@ -279,10 +287,22 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
           (patch.disabledAt !== undefined && patch.disabledAt !== null));
       const lastOwner = losesOwner ? otherOwnerRemains(uid) : undefined;
       const stmt = patchSql('users', uid, sets, lastOwner);
-      const [res] = await write([stmt], {
+      // Disabling or demoting a person ends their sessions in the same batch (under the same last-owner guard).
+      const endsSessions =
+        (patch.disabledAt !== undefined && patch.disabledAt !== null) ||
+        (patch.role !== undefined && RANK[patch.role] < RANK[current.role]);
+      const statements: SqlStatement[] = [];
+      if (endsSessions)
+        statements.push({
+          sql: `DELETE FROM sessions WHERE user_id = ?${lastOwner ? ` AND ${lastOwner.sql}` : ''}`,
+          params: [uid, ...(lastOwner?.params ?? [])],
+        });
+      statements.push(stmt);
+      const results = await write(statements, {
         audit: opts?.audit,
         guard: and(exists('users', uid), lastOwner),
       });
+      const res = results[results.length - 1];
       if (!res?.changes) {
         if ((await users.get(uid)) === undefined) notFound('user');
         throw new StorageError('conflict', 'the last enabled owner cannot be demoted or disabled');
@@ -293,11 +313,19 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       if ((await users.get(uid)) === undefined) notFound('user');
       // Every statement carries the same guard; none of them changes who is an enabled owner before the last one.
       const lastOwner = otherOwnerRemains(uid);
-      const [, , erased] = await write(
+      const [, , , , erased] = await write(
         [
           {
             sql: `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND ${lastOwner.sql}`,
             params: [now, uid, ...lastOwner.params],
+          },
+          {
+            sql: `DELETE FROM sessions WHERE user_id = ? AND ${lastOwner.sql}`,
+            params: [uid, ...lastOwner.params],
+          },
+          {
+            sql: `DELETE FROM identities WHERE user_id = ? AND ${lastOwner.sql}`,
+            params: [uid, ...lastOwner.params],
           },
           {
             sql: `DELETE FROM grants WHERE user_id = ? AND ${lastOwner.sql}`,
@@ -329,6 +357,210 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         (r) => Number(r['n']),
       );
       return row ?? 0;
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const checkIdentity = (provider: string, subject: string, email: string): string => {
+    need(PROVIDERS.has(provider), 'identities.provider');
+    need(subject.length > 0 && subject.length <= 255, 'identities.subject');
+    const lower = email.trim().toLowerCase();
+    need(lower.length > 3 && lower.length <= 254 && lower.includes('@'), 'identities.email');
+    return lower;
+  };
+  /** The identity `(provider, subject)` is free and the user has none. */
+  const identityFree = (uid: string, provider: string, subject: string): Guard => ({
+    sql: `NOT EXISTS (SELECT 1 FROM identities WHERE user_id = ?) AND NOT EXISTS (SELECT 1 FROM identities WHERE provider = ? AND subject = ?)`,
+    params: [uid, provider, subject],
+  });
+
+  const identities: Storage['identities'] = {
+    find: (provider, subject) =>
+      one(
+        `SELECT ${selectCols(IDENTITY_COLS)} FROM identities WHERE provider = ? AND subject = ?`,
+        [provider, subject],
+        mapIdentity,
+      ),
+    byUser: (uid) =>
+      one(`SELECT ${selectCols(IDENTITY_COLS)} FROM identities WHERE user_id = ?`, [uid], mapIdentity),
+    async list(uid) {
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(IDENTITY_COLS)} FROM identities WHERE user_id = ? ORDER BY created_at, id`,
+        params: [uid],
+      });
+      return rows.map(mapIdentity);
+    },
+    async bind(input, now, opts) {
+      const email = checkIdentity(input.provider, input.subject, input.email);
+      const iid = id('idn');
+      const values: SqlValue[] = [iid, input.userId, input.provider, input.subject, email, now];
+      const guard = and(
+        {
+          sql: 'EXISTS (SELECT 1 FROM users WHERE id = ? AND disabled_at IS NULL)',
+          params: [input.userId],
+        },
+        identityFree(input.userId, input.provider, input.subject),
+      ) as Guard;
+      const [res] = await write(
+        [
+          {
+            sql: `INSERT INTO identities (id, user_id, provider, subject, email, created_at) SELECT ${values.map(() => '?').join(', ')} WHERE ${guard.sql}`,
+            params: [...values, ...guard.params],
+          },
+        ],
+        { audit: forCreate(opts, iid), guard, fk: 'create' },
+      );
+      if (!res?.changes) throw new StorageError('conflict', 'the identity cannot be bound');
+      return (await getById('identities', IDENTITY_COLS, iid, mapIdentity)) as IdentityRecord;
+    },
+    async provision(input, now, opts) {
+      const email = checkIdentity(input.provider, input.subject, input.email);
+      need(input.name.trim().length > 0 && input.name.length <= 200, 'users.name');
+      const uid = id('usr');
+      const iid = id('idn');
+      const free: Guard = {
+        sql: `NOT EXISTS (SELECT 1 FROM users WHERE email = ?) AND NOT EXISTS (SELECT 1 FROM identities WHERE provider = ? AND subject = ?)`,
+        params: [email, input.provider, input.subject],
+      };
+      const withUser: Guard = {
+        sql: `EXISTS (SELECT 1 FROM users WHERE id = ?) AND NOT EXISTS (SELECT 1 FROM identities WHERE provider = ? AND subject = ?)`,
+        params: [uid, input.provider, input.subject],
+      };
+      const userValues: SqlValue[] = [uid, input.name, email, 'member', now];
+      const identityValues: SqlValue[] = [iid, uid, input.provider, input.subject, email, now];
+      const row = (a: NewAuditRecord, target: string): NewAuditRecord => ({
+        ...a,
+        userId: a.userId ?? uid,
+        targetId: a.targetId ?? target,
+      });
+      const statements: SqlStatement[] = [];
+      if (opts?.audit) statements.push(auditStatement(row(opts.audit.user, uid), free));
+      statements.push({
+        sql: `INSERT INTO users (id, name, email, role, created_at) SELECT ${userValues.map(() => '?').join(', ')} WHERE ${free.sql}`,
+        params: [...userValues, ...free.params],
+      });
+      const userStatement = statements.length - 1;
+      if (opts?.audit) statements.push(auditStatement(row(opts.audit.bind, iid), withUser));
+      statements.push({
+        sql: `INSERT INTO identities (id, user_id, provider, subject, email, created_at) SELECT ${identityValues.map(() => '?').join(', ')} WHERE ${withUser.sql}`,
+        params: [...identityValues, ...withUser.params],
+      });
+      let results: ReadonlyArray<{ readonly changes: number }>;
+      try {
+        results = await driver.batch(statements);
+      } catch (e) {
+        throw mapDbError(e, 'create');
+      }
+      if (!results[userStatement]?.changes)
+        throw new StorageError('conflict', 'the email or the identity is already in use');
+      return {
+        user: (await users.get(uid)) as UserRecord,
+        identity: (await getById('identities', IDENTITY_COLS, iid, mapIdentity)) as IdentityRecord,
+      };
+    },
+    async unbind(uid, opts) {
+      // Sessions first: they reference the identity.
+      const res = await write(
+        [
+          { sql: 'DELETE FROM sessions WHERE user_id = ?', params: [uid] },
+          { sql: 'DELETE FROM identities WHERE user_id = ?', params: [uid] },
+        ],
+        {
+          audit: opts?.audit,
+          guard: { sql: 'EXISTS (SELECT 1 FROM identities WHERE user_id = ?)', params: [uid] },
+        },
+      );
+      return (res[1]?.changes ?? 0) > 0;
+    },
+    async touchSignIn(iid, now, email) {
+      const lower = email.trim().toLowerCase();
+      need(lower.length > 3 && lower.length <= 254 && lower.includes('@'), 'identities.email');
+      await driver.run({
+        sql: 'UPDATE identities SET last_sign_in_at = ?, email = ? WHERE id = ?',
+        params: [now, lower, iid],
+      });
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const SESSION_CAP = 20;
+  const sessions: Storage['sessions'] = {
+    async create(input, now, opts) {
+      need(PROVIDERS.has(input.provider), 'sessions.provider');
+      need(/^[0-9a-f]{64}$/.test(input.secretHash), 'sessions.secretHash');
+      need(isInt(input.expiresAt) && isInt(input.authenticatedAt), 'sessions.times');
+      const cap = opts?.maxPerUser ?? SESSION_CAP;
+      need(isInt(cap) && cap > 0, 'sessions.maxPerUser');
+      const sid = id('ses');
+      const values: SqlValue[] = [
+        sid,
+        input.userId,
+        input.identityId,
+        input.provider,
+        input.secretHash,
+        now,
+        input.authenticatedAt,
+        now,
+        input.expiresAt,
+      ];
+      const guard: Guard = {
+        sql: 'EXISTS (SELECT 1 FROM users WHERE id = ? AND disabled_at IS NULL) AND EXISTS (SELECT 1 FROM identities WHERE id = ? AND user_id = ?)',
+        params: [input.userId, input.identityId, input.userId],
+      };
+      const [inserted] = await write(
+        [
+          {
+            sql: `INSERT INTO sessions (${SESSION_COLS.join(', ')}) SELECT ${values.map(() => '?').join(', ')} WHERE ${guard.sql}`,
+            params: [...values, ...guard.params],
+          },
+          // The oldest beyond the cap go in the same batch; the new session always stays.
+          {
+            sql: `DELETE FROM sessions WHERE user_id = ? AND id <> ? AND id NOT IN (SELECT id FROM sessions WHERE user_id = ? AND id <> ? ORDER BY created_at DESC, id DESC LIMIT ?)`,
+            params: [input.userId, sid, input.userId, sid, cap - 1],
+          },
+        ],
+        { audit: forCreate(opts, sid), guard, fk: 'create' },
+      );
+      if (!inserted?.changes) return undefined;
+      return getById('sessions', SESSION_COLS, sid, mapSession);
+    },
+    get: (sid) => getById('sessions', SESSION_COLS, sid, mapSession),
+    async touch(sid, now) {
+      try {
+        await driver.run({
+          sql: 'UPDATE sessions SET last_seen_at = ? WHERE id = ? AND last_seen_at <= ?',
+          params: [now, sid, now - 60_000],
+        });
+      } catch {
+        // best effort: never fails a request
+      }
+    },
+    async delete(sid, opts) {
+      const [res] = await write([{ sql: 'DELETE FROM sessions WHERE id = ?', params: [sid] }], {
+        audit: opts?.audit,
+        guard: exists('sessions', sid),
+      });
+      return (res?.changes ?? 0) > 0;
+    },
+    async deleteForUser(uid, opts) {
+      const [res] = await write([{ sql: 'DELETE FROM sessions WHERE user_id = ?', params: [uid] }], {
+        audit: opts?.audit,
+        guard: { sql: 'EXISTS (SELECT 1 FROM sessions WHERE user_id = ?)', params: [uid] },
+      });
+      return res?.changes ?? 0;
+    },
+    async countForUser(uid) {
+      return (
+        (await one('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?', [uid], (r) => Number(r['n']))) ?? 0
+      );
+    },
+    async purge(now, idleBefore, max) {
+      need(isInt(max) && max > 0, 'sessions.purge max');
+      const res = await driver.run({
+        sql: 'DELETE FROM sessions WHERE id IN (SELECT id FROM sessions WHERE expires_at <= ? OR last_seen_at < ? LIMIT ?)',
+        params: [now, idleBefore, max],
+      });
+      return res.changes;
     },
   };
 
@@ -392,6 +624,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
               input.shopId ?? null,
               input.validation ? JSON.stringify(input.validation) : null,
               now,
+              input.userId ?? null,
               input.sealed.kv,
             ],
           },
@@ -460,10 +693,12 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     },
     async delete(cid, opts) {
       if ((await credentials.get(cid)) === undefined) notFound('credential');
-      const used = await one('SELECT COUNT(*) AS n FROM workspaces WHERE credential_id = ?', [cid], (r) =>
-        Number(r['n']),
+      const used = await one(
+        'SELECT (SELECT COUNT(*) FROM workspaces WHERE credential_id = ?) + (SELECT COUNT(*) FROM grants WHERE credential_id = ?) AS n',
+        [cid, cid],
+        (r) => Number(r['n']),
       );
-      if (used) throw new StorageError('conflict', 'the credential is still used by a workspace');
+      if (used) throw new StorageError('conflict', 'the credential is still used by a workspace or grant');
       await write([{ sql: 'DELETE FROM credentials WHERE id = ?', params: [cid] }], {
         audit: opts?.audit,
         guard: exists('credentials', cid),
@@ -572,6 +807,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
               bit(input.accounting),
               input.shopIds === undefined ? null : JSON.stringify(input.shopIds),
               now,
+              input.credentialId ?? null,
             ],
           },
         ],
@@ -817,6 +1053,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     },
     schemaVersion: currentVersion,
     users,
+    identities,
+    sessions,
     instances,
     credentials,
     workspaces,
@@ -951,6 +1189,62 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         }
         if (!results[1]?.changes) return undefined;
         return { user: (await users.get(uid)) as UserRecord, token: (await tokens.get(tid)) as TokenRecord };
+      },
+      async claimWithIdentity(input, now) {
+        need(/^[0-9a-f]{64}$/.test(input.hash), 'bootstrap.hash');
+        const email = checkIdentity(input.provider, input.subject, input.email);
+        need(input.name.trim().length > 0 && input.name.length <= 200, 'users.name');
+        const uid = id('usr');
+        const iid = id('idn');
+        const code: Guard = {
+          sql: `EXISTS (SELECT 1 FROM settings WHERE key = ? AND json_extract(value, '$.hash') = ? AND json_extract(value, '$.expiresAt') > ?)`,
+          params: [BOOTSTRAP_KEY, input.hash, now],
+        };
+        const first: Guard = {
+          sql: `(${code.sql}) AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner')`,
+          params: code.params,
+        };
+        const withUser: Guard = {
+          sql: `(${code.sql}) AND EXISTS (SELECT 1 FROM users WHERE id = ?) AND NOT EXISTS (SELECT 1 FROM identities WHERE provider = ? AND subject = ?)`,
+          params: [...code.params, uid, input.provider, input.subject],
+        };
+        const row = (action: string, extra: Partial<NewAuditRecord>): NewAuditRecord => ({
+          at: now,
+          kind: 'auth',
+          action,
+          outcome: 'ok',
+          userId: uid,
+          ...(input.requestId === undefined ? {} : { requestId: input.requestId }),
+          ...extra,
+        });
+        const userValues: SqlValue[] = [uid, input.name, email, 'owner', now];
+        const identityValues: SqlValue[] = [iid, uid, input.provider, input.subject, email, now];
+        let results: ReadonlyArray<{ readonly changes: number }>;
+        try {
+          results = await driver.batch([
+            auditStatement(row('setup.redeem', { targetId: uid }), first),
+            {
+              sql: `INSERT INTO users (id, name, email, role, created_at) SELECT ${userValues.map(() => '?').join(', ')} WHERE ${first.sql}`,
+              params: [...userValues, ...first.params],
+            },
+            auditStatement({ ...row('identity.bind', { targetId: iid }), kind: 'admin' }, withUser),
+            {
+              sql: `INSERT INTO identities (id, user_id, provider, subject, email, created_at) SELECT ${identityValues.map(() => '?').join(', ')} WHERE ${withUser.sql}`,
+              params: [...identityValues, ...withUser.params],
+            },
+            {
+              sql: `DELETE FROM settings WHERE key = ? AND EXISTS (SELECT 1 FROM identities WHERE id = ?)`,
+              params: [BOOTSTRAP_KEY, iid],
+            },
+          ]);
+        } catch (e) {
+          throw mapDbError(e, 'create');
+        }
+        if (!results[1]?.changes) return undefined;
+        return {
+          user: (await users.get(uid)) as UserRecord,
+          identity: (await getById('identities', IDENTITY_COLS, iid, mapIdentity)) as IdentityRecord,
+        };
       },
       async purge(now) {
         const [res] = await write([

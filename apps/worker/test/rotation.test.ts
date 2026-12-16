@@ -234,6 +234,25 @@ describe('scheduled key rotation', () => {
     await seedCredentials(ROTATE_PER_RUN + 2, K1);
     await storage.audit.append({ at: NOW - 200 * 86_400_000, kind: 'auth', action: 'x', outcome: 'refused' });
     await storage.bootstrap.issue('c'.repeat(64), NOW - 1);
+    const person = await storage.users.create({ name: 'Ada', email: 'ada@example.com', role: 'owner' }, NOW);
+    const identity = await storage.identities.bind(
+      { userId: person.id, provider: 'oidc', subject: 'sub-ada', email: 'ada@example.com' },
+      NOW,
+    );
+    const session = (expiresAt: number, secretHash: string) =>
+      storage.sessions.create(
+        {
+          userId: person.id,
+          identityId: identity.id,
+          provider: 'oidc',
+          secretHash,
+          authenticatedAt: NOW,
+          expiresAt,
+        },
+        NOW,
+      );
+    const dead = await session(NOW - 1, 'a'.repeat(64));
+    const live = await session(NOW + 3_600_000, 'b'.repeat(64));
     const runtime = await boot(K1);
     meter.take();
     await runScheduled(runtime, cron(SCHEDULE_CRON, NOT_PURGE));
@@ -241,10 +260,13 @@ describe('scheduled key rotation', () => {
     expect(rotationOnly.calls).toBeLessThanOrEqual(2 * ROTATE_PER_RUN + 3);
     expect(await storage.settings.get('bootstrap.code')).toBeDefined(); // not purged by this run
     expect((await storage.audit.list({ limit: 100 })).items.some((a) => a.action === 'x')).toBe(true);
+    expect(await storage.sessions.get(dead?.id ?? '')).toBeDefined(); // not purged by this run either
     await runScheduled(runtime, cron(SCHEDULE_CRON, PURGE_SLOT));
     const daily = meter.take();
-    // 50 D1 queries per invocation on the Free plan; the daily run stays well below
+    // 50 D1 queries per invocation on the Free plan; the daily run stays well below (ADR-0021: 20 + 3 + 1 + 19 = 43 at most)
     expect(daily.calls).toBeLessThan(45);
+    expect(await storage.sessions.get(dead?.id ?? '')).toBeUndefined();
+    expect(await storage.sessions.get(live?.id ?? '')).toBeDefined();
     expect(await storage.settings.get('bootstrap.code')).toBeUndefined();
     expect((await storage.audit.list({ limit: 100 })).items.some((a) => a.action === 'x')).toBe(false);
     expect(parseStatus(await storage.settings.get(ROTATION_STATUS_KEY))?.state).toBe('complete');

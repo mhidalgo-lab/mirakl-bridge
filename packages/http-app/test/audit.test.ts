@@ -100,6 +100,37 @@ describe('purgeAudit', () => {
     expect(await purgeAudit(h.storage, 90, FIXED_NOW)).toBe(0);
   });
 
+  it('also deletes sessions past their expiry or idle for longer than the idle limit, and keeps live ones', async () => {
+    const h = await harness();
+    const person = await h.storage.users.create(
+      { name: 'Ada', email: 'ada@example.com', role: 'owner' },
+      FIXED_NOW,
+    );
+    const identity = await h.storage.identities.bind(
+      { userId: person.id, provider: 'oidc', subject: 'sub-ada', email: 'ada@example.com' },
+      FIXED_NOW,
+    );
+    const make = (hash: string, expiresAt: number, at: number) =>
+      h.storage.sessions.create(
+        {
+          userId: person.id,
+          identityId: identity.id,
+          provider: 'oidc',
+          secretHash: hash,
+          authenticatedAt: at,
+          expiresAt,
+        },
+        at,
+      );
+    const expired = await make('a'.repeat(64), FIXED_NOW - 1, FIXED_NOW - 60_000);
+    const idle = await make('b'.repeat(64), FIXED_NOW + 3_600_000, FIXED_NOW - 40 * 60_000);
+    const live = await make('c'.repeat(64), FIXED_NOW + 3_600_000, FIXED_NOW - 60_000);
+    await purgeAudit(h.storage, 90, FIXED_NOW, 1000, 30 * 60_000);
+    expect(await h.storage.sessions.get(expired?.id ?? '')).toBeUndefined();
+    expect(await h.storage.sessions.get(idle?.id ?? '')).toBeUndefined();
+    expect(await h.storage.sessions.get(live?.id ?? '')).toBeDefined();
+  });
+
   it('refuses nonsense settings', async () => {
     const h = await harness();
     await expect(purgeAudit(h.storage, 0, FIXED_NOW)).rejects.toThrow(RangeError);
