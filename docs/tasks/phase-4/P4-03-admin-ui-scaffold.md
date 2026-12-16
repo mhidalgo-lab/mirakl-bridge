@@ -14,7 +14,7 @@ adr: [0022]
 ## Acceptance
 
 - [x] CSP without unsafe-inline (`PANEL_CSP`; every page and component is rendered in tests and checked for inline script, style, handlers and `javascript:` URLs)
-- [ ] Works without JavaScript for core flows (every form and link is plain HTML, and confirmation uses a required box; proving the flows end to end belongs to the browser suite, P4-08)
+- [x] Works without JavaScript for core flows (every form and link is plain HTML, and confirmation uses a required box; proven end to end by the browser suite's `nojs` project, P4-08)
 
 ## Done
 

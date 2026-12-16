@@ -79,6 +79,10 @@ describe('headers', () => {
     expect(h['Cache-Control']).toBe('no-store');
     expect(h['X-Content-Type-Options']).toBe('nosniff');
     expect(h['X-Frame-Options']).toBe('DENY');
+    expect(h['Permissions-Policy']).toContain('camera=()');
+    expect(h['Cross-Origin-Opener-Policy']).toBe('same-origin');
+    expect(h['Cross-Origin-Embedder-Policy']).toBe('require-corp');
+    expect(h['Cross-Origin-Resource-Policy']).toBe('same-origin');
     // Not `no-referrer`: that makes browsers send `Origin: null` on form posts (see headers.ts).
     expect(h['Referrer-Policy']).toBe('same-origin');
     h['Cache-Control'] = 'x';

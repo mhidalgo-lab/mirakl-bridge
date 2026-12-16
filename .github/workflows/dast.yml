@@ -1,0 +1,62 @@
+# Dynamic scan of the panel: the OWASP ZAP baseline (passive rules and a short spider) against a real `serve` with the
+# fake marketplace and the fake identity provider, signed out and as the owner. Weekly, on every published release, and
+# on demand. Alerts that .zap/rules.tsv does not ignore fail the run. Actions are pinned by commit SHA and the scanner
+# image by digest; scripts/check-workflows.ts enforces the former.
+name: DAST
+
+on:
+  schedule:
+    - cron: '41 4 * * 3'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dast-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  zap-baseline:
+    name: ZAP baseline scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      # Starts the server and the fakes, runs the JavaScript-on suite to fill the server with data, signs the owner in
+      # and keeps serving; the scan then reads the address and the owner's session cookie from the info file.
+      - name: Start the stack and scan it
+        run: |
+          set -euo pipefail
+          info="$RUNNER_TEMP/stack.json"
+          node e2e/stack.ts --serve --suite --info "$info" > "$RUNNER_TEMP/stack.log" 2>&1 &
+          stack=$!
+          trap 'kill $stack 2>/dev/null || true' EXIT
+          for _ in $(seq 120); do
+            [ -s "$info" ] && break
+            kill -0 $stack 2>/dev/null || { cat "$RUNNER_TEMP/stack.log"; exit 1; }
+            sleep 1
+          done
+          [ -s "$info" ] || { cat "$RUNNER_TEMP/stack.log"; echo "the stack did not start"; exit 1; }
+          node e2e/zap.ts "$info" "$RUNNER_TEMP/zap"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap-reports
+          path: ${{ runner.temp }}/zap
+          retention-days: 30
+          if-no-files-found: ignore

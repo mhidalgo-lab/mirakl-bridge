@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Responses, cookies and headers of the panel's pages: one place for the ADR-0022 header set.
+import { PERMISSIONS_POLICY } from '@mirakl-bridge/admin-ui';
 
 /** The panel's Content-Security-Policy: scripts and styles from this origin only, nothing inline, no framing. */
 export const PANEL_CSP =
@@ -15,6 +16,12 @@ export function withPanelHeaders(res: Response): Response {
     h.set('referrer-policy', 'same-origin');
     h.set('x-content-type-options', 'nosniff');
     h.set('x-frame-options', 'DENY');
+    // Found by the ZAP baseline: browser features the panel never uses are off, and the page is isolated from other
+    // origins' windows and resources.
+    h.set('permissions-policy', PERMISSIONS_POLICY);
+    h.set('cross-origin-opener-policy', 'same-origin');
+    h.set('cross-origin-embedder-policy', 'require-corp');
+    h.set('cross-origin-resource-policy', 'same-origin');
   };
   try {
     apply(res.headers);

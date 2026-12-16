@@ -107,9 +107,11 @@ export class FakeIdp {
   #n = 0;
   #team: string;
   #aud: string;
+  #issuer: string;
 
-  constructor(options: { now?: () => number; team?: string; aud?: string } = {}) {
+  constructor(options: { now?: () => number; team?: string; aud?: string; issuer?: string } = {}) {
     this.#now = options.now ?? Date.now;
+    this.#issuer = options.issuer ?? FAKE_ISSUER;
     this.#team = options.team ?? FAKE_TEAM;
     this.#aud = options.aud ?? FAKE_AUD;
   }
@@ -306,17 +308,17 @@ export class FakeIdp {
         return json({ keys: this.#keys.map((k) => k.jwk) });
       },
     };
-    if (host === '127.0.0.1:9100') {
+    if (host === new URL(this.#issuer).host) {
       if (path === '/.well-known/openid-configuration')
         return {
           kind: 'discovery',
           answer: () =>
             json({
-              issuer: FAKE_ISSUER,
-              authorization_endpoint: `${FAKE_ISSUER}/authorize`,
-              token_endpoint: `${FAKE_ISSUER}/token`,
-              jwks_uri: `${FAKE_ISSUER}/jwks`,
-              userinfo_endpoint: `${FAKE_ISSUER}/userinfo`,
+              issuer: this.#issuer,
+              authorization_endpoint: `${this.#issuer}/authorize`,
+              token_endpoint: `${this.#issuer}/token`,
+              jwks_uri: `${this.#issuer}/jwks`,
+              userinfo_endpoint: `${this.#issuer}/userinfo`,
               response_types_supported: ['code'],
               code_challenge_methods_supported: ['S256'],
               id_token_signing_alg_values_supported: ['ES256'],
@@ -325,7 +327,7 @@ export class FakeIdp {
         };
       if (path === '/jwks') return jwks;
       if (path === '/token' && method === 'POST')
-        return { kind: 'token', answer: (_u, h, b) => this.#token('oidc', FAKE_ISSUER, h, b) };
+        return { kind: 'token', answer: (_u, h, b) => this.#token('oidc', this.#issuer, h, b) };
       if (path === '/userinfo') return { kind: 'userinfo', answer: (_u, h) => this.#userinfo(h) };
       return undefined;
     }
