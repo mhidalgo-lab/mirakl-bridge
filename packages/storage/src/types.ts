@@ -248,6 +248,13 @@ export interface AuditRecord {
 
 export type NewAuditRecord = Omit<AuditRecord, 'seq'>;
 
+/** One grant of a person with its workspace and, on a personal workspace, the person's own key. */
+export interface AccountWorkspace {
+  readonly grant: GrantRecord;
+  readonly workspace: WorkspaceRecord;
+  readonly credential?: CredentialRecord;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The effective-permission row (P2-04): everything one MCP request needs, read in one round trip.
 
@@ -257,7 +264,7 @@ export interface AccessRow {
   readonly workspace: WorkspaceRecord;
   readonly grant: GrantRecord;
   readonly instance: InstanceRecord;
-  /** Absent for pass-through workspaces. */
+  /** Absent for pass-through workspaces, and for a personal workspace whose caller has no usable key of their own. */
   readonly credential?: CredentialRecord;
 }
 
@@ -400,6 +407,10 @@ export interface Storage {
     /** Ends every session of a user; returns how many. */
     deleteForUser(userId: string, opts?: MutationOptions): Promise<number>;
     countForUser(userId: string): Promise<number>;
+    /** A person's own sessions, newest first, keyset paged (`/account/sessions`). */
+    listForUser(userId: string, page?: PageRequest): Promise<Page<SessionRecord>>;
+    /** Ends every session of a user except `keepId`; returns how many. */
+    deleteOthersForUser(userId: string, keepId: string, opts?: MutationOptions): Promise<number>;
     /** Deletes sessions past their absolute expiry, or idle since before `idleBefore`; at most `max`; returns how many. */
     purge(now: number, idleBefore: number, max: number): Promise<number>;
   };
@@ -513,6 +524,52 @@ export interface Storage {
     ): Promise<Page<AuditRecord>>;
     /** Deletes rows older than `before`, at most `max` per call; returns how many. */
     purge(before: number, max: number): Promise<number>;
+  };
+  /**
+   * What a person sees in `/account` (P4-06, P4-07): their grants with the workspace and, for a personal workspace,
+   * their own key. Oldest grant first, keyset paged. `personalOnly` keeps personal workspaces only.
+   */
+  readonly account: {
+    workspaces(
+      userId: string,
+      page?: PageRequest & { personalOnly?: boolean },
+    ): Promise<Page<AccountWorkspace>>;
+  };
+  /** Personal keys (ADR-0022, P4-07): a credential owned by one person, pointed at by their grant. */
+  readonly personalKeys: {
+    /**
+     * ONE guarded batch: while the grant `grantId` belongs to `userId`, is on `workspaceId`, the workspace is personal
+     * with exactly this instance and role, and the grant still points at `replaces` (or at nothing), inserts the
+     * credential (owned by `userId`), points the grant at it and deletes the replaced one. The person holds at most
+     * `maxPerUser` keys (a replacement does not add one). With `opts.audit` the audit row is written in the same batch
+     * and only when it applies. `StorageError('conflict')` when the guard does not hold, nothing written.
+     */
+    set(
+      input: {
+        readonly grantId: string;
+        readonly userId: string;
+        readonly workspaceId: string;
+        readonly instanceId: string;
+        readonly role: Role;
+        /** The credential the grant points at now, if any. */
+        readonly replaces?: string;
+        readonly maxPerUser: number;
+        readonly credential: {
+          readonly id: string;
+          readonly name: string;
+          readonly authKind: AuthKind;
+          readonly sealed: SealedSecret;
+          readonly hint: string;
+          readonly validation?: CredentialValidation;
+        };
+      },
+      now: number,
+      opts?: MutationOptions,
+    ): Promise<CredentialRecord>;
+    /** Unpoints the grant and deletes its credential in one batch. Returns false when the grant has no key of that person. */
+    remove(grantId: string, userId: string, opts?: MutationOptions): Promise<boolean>;
+    /** How many personal keys a person holds. */
+    count(userId: string): Promise<number>;
   };
   /** Everything one MCP request needs (P2-04), in one round trip: a live token of this hash for this workspace slug,
    * an enabled user, a grant of that user on that workspace. Undefined when any part is missing. Expiry and

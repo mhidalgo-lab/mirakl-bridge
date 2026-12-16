@@ -25,12 +25,14 @@ import {
   mapWorkspace,
   SESSION_COLS,
   selectCols,
+  subRow,
   TOKEN_COLS,
   USER_COLS,
   WORKSPACE_COLS,
 } from './rows.ts';
 import {
   type AccessRow,
+  type AccountWorkspace,
   type AuditRecord,
   type CredentialRecord,
   type GrantRecord,
@@ -313,7 +315,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       if ((await users.get(uid)) === undefined) notFound('user');
       // Every statement carries the same guard; none of them changes who is an enabled owner before the last one.
       const lastOwner = otherOwnerRemains(uid);
-      const [, , , , erased] = await write(
+      const [, , , , , erased] = await write(
         [
           {
             sql: `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND ${lastOwner.sql}`,
@@ -329,6 +331,11 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
           },
           {
             sql: `DELETE FROM grants WHERE user_id = ? AND ${lastOwner.sql}`,
+            params: [uid, ...lastOwner.params],
+          },
+          // Their personal keys (ADR-0022): the grants that pointed at them are gone, so the secrets go with the person.
+          {
+            sql: `DELETE FROM credentials WHERE user_id = ? AND ${lastOwner.sql}`,
             params: [uid, ...lastOwner.params],
           },
           patchSql(
@@ -554,6 +561,40 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         (await one('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?', [uid], (r) => Number(r['n']))) ?? 0
       );
     },
+    async listForUser(uid, page) {
+      const limit = pageLimit(page);
+      const where = ['user_id = ?'];
+      const params: SqlValue[] = [uid];
+      if (page?.after !== undefined) {
+        const [at, sid] = decodeCursor('ses', page.after, 'ns') as [number, string];
+        where.push('(created_at < ? OR (created_at = ? AND id < ?))');
+        params.push(at, at, sid);
+      }
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(SESSION_COLS)} FROM sessions WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`,
+        params: [...params, limit + 1],
+      });
+      const slice = rows.slice(0, limit);
+      const last = slice[slice.length - 1];
+      const more = rows.length > limit && last !== undefined;
+      return {
+        items: slice.map(mapSession),
+        ...(more ? { next: encodeCursor('ses', [Number(last['created_at']), String(last['id'])]) } : {}),
+      };
+    },
+    async deleteOthersForUser(uid, keepId, opts) {
+      const [res] = await write(
+        [{ sql: 'DELETE FROM sessions WHERE user_id = ? AND id <> ?', params: [uid, keepId] }],
+        {
+          audit: opts?.audit,
+          guard: {
+            sql: 'EXISTS (SELECT 1 FROM sessions WHERE user_id = ? AND id <> ?)',
+            params: [uid, keepId],
+          },
+        },
+      );
+      return res?.changes ?? 0;
+    },
     async purge(now, idleBefore, max) {
       need(isInt(max) && max > 0, 'sessions.purge max');
       const res = await driver.run({
@@ -600,6 +641,11 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       });
     },
   };
+
+  /** Deletes every personal key that no grant points at (after grants were deleted in the same batch). */
+  const orphanKeys = (): SqlStatement => ({
+    sql: `DELETE FROM credentials WHERE user_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grants WHERE grants.credential_id = credentials.id)`,
+  });
 
   // -------------------------------------------------------------------------------------------------------------
   const credentials: Storage['credentials'] = {
@@ -721,6 +767,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         const cred = await credentials.get(input.credentialId);
         if (!cred) notFound('credential');
         need(cred.instanceId === input.instanceId, 'workspaces.credentialId');
+        // A person's own key is never a shared credential (ADR-0022).
+        need(cred.userId === undefined, 'workspaces.credentialId');
       }
       const wid = id('wsp');
       await write(
@@ -782,6 +830,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
           },
           { sql: 'DELETE FROM grants WHERE workspace_id = ?', params: [wid] },
           { sql: 'DELETE FROM workspaces WHERE id = ?', params: [wid] },
+          // The personal keys of the deleted grants (ADR-0022): the keys of this instance that nothing points at now.
+          orphanKeys(),
         ],
         { audit: opts?.audit, guard: exists('workspaces', wid), fk: 'delete' },
       );
@@ -846,7 +896,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       return (await grants.get(gid)) ?? notFound('grant');
     },
     async delete(gid, now, opts) {
-      if ((await grants.get(gid)) === undefined) notFound('grant');
+      const current = await grants.get(gid);
+      if (current === undefined) notFound('grant');
       await write(
         [
           {
@@ -856,8 +907,156 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
             params: [now, gid, gid],
           },
           { sql: 'DELETE FROM grants WHERE id = ?', params: [gid] },
+          // The person's personal key for this workspace goes with the grant (ADR-0022).
+          ...(current.credentialId === undefined
+            ? []
+            : [
+                {
+                  sql: `DELETE FROM credentials WHERE id = ? AND user_id = ? AND NOT EXISTS (SELECT 1 FROM grants WHERE credential_id = credentials.id)`,
+                  params: [current.credentialId, current.userId],
+                },
+              ]),
         ],
-        { audit: opts?.audit, guard: exists('grants', gid) },
+        { audit: opts?.audit, guard: exists('grants', gid), fk: 'delete' },
+      );
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const account: Storage['account'] = {
+    async workspaces(uid, page) {
+      const limit = pageLimit(page);
+      const where = ['g.user_id = ?'];
+      const params: SqlValue[] = [uid];
+      if (page?.personalOnly === true) where.push(`w.mode = 'personal'`);
+      if (page?.after !== undefined) {
+        const [at, gid] = decodeCursor('acw', page.after, 'ns') as [number, string];
+        where.push('(g.created_at > ? OR (g.created_at = ? AND g.id > ?))');
+        params.push(at, at, gid);
+      }
+      const rows = await driver.all({
+        sql: `SELECT ${[selectCols(GRANT_COLS, 'g', 'g_'), selectCols(WORKSPACE_COLS, 'w', 'w_'), selectCols(CREDENTIAL_COLS, 'c', 'c_')].join(', ')}
+          FROM grants g
+          JOIN workspaces w ON w.id = g.workspace_id
+          LEFT JOIN credentials c ON c.id = g.credential_id AND c.user_id = g.user_id
+          WHERE ${where.join(' AND ')} ORDER BY g.created_at ASC, g.id ASC LIMIT ?`,
+        params: [...params, limit + 1],
+      });
+      const slice = rows.slice(0, limit);
+      const last = slice[slice.length - 1];
+      const more = rows.length > limit && last !== undefined;
+      return {
+        items: slice.map(
+          (r): AccountWorkspace => ({
+            grant: mapGrant(subRow(r, 'g_')),
+            workspace: mapWorkspace(subRow(r, 'w_')),
+            ...(r['c_id'] === null || r['c_id'] === undefined
+              ? {}
+              : { credential: mapCredential(subRow(r, 'c_')) }),
+          }),
+        ),
+        ...(more ? { next: encodeCursor('acw', [Number(last['g_created_at']), String(last['g_id'])]) } : {}),
+      };
+    },
+  };
+
+  const personalKeys: Storage['personalKeys'] = {
+    async set(input, now, opts) {
+      const c = input.credential;
+      need(ID.test(c.id), 'credentials.id');
+      need(LABEL.test(c.name), 'credentials.name');
+      need(c.hint.length <= 16, 'credentials.hint');
+      need(isInt(c.sealed.kv), 'credentials.sealed');
+      need(c.authKind !== 'oauth2', 'credentials.authKind');
+      need(isInt(input.maxPerUser) && input.maxPerUser > 0, 'personalKeys.maxPerUser');
+      const replaces = input.replaces ?? '';
+      const guard: Guard = {
+        sql: `EXISTS (SELECT 1 FROM grants g JOIN workspaces w ON w.id = g.workspace_id
+            WHERE g.id = ? AND g.user_id = ? AND g.workspace_id = ? AND w.mode = 'personal' AND w.instance_id = ? AND w.role = ?
+              AND COALESCE(g.credential_id, '') = ?)
+          AND ((SELECT COUNT(*) FROM credentials WHERE user_id = ?) < ? OR ? <> '')`,
+        params: [
+          input.grantId,
+          input.userId,
+          input.workspaceId,
+          input.instanceId,
+          input.role,
+          replaces,
+          input.userId,
+          input.maxPerUser,
+          replaces,
+        ],
+      };
+      const values: SqlValue[] = [
+        c.id,
+        input.instanceId,
+        c.name,
+        input.role,
+        c.authKind,
+        null,
+        JSON.stringify(c.sealed),
+        c.hint,
+        null,
+        c.validation ? JSON.stringify(c.validation) : null,
+        now,
+        input.userId,
+        c.sealed.kv,
+      ];
+      const [inserted] = await write(
+        [
+          {
+            sql: `INSERT INTO credentials (${CREDENTIAL_COLS.join(', ')}, kv) SELECT ${values.map(() => '?').join(', ')} WHERE ${guard.sql}`,
+            params: [...values, ...guard.params],
+          },
+          {
+            sql: `UPDATE grants SET credential_id = ? WHERE id = ? AND COALESCE(credential_id, '') = ? AND EXISTS (SELECT 1 FROM credentials WHERE id = ?)`,
+            params: [c.id, input.grantId, replaces, c.id],
+          },
+          {
+            sql: `DELETE FROM credentials WHERE id = ? AND user_id = ? AND NOT EXISTS (SELECT 1 FROM grants WHERE credential_id = credentials.id)`,
+            params: [replaces, input.userId],
+          },
+        ],
+        { audit: forCreate(opts, c.id, input.workspaceId), guard, fk: 'create' },
+      );
+      if (!inserted?.changes)
+        throw new StorageError(
+          'conflict',
+          'the grant is not a personal grant of this person, changed meanwhile, or the person holds the most personal keys',
+        );
+      return (await credentials.get(c.id)) as CredentialRecord;
+    },
+    async remove(gid, uid, opts) {
+      const g = await grants.get(gid);
+      if (g === undefined || g.userId !== uid || g.credentialId === undefined) return false;
+      const guard: Guard = {
+        sql: `EXISTS (SELECT 1 FROM grants WHERE id = ? AND user_id = ? AND credential_id = ?)`,
+        params: [gid, uid, g.credentialId],
+      };
+      const [unpointed] = await write(
+        [
+          {
+            sql: `UPDATE grants SET credential_id = NULL WHERE id = ? AND user_id = ? AND credential_id = ?`,
+            params: [gid, uid, g.credentialId],
+          },
+          {
+            sql: `DELETE FROM credentials WHERE id = ? AND user_id = ? AND NOT EXISTS (SELECT 1 FROM grants WHERE credential_id = credentials.id)`,
+            params: [g.credentialId, uid],
+          },
+        ],
+        {
+          audit: opts?.audit ? { ...opts.audit, targetId: opts.audit.targetId ?? g.credentialId } : undefined,
+          guard,
+          fk: 'delete',
+        },
+      );
+      return (unpointed?.changes ?? 0) > 0;
+    },
+    async count(uid) {
+      return (
+        (await one('SELECT COUNT(*) AS n FROM credentials WHERE user_id = ?', [uid], (r) =>
+          Number(r['n']),
+        )) ?? 0
       );
     },
   };
@@ -1069,13 +1268,19 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
          JOIN workspaces w ON w.slug = ? AND w.id = t.workspace_id
          JOIN grants g ON g.workspace_id = w.id AND g.user_id = u.id
          JOIN instances i ON i.id = w.instance_id
-         LEFT JOIN credentials c ON c.id = w.credential_id
+         LEFT JOIN credentials c ON c.id = (CASE WHEN w.mode = 'personal' THEN g.credential_id ELSE w.credential_id END)
+           AND (
+             (w.mode = 'personal' AND c.user_id = u.id AND c.instance_id = w.instance_id AND c.role = w.role)
+             OR (w.mode <> 'personal' AND c.user_id IS NULL)
+           )
          WHERE t.hash = ? AND t.kind = 'device' AND t.revoked_at IS NULL
            AND (t.expires_at IS NULL OR t.expires_at > ?) AND u.disabled_at IS NULL`,
         [workspaceSlug, tokenHash, now],
         mapAccess,
       );
     },
+    account,
+    personalKeys,
     limits: createLimitStore(driver, id),
     settings: {
       async get(key) {
