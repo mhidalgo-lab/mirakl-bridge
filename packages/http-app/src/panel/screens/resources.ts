@@ -23,15 +23,15 @@ import type {
 } from '@mirakl-bridge/storage';
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
-import type { OpContext } from '../../admin/api.ts';
 import {
   createCredential,
   deleteCredential,
   replaceSecret,
   validateCredential,
 } from '../../admin/credentials.ts';
-import { ApiError, forbidden, fromStorage, fromZod, isStorageError } from '../../admin/errors.ts';
+import { ApiError, fromStorage, fromZod, isStorageError } from '../../admin/errors.ts';
 import { createInstance, deleteInstance } from '../../admin/instances.ts';
+import { makeOpContext, type OpContext } from '../../admin/ops.ts';
 import {
   CredentialCreate,
   GrantCreate,
@@ -175,29 +175,14 @@ export function registerResourcesScreens(
 
   /** The shared operations' context for a signed-in person: their audit rows carry the user, no token. */
   function opFor(s: PanelSession, action: string): OpContext {
-    const requestId = requestIdOf(deps);
-    const now = deps.clock.now();
-    return {
+    return makeOpContext({
       deps,
       services: kit.services,
-      now,
-      requestId,
-      isOwner: s.role === 'owner',
-      audit: (extra = {}) => ({
-        at: now,
-        kind: 'admin',
-        action,
-        outcome: 'ok',
-        userId: s.userId,
-        requestId,
-        ...(extra.targetId === undefined ? {} : { targetId: extra.targetId }),
-        ...(extra.workspaceId === undefined ? {} : { workspaceId: extra.workspaceId }),
-      }),
-      requireOwner(what) {
-        if (s.role !== 'owner')
-          throw forbidden(`Only an owner can ${what}.`, 'Ask an owner to do this, or to make you one.');
-      },
-    };
+      user: { id: s.userId, role: s.role },
+      now: deps.clock.now(),
+      requestId: requestIdOf(deps),
+      action,
+    });
   }
 
   /** Runs an operation; a refusal becomes a fixed flash code and, like the API's, leaves a `refused` audit row. */

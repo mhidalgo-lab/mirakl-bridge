@@ -50,9 +50,9 @@ export async function updateUser(
   const ownerOnly =
     (roleChange && (privileged(target.role) || privileged(body.role as UserRole))) ||
     (disableChange && privileged(target.role)) ||
-    (rename && privileged(target.role) && target.id !== ctx.actor.id);
+    (rename && privileged(target.role) && target.id !== ctx.actor.user.id);
   if (ownerOnly && !isOwnerContext(ctx)) throw OWNER_ONLY_CHANGE;
-  if (options.refuseOwnRoleChange === true && roleChange && target.id === ctx.actor.id)
+  if (options.refuseOwnRoleChange === true && roleChange && target.id === ctx.actor.user.id)
     throw forbidden('You cannot change your own role.', 'Ask another owner to do this.');
 
   const patch: { name?: string; role?: UserRole; disabledAt?: number | null } = {};
@@ -118,20 +118,6 @@ export async function endUserSessions(ctx: OpContext, id: string): Promise<numbe
   return storage.sessions.deleteForUser(id, { audit: opAudit(ctx, 'session.revoke', { targetId: id }) });
 }
 
-/** The operation context of an admin API request. */
-export const opContextOf = (q: {
-  deps: OpContext['deps'];
-  actor: { user: UserRecord; token: { id: string } };
-  now: number;
-  requestId: string;
-}): OpContext => ({
-  deps: q.deps,
-  actor: q.actor.user,
-  tokenId: q.actor.token.id,
-  now: q.now,
-  requestId: q.requestId,
-});
-
 export function userRoutes(r: Router): void {
   const { storage } = r.deps;
 
@@ -152,21 +138,21 @@ export function userRoutes(r: Router): void {
 
   r.route('POST', '/users', { action: 'user.create' }, async (q) => {
     const body = await q.body(UserCreate);
-    return { status: 201, body: await createUser(opContextOf(q), body) };
+    return { status: 201, body: await createUser(q, body) };
   });
 
   r.route('PATCH', '/users/:id', { action: 'user.update' }, async (q) => {
     const id = q.id('user');
     const body = await q.body(UserPatch);
-    return { body: await updateUser(opContextOf(q), id, body) };
+    return { body: await updateUser(q, id, body) };
   });
 
   r.route('POST', '/users/:id/erase', { action: 'user.erase', ownerOnly: true }, async (q) => {
-    return { body: await eraseUser(opContextOf(q), q.id('user')) };
+    return { body: await eraseUser(q, q.id('user')) };
   });
 
   r.route('POST', '/users/:id/unbind', { action: 'identity.unbind' }, async (q) => {
-    await unbindUser(opContextOf(q), q.id('user'));
+    await unbindUser(q, q.id('user'));
     return {};
   });
 }

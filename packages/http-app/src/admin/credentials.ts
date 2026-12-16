@@ -19,8 +19,9 @@ import {
 } from '@mirakl-bridge/storage';
 import type { z } from 'zod';
 import { toolContext } from '../services.ts';
-import { listBody, type OpContext, pageRequest, type Req, type Router } from './api.ts';
+import { listBody, pageRequest, type Req, type Router } from './api.ts';
 import { ApiError, conflict, invalid, notFound } from './errors.ts';
+import type { OpContext } from './ops.ts';
 import { CredentialCreate, CredentialQuery, SecretReplace } from './schemas.ts';
 import { credentialView } from './views.ts';
 

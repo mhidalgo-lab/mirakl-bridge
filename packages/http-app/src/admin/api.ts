@@ -3,20 +3,20 @@
 // refused mutation. Routes are written against `Req` and return a `Reply`; nothing here knows a resource.
 import { bearerToken, hashToken, isLive, timingSafeEqualHex, tokenKind } from '@mirakl-bridge/auth';
 import { ErrorCode, newRequestId, type SharedServices } from '@mirakl-bridge/core';
-import type { NewAuditRecord, PageRequest, TokenRecord, UserRecord } from '@mirakl-bridge/storage';
+import type { PageRequest, TokenRecord, UserRecord } from '@mirakl-bridge/storage';
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import type { AppDeps } from '../deps.ts';
 import {
   AdminCode,
   ApiError,
-  forbidden,
   fromStorage,
   fromZod,
   isStorageError,
   notFound,
   unauthenticated,
 } from './errors.ts';
+import { makeOpContext, type OpContext } from './ops.ts';
 import { IdParam } from './schemas.ts';
 
 export interface Actor {
@@ -30,30 +30,13 @@ export interface Reply {
   readonly body?: unknown;
 }
 
-export interface Req {
-  readonly deps: AppDeps;
-  readonly services: SharedServices;
+export interface Req extends OpContext {
   readonly actor: Actor;
-  readonly now: number;
-  readonly requestId: string;
-  readonly isOwner: boolean;
   /** The path id, checked for shape; a malformed id is a 404 like an unknown one. */
   id(resource: string, param?: string): string;
   body<S extends z.ZodType>(schema: S, options?: { optional?: boolean }): Promise<z.output<S>>;
   query<S extends z.ZodType>(schema: S): z.output<S>;
-  /** The audit row of this mutation (outcome ok), to pass to the storage call. */
-  audit(extra?: { targetId?: string; workspaceId?: string }): NewAuditRecord;
-  requireOwner(what: string): void;
 }
-
-/**
- * What a shared operation needs from its caller: the admin API frame (`Req`) and the panel (which has a signed-in
- * session instead of a token) both provide it, so one function holds the check, the validation and the audit row.
- */
-export type OpContext = Pick<
-  Req,
-  'deps' | 'services' | 'now' | 'requestId' | 'isOwner' | 'audit' | 'requireOwner'
->;
 
 export interface RouteSpec {
   /** `<resource>.<verb>`: present on every mutation; it is the audit action. */
@@ -251,15 +234,19 @@ export function createRouter(app: Hono, deps: AppDeps, services: SharedServices)
           }
           await limit(deps, actor, now);
           const user = actor.user;
-          const isOwner = user.role === 'owner';
           const who = actor;
-          const req: Req = {
+          const base = makeOpContext({
             deps,
             services,
-            actor: who,
+            user,
+            token: who.token,
             now,
             requestId,
-            isOwner,
+            action: spec.action ?? 'admin.unknown',
+          });
+          const req: Req = {
+            ...base,
+            actor: who,
             id(resource, param = 'id') {
               const parsed = IdParam.safeParse(c.req.param(param));
               if (!parsed.success) throw notFound(resource);
@@ -306,23 +293,6 @@ export function createRouter(app: Hono, deps: AppDeps, services: SharedServices)
                 });
               }
               return parsed.data;
-            },
-            audit(extra = {}) {
-              return {
-                at: now,
-                kind: 'admin',
-                action: spec.action ?? 'admin.unknown',
-                outcome: 'ok',
-                userId: user.id,
-                tokenId: who.token.id,
-                requestId,
-                ...(extra.targetId === undefined ? {} : { targetId: extra.targetId }),
-                ...(extra.workspaceId === undefined ? {} : { workspaceId: extra.workspaceId }),
-              };
-            },
-            requireOwner(what) {
-              if (!isOwner)
-                throw forbidden(`Only an owner can ${what}.`, 'Ask an owner to do this, or to make you one.');
             },
           };
           if (spec.ownerOnly === true) req.requireOwner('do this');

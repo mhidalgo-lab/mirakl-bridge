@@ -27,7 +27,6 @@ import type { Context, Hono } from 'hono';
 import { recordAuthFailure, refuseBlockedAddress } from '../admin/api.ts';
 import { BOOTSTRAP_CODE_PATTERN } from '../admin/bootstrap-link.ts';
 import { ApiError, isStorageError } from '../admin/errors.ts';
-import type { AppDeps } from '../deps.ts';
 import type { AppVariables } from '../mcp.ts';
 import { clearCookie, htmlResponse, readCookie, redirectResponse, safeReturn, setCookie } from './http.ts';
 import type { PanelKit } from './middleware.ts';
