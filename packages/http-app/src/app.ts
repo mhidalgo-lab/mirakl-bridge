@@ -10,6 +10,7 @@ import { HttpCode } from './codes.ts';
 import type { AppDeps } from './deps.ts';
 import { errorResponse } from './http.ts';
 import { type AppVariables, buildCatalogue, mcpRoute } from './mcp.ts';
+import { mountPanel } from './panel/index.ts';
 import { checkHostAndOrigin, parsePublicUrl, withSecurityHeaders } from './security.ts';
 import { createSharedServices } from './services.ts';
 
@@ -90,6 +91,8 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
   app.all('/w/:slug/mcp', mcpRoute(deps, services, catalogue));
   app.get('/admin/bootstrap', () => bootstrapPage(deps));
   app.route('/admin/api/v1', adminApi(deps, services));
+
+  mountPanel(app, deps);
 
   app.notFound(() => errorResponse(404, 'MB_NOT_FOUND', 'Not found.'));
   app.onError((error) => {
