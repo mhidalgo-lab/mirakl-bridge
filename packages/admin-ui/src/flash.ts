@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+// Flash messages across Post/Redirect/Get without storage (P4-03). The redirect carries a short code in the query
+// (`?flash=saved`); the next GET maps it to a fixed message from the catalogue below. Free text never travels: an unknown
+// or repeated code shows nothing, so a crafted link can only make the panel say one of its own sentences. A flash shows
+// again on reload of that URL, which is harmless (the sentences describe no secret).
+import { localHref } from './href.ts';
+
+export type FlashKind = 'success' | 'info' | 'error';
+
+export interface FlashMessage {
+  readonly kind: FlashKind;
+  readonly text: string;
+}
+
+/** Query parameter that carries the code. */
+export const FLASH_PARAM = 'flash';
+
+/** Every flash message the panel can show, by code. Screens add theirs here. */
+export const FLASH_MESSAGES = {
+  saved: { kind: 'success', text: 'Saved.' },
+  created: { kind: 'success', text: 'Created.' },
+  deleted: { kind: 'success', text: 'Deleted.' },
+  revoked: { kind: 'success', text: 'Revoked. It stopped working at once.' },
+  disabled: { kind: 'success', text: 'Disabled.' },
+  enabled: { kind: 'success', text: 'Enabled.' },
+  validated: { kind: 'info', text: 'Checked against the Mirakl instance. The result is below.' },
+  last_owner: {
+    kind: 'error',
+    text: 'That would leave the server without an active owner. Make another person an owner first. Nothing changed.',
+  },
+  invalid: { kind: 'error', text: 'Some of what you entered is not valid. Check it and try again.' },
+  not_found: { kind: 'error', text: 'That item no longer exists.' },
+  not_allowed: { kind: 'error', text: 'Your role does not allow that.' },
+  conflict: { kind: 'error', text: 'That conflicts with the current state. Check it and try again.' },
+  rate_limited: { kind: 'error', text: 'Too many requests. Wait a minute and try again.' },
+  unavailable: {
+    kind: 'error',
+    text: 'The service is unavailable right now. Nothing changed. Try again in a moment.',
+  },
+  failed: { kind: 'error', text: 'That did not work. Try again in a moment.' },
+} as const satisfies Readonly<Record<string, FlashMessage>>;
+
+export type FlashCode = keyof typeof FLASH_MESSAGES;
+
+const isFlashCode = (code: string): code is FlashCode => Object.hasOwn(FLASH_MESSAGES, code);
+
+/**
+ * The `Location` for a redirect after a POST: `path` (a same-origin path, optionally with its own query) plus the flash
+ * code. Throws for anything that is not a local path.
+ */
+export function flashLocation(path: string, code: FlashCode): string {
+  const local = localHref(path);
+  const q = local.indexOf('?');
+  const base = q === -1 ? local : local.slice(0, q);
+  const params = new URLSearchParams(q === -1 ? '' : local.slice(q + 1));
+  params.set(FLASH_PARAM, code);
+  return `${base}?${params.toString()}`;
+}
+
+/** The message for the `flash` query value of a GET, or null for none or an unknown code. */
+export function flashFromQuery(value: string | null | undefined): FlashMessage | null {
+  if (value === null || value === undefined || !isFlashCode(value)) return null;
+  return FLASH_MESSAGES[value];
+}
