@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `mirakl-bridge admin <resource> <verb>`: manage a team server, either its local database or a remote server.
 // stdout carries the command's result only (a table, or JSON with --json); progress and prompts go to stderr.
-import { generateMasterKey, KeyError, rotateCredentials } from '@mirakl-bridge/auth';
+import { generateMasterKey, hashToken, KeyError, rotateCredentials } from '@mirakl-bridge/auth';
 import { outboundFetch } from '@mirakl-bridge/core';
 import { bootstrapOwner } from '@mirakl-bridge/http-app';
 import { ConfigError, type Env } from '../config.ts';
@@ -28,6 +28,8 @@ environment variable (--secret-env NAME), never from the command line.
 
 Setup (local only):
   admin init --name NAME --email EMAIL [--token-only]   Create the first owner and print their admin token once
+  admin setup-code [--ttl-minutes N]                    Print a one-time code (valid 60 minutes by default) that makes the first owner
+                                                        at /auth/setup after they sign in with an identity provider
   admin init --remote --name NAME --email EMAIL         Same on a Worker, with the one-time setup code read from standard input
                                                         (MB_ADMIN_URL names the server; no admin token yet)
   export --out FILE [--skip-audit] [--force]            Export this database (MB_DATABASE) for a move to a Worker (docs/guide/cloudflare.md)
@@ -40,6 +42,49 @@ Commands:
 ${Object.values(COMMANDS)
   .map((c) => `  admin ${c.usage}`)
   .join('\n')}`;
+
+const SETUP_CODE_FLAGS: FlagSpec = { 'ttl-minutes': 'string' };
+
+/**
+ * The one-time code of the first owner through sign-in (ADR-0022). Local only: the code is made here, only its hash is
+ * stored, and it is printed once on stdout (nothing else on stdout, so `code=$(mirakl-bridge admin setup-code)` works).
+ * Instructions go to stderr. Refused when an owner exists. Never read from or written to a command-line argument.
+ */
+async function setupCode(io: AdminIo, args: readonly string[]): Promise<number> {
+  const { flags, positionals } = parseFlags(args, SETUP_CODE_FLAGS);
+  if (positionals.length > 0) throw new UsageError('admin setup-code takes options only.');
+  const minutes = flags['ttlMinutes'] === undefined ? 60 : Number(flags['ttlMinutes']);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
+    throw new UsageError('--ttl-minutes must be a whole number from 1 to 1440.');
+  const config = parseServeEnv(io.env, { mode: 'admin' });
+  if (config.masterKey === undefined)
+    throw new ConfigError(
+      'MB_MASTER_KEY is not set. Generate one with `mirakl-bridge admin key generate` and keep it safe.',
+    );
+  const runtime = await openRuntime(config, { verify: false, logger: adminLogger(config, io.env) });
+  try {
+    const { storage, deps } = runtime;
+    if ((await storage.users.count('owner')) > 0) {
+      io.err(
+        'This database is already set up: an owner exists, so there is no setup code to make. Sign in at /auth/sign-in, or use `admin token create --kind admin` for a token.',
+      );
+      return 1;
+    }
+    const bytes = deps.random.bytes(32);
+    const code = btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    await storage.bootstrap.issue(await hashToken(code), deps.clock.now() + minutes * 60_000);
+    io.out(code);
+    io.err(
+      `Setup code made (valid ${minutes} minutes, shown once). Open ${config.app.publicUrl}/auth/sign-in, sign in with the account that should own this server, then paste the code when asked.`,
+    );
+    return 0;
+  } finally {
+    await runtime.close();
+  }
+}
 
 const INIT_FLAGS: FlagSpec = { name: 'string', email: 'string', 'token-only': 'boolean' };
 
@@ -265,7 +310,7 @@ function unknownCommand(first: string | undefined, second: string | undefined): 
   const resources = [...new Set(Object.keys(COMMANDS).map((n) => n.split(' ')[0]))];
   const known = (name: string | undefined): boolean => name !== undefined && resources.includes(name);
   if (!known(first))
-    return `Unknown resource. Resources: ${[...new Set([...resources, 'init', 'key', 'export', 'import-sql'])].join(', ')}.`;
+    return `Unknown resource. Resources: ${[...new Set([...resources, 'init', 'setup-code', 'key', 'export', 'import-sql'])].join(', ')}.`;
   const verbs = Object.keys(COMMANDS)
     .filter((n) => n.startsWith(`${first} `))
     .map((n) => n.split(' ')[1]);
@@ -281,6 +326,7 @@ export async function runAdmin(args: readonly string[], io: AdminIo): Promise<nu
       return 0;
     }
     if (first === 'init') return await init(io, args.slice(1));
+    if (first === 'setup-code') return await setupCode(io, args.slice(1));
     if (first === 'key' && second === 'generate') return keyGenerate(io, args.slice(2));
     if (first === 'key' && second === 'rotate') return await keyRotate(io, args.slice(2));
     if (first === 'export') return await exportCommand(io, args.slice(1));

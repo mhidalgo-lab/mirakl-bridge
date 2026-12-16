@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Housekeeping on a Cron Trigger: the audit retention purge, expired limit rows and an expired bootstrap code (the
+// Housekeeping on a Cron Trigger: the audit retention purge, expired limit rows, expired sessions and an expired bootstrap code (the
 // `serve` command does the same on a timer), and a step of master-key rotation (rotation.ts). Each run deletes in small
 // batches and stops after a bounded number of them, so one run stays within the per-invocation limits of the Free plan
-// (at most 20 purge queries, 1 for the bootstrap code, and 2n + 3 = 19 for a rotation step of 8 credentials); what is left waits for the next run.
+// (at most 20 purge queries, 3 for expired sessions, 1 for the bootstrap code, and 2n + 3 = 19 for a rotation step of 8
+// credentials: 43 in all); what is left waits for the next run.
 import type { WorkerRuntime } from './boot.ts';
 import { purgesOn } from './crons.ts';
 import { rotateOnce } from './rotation.ts';
@@ -10,12 +11,16 @@ import { rotateOnce } from './rotation.ts';
 /** Rows per DELETE and DELETEs per kind and run. */
 export const PURGE_BATCH = 500;
 export const PURGE_MAX_BATCHES = 10;
+/** DELETEs of expired sessions per run (ADR-0022): one query each, so the run's budget stays under 45 (ADR-0021). */
+export const SESSION_PURGE_MAX_BATCHES = 3;
+const DEFAULT_SESSION_IDLE_MS = 30 * 60_000;
 
 const DAY_MS = 86_400_000;
 
 export interface PurgeReport {
   readonly auditDeleted: number;
   readonly limitRowsDeleted: number;
+  readonly sessionsDeleted: number;
   readonly bootstrapCodePurged: boolean;
   /** A batch came back full on the last allowed pass: more rows wait for the next run. */
   readonly more: boolean;
@@ -65,6 +70,16 @@ export async function purgeOnce(
   } catch (error) {
     failure ??= error;
   }
+  let sessions: [number, boolean] = [0, false];
+  try {
+    const idleBefore = now - (config.app.identity?.sessionIdleMs ?? DEFAULT_SESSION_IDLE_MS);
+    sessions = await drain((max) => storage.sessions.purge(now, idleBefore, max), {
+      batch: bounds.batch,
+      maxBatches: Math.min(bounds.maxBatches, SESSION_PURGE_MAX_BATCHES),
+    });
+  } catch (error) {
+    failure ??= error;
+  }
   let bootstrapCodePurged = false;
   try {
     bootstrapCodePurged = await storage.bootstrap.purge(now);
@@ -75,8 +90,9 @@ export async function purgeOnce(
   return {
     auditDeleted: audit[0],
     limitRowsDeleted: limits[0],
+    sessionsDeleted: sessions[0],
     bootstrapCodePurged,
-    more: audit[1] || limits[1],
+    more: audit[1] || limits[1] || sessions[1],
   };
 }
 
@@ -96,6 +112,7 @@ export async function runScheduled(
         cron: controller.cron,
         auditDeleted: report.auditDeleted,
         limitRowsDeleted: report.limitRowsDeleted,
+        sessionsDeleted: report.sessionsDeleted,
         bootstrapCodePurged: report.bootstrapCodePurged,
         more: report.more,
       });

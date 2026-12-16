@@ -97,17 +97,20 @@ export async function appendAudit(storage: Storage, logger: Logger, row: NewAudi
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_SESSION_IDLE_MS = 30 * 60_000;
 
 /**
  * Deletes audit rows older than `retentionDays`, `batch` rows per storage call so no single statement runs long, and
  * the expired shared-limit rows (windows, leases, back-offs: they only ever grow otherwise) in the same pass.
- * Returns how many audit rows were deleted. The CLI command and a periodic timer of the host call it (P2-08).
+ * Sessions past their absolute expiry, or idle longer than `sessionIdleMs`, go in the same pass (ADR-0022). Returns how
+ * many audit rows were deleted. The CLI command and a periodic timer of the host call it (P2-08).
  */
 export async function purgeAudit(
-  storage: Pick<Storage, 'audit' | 'limits'>,
+  storage: Pick<Storage, 'audit' | 'limits'> & { readonly sessions?: Storage['sessions'] },
   retentionDays: number,
   now: number,
   batch = 1000,
+  sessionIdleMs = DEFAULT_SESSION_IDLE_MS,
 ): Promise<number> {
   if (!Number.isFinite(retentionDays) || retentionDays < 1)
     throw new RangeError('Audit retention must be at least 1 day.');
@@ -125,5 +128,9 @@ export async function purgeAudit(
   for (let pass = 0; pass < 100_000; pass++) {
     if ((await storage.limits.purge(now, batch)) < batch) break;
   }
+  if (storage.sessions !== undefined)
+    for (let pass = 0; pass < 100_000; pass++) {
+      if ((await storage.sessions.purge(now, now - sessionIdleMs, batch)) < batch) break;
+    }
   return total;
 }

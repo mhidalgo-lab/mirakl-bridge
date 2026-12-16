@@ -121,6 +121,9 @@ export async function openRuntime(config: ServeConfig, options: OpenOptions): Pr
         logger,
         ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
       }),
+      // Identity providers are reached through the identity fetch (https, enabled hosts, no redirects); the DNS check
+      // of private addresses is its `resolvesToPrivate` hook below.
+      identityFetch: (url, init) => fetch(url, init),
       clock: systemClock,
       random: webCryptoRandom,
       logger,
