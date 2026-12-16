@@ -7,8 +7,9 @@
 | A. stdio, environment | `npx mirakl-bridge` started by the MCP client | `MB_*` variables of the client config | 1 |
 | B. stdio, YAML | same, with `MB_CONFIG=path.yaml` | YAML with named connections; secrets as `${ENV}` references | 1 |
 | C. serve | `mirakl-bridge serve` (Node, or the container image `ghcr.io/mhidalgo-lab/mirakl-bridge`) for a team, behind a TLS reverse proxy | sealed in SQLite (envelope encryption, master key from the environment); people use device tokens | 2, built |
-| D. Worker | Cloudflare Worker | encrypted in D1; OAuth 2.1 | 3, planned |
-| E. pass-through | C (and later D) without stored credentials | each request brings its own Mirakl key in `X-Mirakl-Authorization`, next to a device token | 2, built (off unless `MB_PASS_THROUGH=true`) |
+| D. Worker | Cloudflare Worker, the same `http-app` on D1 | encrypted in D1; people use device tokens | 3, built |
+| E. pass-through | C and D without stored credentials | each request brings its own Mirakl key in `X-Mirakl-Authorization`, next to a device token | 2, built (off unless `MB_PASS_THROUGH=true`) |
+| F. personal | C and D, workspace mode `personal` | each person stores their own key (sealed, per user and instance); only that person's calls use it | 4, built |
 
 ## Request flow (one tool call)
 
@@ -75,14 +76,44 @@ client ─ POST /w/<slug>/mcp ─▶ node-http.ts           apps/cli/src/serve/n
 and every mutation written together with its audit row (`packages/http-app/src/admin`). The `admin` CLI runs that same
 tree in process against the local database, or speaks to it over https.
 
+### Sign-in and the panel (Phase 4)
+
+People who sign in use a third route tree on the same app, `packages/http-app/src/panel/`, rendered by
+`packages/admin-ui` (Hono JSX, no client framework; it only renders, it has no storage and no `fetch`). Contracts:
+[ADR-0022](adr/0022-identity-and-admin-panel.md); operation: [admin panel guide](guide/admin-panel.md).
+
+```
+browser ─ GET /auth/start/<provider> ─▶ provider (Google, GitHub, OIDC: code + PKCE + state + nonce; Access: header)
+        ◀─ GET /auth/callback/<provider>   packages/auth/src/identity: verify with jose, verified email required
+                                │ sign-in policy: bound identity → user · verified email of an invited user → bind
+                                │ · allow-listed domain → new member · else the one refusal
+                                ▼
+                            new session row (hash of the cookie secret, idle and absolute expiry) → __Host-mb_session
+browser ─ /account/*, /admin/* ─▶ requireSession → requireRole → requireCsrf (POST) → requireRecentAuth (sensitive)
+                                │ the same shared operations as the admin API (packages/http-app/src/admin/ops.ts:
+                                │ one OpContext, one role check, one audit row per change)
+                                ▼
+                            server-rendered page, strict CSP, keyset paging, no upstream text
+```
+
+The state between the redirect and the callback travels in a sealed single-use cookie (`__Host-mb_signin`, a key derived
+from the master key), so an anonymous visitor writes nothing to storage. Providers are configured by environment only.
+Identities and sessions are two tables (migration 3); a person has at most one identity and 20 sessions.
+
+**Personal mode.** A workspace in mode `personal` has an instance and a role but no shared credential. The access query
+joins the caller's own credential row (owner, instance and role must agree), so another person's call finds none and
+answers `MB_WORKSPACE_UNAVAILABLE`. Keys are stored and deleted by one operation (`admin/personal-keys.ts`) shared by the
+admin API and the panel.
+
 ## Team-server modules
 
 | Module | Responsibility |
 |---|---|
 | `packages/storage` | Records (`types.ts`), the schema and forward-only migrations (`migrations.ts`), every query written once over a small async `SqlDriver` (`sql-storage.ts`), keyset paging, ids, SQL-backed shared limits (`limits.ts`). Web runtime. |
 | `packages/storage-sqlite` | The `node:sqlite` driver: file mode 0600, WAL, busy timeout, one writer. Node only. |
-| `packages/auth` | Envelope encryption (`seal.ts`), master keys (`keyring.ts`), rotation (`rotate.ts`), device and admin tokens (`tokens.ts`), the effective-permission resolver (`resolver.ts`). Web runtime. |
-| `packages/http-app` | The Hono app: routes, Host/Origin and security headers (`security.ts`), token authentication, limits and per-request MCP (`mcp.ts`), audit (`audit.ts`), pass-through, stored-instance policy check (`boot.ts`), the admin API (`admin/`), the error codes (`codes.ts`). Web runtime; the host supplies `AppDeps`. |
+| `packages/auth` | Envelope encryption (`seal.ts`), master keys (`keyring.ts`), rotation (`rotate.ts`), device and admin tokens (`tokens.ts`), the effective-permission resolver (`resolver.ts`), identity providers, the sign-in policy and sessions (`identity/`). Web runtime. |
+| `packages/admin-ui` | The panel's server-rendered pages, components, client snippets, embedded hashed assets and headers (`PANEL_CSP`). Renders only. Web runtime. |
+| `packages/http-app` | The Hono app: routes, Host/Origin and security headers (`security.ts`), token authentication, limits and per-request MCP (`mcp.ts`), audit (`audit.ts`), pass-through, stored-instance policy check (`boot.ts`), the admin API and the shared operations (`admin/`), the panel's routes, session guards and screens (`panel/`), the error codes (`codes.ts`). Web runtime; the host supplies `AppDeps`. |
 | `apps/cli/src/serve` | `serve`: environment (`env.ts`), opening storage and verifying secrets and instances at boot (`boot.ts`), the HTTP adapter (`node-http.ts`), the audit purge timer and shutdown (`index.ts`). |
 | `apps/cli/src/admin` | The `admin` commands: local or remote transport, secrets only from stdin or the environment. |
 | `packages/core` additions | `http/upstream-gate.ts` (shared upstream limits), `mirakl/probe.ts` (credential validation), `mirakl/endpoints.ts` (server URL policy), `grants.ts` and `shopScope` on every tool (shop lists), `MB_SHOP_NOT_GRANTED` and `MB_RATE_LIMITED`. |
@@ -128,6 +159,6 @@ Mirakl uses two styles. Offset paging (`max`, `offset`, `total_count`; orders, s
 
 `serve` is the first host that provides its own `contextFor` (one connection per request from storage, per-team budgets
 and shared limits), an HTTP transport and auth and storage packages, and it did so without changing what a tool is. The
-Cloudflare Worker (Phase 3) hosts the same `http-app` with a D1 driver; identity providers and an admin panel (Phase 4)
-and OAuth for MCP clients (Phase 5) add sign-in on top of the same access model. Writes arrive as a new tool kind behind an
+Cloudflare Worker (Phase 3) hosts the same `http-app` with a D1 driver; identity providers and an admin panel (Phase 4, built) add sign-in on top of the same access model, and OAuth for MCP
+clients (Phase 5) will build its consent screen on it. Writes arrive as a new tool kind behind an
 approval pipeline (ADR-0010).

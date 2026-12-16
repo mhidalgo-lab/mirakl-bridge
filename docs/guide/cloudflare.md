@@ -86,7 +86,8 @@ https://mirakl-bridge.example.workers.dev/admin/bootstrap#<one-time code>
 ```
 
 Open it in a browser, enter a name and an email, and the page shows your **admin token once**, with the two variables
-to use it. Copy it into your password manager.
+to use it. Copy it into your password manager. (To become the owner by signing in to the panel instead, see
+[sign-in to the panel](#sign-in-to-the-panel).)
 
 What to know about the link:
 
@@ -103,6 +104,33 @@ export MB_ADMIN_URL=https://mirakl-bridge.example.workers.dev
 mirakl-bridge admin init --remote --name "Ada Owner" --email ada@example.com --token-only
 # the one-time code is read from standard input: paste it (input is hidden) or pipe it
 ```
+
+## Sign-in to the panel
+
+The Worker serves the same web panel as `serve`: people sign in with Google, GitHub, a generic OpenID Connect provider or
+Cloudflare Access, and owners and admins manage the server in the browser. How to register each provider (the redirect
+address is `https://<your-worker>/auth/callback/<provider>`), who may sign in, roles and the rest are in the
+[admin panel guide](admin-panel.md). What is different on Workers:
+
+- **Client secrets are Worker secrets**, set through standard input like the master key:
+  `MB_GOOGLE_CLIENT_SECRET`, `MB_GITHUB_CLIENT_SECRET`, `MB_OIDC_CLIENT_SECRET`.
+
+  ```sh
+  pnpm --filter @mirakl-bridge/worker exec wrangler secret put MB_GOOGLE_CLIENT_SECRET --config wrangler.deploy.jsonc
+  ```
+
+- **Everything else is a `var`** in `apps/worker/wrangler.deploy.jsonc` (setup keeps what you add): `MB_GOOGLE_CLIENT_ID`,
+  `MB_GOOGLE_HOSTED_DOMAIN`, `MB_GITHUB_CLIENT_ID`, `MB_OIDC_ISSUER`, `MB_OIDC_CLIENT_ID`, `MB_OIDC_LABEL`,
+  `MB_OIDC_SCOPES`, `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD`, `MB_LOGIN_ALLOW_DOMAINS`, `MB_SESSION_IDLE_MINUTES`,
+  `MB_SESSION_MAX_HOURS`. Deploy again to apply a change. A half-configured provider makes the Worker answer 503 until
+  fixed; `wrangler tail` names the missing setting.
+- **The first owner** can sign in instead of using the admin token: the one-time code is the part of the setup link after
+  the `#`; sign in, then paste it at `/auth/setup` (see [section 2](#2-the-first-owner) and the guide's
+  [first owner](admin-panel.md#5-the-first-owner)). There is no `admin setup-code` on a Worker, because there is no local
+  database; run `pnpm cf:setup` again for a new link while no owner exists.
+- **Cloudflare Access** needs no redirect address: protect `/auth/start/cf-access` with an Access application and give the
+  Worker the team and the application's AUD tag. Do not put `/w/` or `/admin/api/` behind Access.
+- Sessions and identities live in D1; expired sessions are purged by the daily scheduled run with the audit rows.
 
 ## 3. Add credentials, workspaces and people
 

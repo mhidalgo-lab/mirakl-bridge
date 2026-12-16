@@ -20,6 +20,11 @@ See also: [logging](logging.md), [data protection](data-protection.md), [threat 
 | Token comparison | constant-time loop over equal-length hex | `tokens.ts` (`timingSafeEqualHex`), used in `packages/http-app/src/mcp.ts` and `admin/api.ts` | timing leaks |
 | Moving a database between master keys | Re-wrap of the data key only (`rewrapBetween`): unwrap with the old key, wrap with the new, same associated data | `packages/auth/src/seal.ts`; `apps/cli/src/admin/migrate.ts` | secrets stay sealed during a `serve` to Worker migration |
 | One-time first-owner code | 32 random bytes (base64url); only its SHA-256 and a 1-hour expiry are stored; consumed by one conditional delete | `packages/http-app/src/admin/bootstrap-link.ts`; `packages/storage` `bootstrap.consume` | the first-owner link (ADR-0021) |
+| Session cookie | 32 random bytes (base64url) after the session id; only the SHA-256 of the secret is stored; compared in constant time | `packages/auth/src/identity/session.ts` | a signed-in browser session |
+| CSRF token | HMAC-SHA256 of the session secret over the label `csrf`, compared in constant time | `session.ts` (`csrfTokenFor`, `csrfMatches`) | forged cross-site requests |
+| Sealed sign-in state | AES-256-GCM under a key derived with HKDF-SHA256 from the current master key (info `mirakl-bridge signin-state v1`), purpose as associated data, expiry inside the ciphertext, 10 minutes | `packages/auth/src/identity/signin-state.ts` | state, nonce and PKCE verifier between redirect and callback |
+| ID-token verification | `jose` (pinned): asymmetric algorithms only, keys from the issuer's JWKS; exact `iss`, `aud`, `exp`, `iat`, `nonce` | `packages/auth/src/identity/jwt.ts` | who a person is, as the provider says |
+| PKCE | S256 challenge of a 32-byte verifier | `packages/auth/src/identity` | an intercepted authorization code |
 | Record and request ids | random, not secret | `packages/storage/src/ids.ts`, core `newRequestId` | uniqueness only |
 | Transport | TLS, terminated by the reverse proxy (inbound) and by the platform `fetch` (outbound) | deployment; `packages/core/src/outbound.ts` | everything in transit |
 
@@ -176,6 +181,24 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
   grants or workspaces (not forge sealed secrets, which are authenticated). Protect the file.
 - Token lookup by an unsalted SHA-256 assumes tokens come only from `newToken`. A deployment that imported tokens of weak
   origin would need a different design; none is possible through the CLI or API.
+
+## 11. Sign-in, sessions and personal keys (ADR-0022)
+
+- **Sessions.** The cookie value is `<session id>.<secret>`, the secret 32 random bytes; the database keeps the SHA-256 of
+  the secret and nothing else, so a database read does not give a usable cookie. Every sign-in makes a new session (no
+  fixation). The cookie is `__Host-mb_session` (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`); on an `http` loopback
+  public address, which is only for tests, it is `mb_session` without `Secure`.
+- **CSRF.** Every panel POST carries a token that is a keyed hash of the session secret, so a token from another session or
+  another person is refused, and the Origin check applies as well.
+- **Sign-in state.** The cookie `__Host-mb_signin` seals the provider, `state`, `nonce`, PKCE verifier and return path with
+  a key derived from the master key (not the data key of any credential). It is single-use, bound to the browser that
+  started the flow and expires in ten minutes. A master-key rotation that drops the old key cancels only sign-ins in
+  progress.
+- **Client secrets of providers** (`MB_*_CLIENT_SECRET`) are read as `Secret` and never logged or stored; they are
+  environment variables or Worker secrets, not database rows.
+- **Personal Mirakl keys** are sealed exactly like shared credentials (section 1), with the credential id as associated
+  data; the row is owned by one user and joined in the access query for that user only.
+- **Not used:** no password is ever stored, and no provider token (access, refresh, ID) is kept after the callback.
 
 ## 10. Worker operations (ADR-0021)
 

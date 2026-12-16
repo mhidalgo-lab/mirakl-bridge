@@ -15,6 +15,7 @@ See also: [cryptography](cryptography.md), [data protection](data-protection.md)
 | Process log (JSON lines on standard error) | `createLogger` in `packages/core/src/logger.ts`, used by `serve`, the admin CLI and `http-app` | the host operator (journald, container log driver, file redirect) | decided by the host, not by the server |
 | `audit` table of the database | `packages/http-app/src/audit.ts` (tool calls, auth and limit refusals), the admin API (`admin/api.ts` and storage mutations with `audit` options), `bootstrapOwner`, `key rotate` | owners and admins via `GET /admin/api/v1/audit` / `admin audit list` and the panel's audit viewer, CSV export and usage page (`/admin/audit`, `/admin/usage`); the host operator via the database | `MB_AUDIT_RETENTION_DAYS` (default 90, maximum 3650), purged at start and every six hours |
 | `tokens.last_used_at` | `storage.tokens.touch` (at most once a minute per token and process) | owners and admins (`token list`) | with the token row |
+| `sessions` table | the panel's sign-in (`packages/http-app/src/panel`) | the person (their own), owners and admins (counts and times in Users) | until sign-out, expiry or the idle limit; purged with the audit purge (see 5) |
 | `limit_windows`, `limit_leases`, `limit_backoff` tables | the limiter (`packages/storage/src/limits.ts`) | the host operator; never the API | **no purge in this version** (see 5) |
 | Command output (stdout and stderr of `admin` commands) | `apps/cli/src/admin/*` | whoever runs the command | the caller's terminal or CI log |
 | Reverse proxy and load balancer logs | your proxy | your operations team | your policy |
@@ -127,11 +128,22 @@ minimisation), and it is also what limits the log's usefulness for investigating
 - Every CSV export of the audit from the panel (`audit.export`, kind `admin`, with the person's id; the filters are not
   recorded). It is written before the first row is sent: if it cannot be written, there is no file.
 
-**Not recorded:** reads of the admin API (`GET`s: who listed users, who read the audit log), successful sign-ins as such
-(they appear as tool calls), failed admin-API sign-ins (see the threat model, T14), `/healthz`.
+- Panel sign-in and sessions (kind `auth`): `signin.ok` (with the person and the provider; the same moment updates the
+  identity's last sign-in), `signin.refused` (no person, provider or email in the row; throttled like other refusals),
+  `signout` and `setup.redeem` (the first owner made with a code). Panel changes use the admin kind and the same
+  one-transaction rule: `identity.bind`, `identity.unbind`, `session.revoke`, `personal-key.set`, `personal-key.delete`
+  and every `instance.*`, `credential.*`, `workspace.*`, `grant.*`, `user.*` and `token.*` action of the admin API.
+  A refused panel change (a role or switch the person may not touch, a device token for someone else) is a `refused` row.
+  Rows hold ids, provider names and codes only: never an email from a refused sign-in, a setup code, a cookie or any
+  answer from a provider.
+
+**Not recorded:** reads of the admin API and of panel pages (who listed users, who read the audit log), failed admin-API
+sign-ins (see the threat model, T14), `/healthz`.
 
 **Retention and purge.** `MB_AUDIT_RETENTION_DAYS` (default 90, 1 to 3650). `serve` deletes older rows at start and every
 six hours, in batches of 1,000 (`purgeAudit`); `admin audit purge [--before ISO-date]` does it by hand (owners only). The
+The same run deletes expired and idle `sessions` rows and revoked or expired `tokens` rows older than the retention (and,
+on the Worker, the daily scheduled run does it in bounded steps). The
 database is the only copy; rows are not archived. Export (`admin audit list --json`) what you must keep longer, and
 delete it again when your own retention ends.
 
