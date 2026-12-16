@@ -3,6 +3,7 @@
 // and the first owner through the setup code. The fake identity provider stands in for Google, GitHub and a generic issuer.
 import { hashToken } from '@mirakl-bridge/auth';
 import { describe, expect, it } from 'vitest';
+import { FAKE_ISSUER } from '../../auth/test/harness/fake-idp.ts';
 import { ADA, ALL_PROVIDERS, BEN, FAKE_CLIENT_SECRET, panel } from './panel-harness.ts';
 
 const SETUP_CODE = 'Zr3vXG0eQ1hT8mYk5uLw2nBa7cJdP9sFiOtHq4RxEoU';
@@ -115,7 +116,11 @@ describe('sign-in policy', () => {
     expect(res.status).toBe(303);
     expect(res.location).toBe('/account');
     const id = await p.storage.identities.byUser(ada.id);
-    expect(id).toMatchObject({ provider: 'oidc', subject: 'sub-ada', email: 'ada@example.com' });
+    expect(id).toMatchObject({
+      provider: 'oidc',
+      subject: `${FAKE_ISSUER}|sub-ada`,
+      email: 'ada@example.com',
+    });
     const home = await b.fetch('/account');
     expect(home.status).toBe(200);
     expect(home.text).toContain('Ada Owner');
@@ -191,7 +196,9 @@ describe('sign-in policy', () => {
     expect((await b.signIn('oidc', { ...BEN, name: ' Ben\u0000  Quay ' })).location).toBe('/account');
     const ben = await p.storage.users.byEmail('ben@example.com');
     expect(ben).toMatchObject({ role: 'member', name: 'Ben Quay' });
-    expect(await p.storage.identities.byUser(ben?.id ?? '')).toMatchObject({ subject: 'sub-ben' });
+    expect(await p.storage.identities.byUser(ben?.id ?? '')).toMatchObject({
+      subject: `${FAKE_ISSUER}|sub-ben`,
+    });
     const actions = (await p.storage.audit.list({ limit: 50 })).items.map((r) => r.action);
     expect(actions).toEqual(expect.arrayContaining(['user.create', 'identity.bind', 'signin.ok']));
     expect((await b.fetch('/admin')).status).toBe(403);
@@ -394,7 +401,7 @@ describe('sessions', () => {
     const ada = await p.user('ada@example.com', 'owner');
     const browsers = [];
     for (let i = 0; i < 21; i++) {
-      p.clock.advance(1000);
+      p.clock.advance(70_000); // successful sign-ins are throttled per person: 10 in 10 minutes
       const b = p.browser();
       await b.signIn('oidc', ADA);
       browsers.push(b);
@@ -533,7 +540,7 @@ describe('the first owner by the setup code', () => {
     expect(ada?.role).toBe('owner');
     expect(await p.storage.identities.byUser(ada?.id ?? '')).toMatchObject({
       provider: 'oidc',
-      subject: 'sub-ada',
+      subject: `${FAKE_ISSUER}|sub-ada`,
     });
     expect((await b.fetch('/admin')).status).toBe(200);
     expect(await p.storage.settings.get('bootstrap.code')).toBeUndefined();

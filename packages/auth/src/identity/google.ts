@@ -38,6 +38,7 @@ export function createGoogleProvider(options: GoogleProviderOptions): RedirectId
     clientId: options.clientId,
     clientSecret: options.clientSecret,
     scopes: ['openid', 'email', 'profile'],
+    reauthPromptLogin: false,
     authParams: hd === undefined ? { prompt: 'select_account' } : { prompt: 'select_account', hd },
     ...(hd === undefined
       ? {}

@@ -129,7 +129,7 @@ describe('generic OpenID Connect', () => {
     expect(url.search).not.toContain(FAKE_CLIENT_SECRET);
     expect(await flow(oidc)).toEqual({
       provider: 'oidc',
-      subject: 'sub-ada',
+      subject: `${FAKE_ISSUER}|sub-ada`,
       email: 'ada@example.com',
       emailVerified: true,
       displayName: 'Ada Harbor',
@@ -149,6 +149,31 @@ describe('generic OpenID Connect', () => {
     expect(url.searchParams.get('max_age')).toBe('0');
     const at = Math.floor(T0 / 1000) - 20;
     expect((await flow(oidc, { ...ada, authTime: at })).authenticatedAt).toBe(at * 1000);
+  });
+
+  it('forces a fresh login on re-authentication only as far as the provider allows', async () => {
+    const oidc = redirect(providers(), 'oidc');
+    const google = redirect(providers(), 'google');
+    const ask = async (p: RedirectIdentityProvider) =>
+      (
+        await p.authorizationUrl({
+          redirectUri: REDIRECT(p.id),
+          state: 's',
+          nonce: 'n',
+          codeChallenge: 'c',
+          reauth: true,
+        })
+      ).searchParams;
+    expect(Object.fromEntries((await ask(oidc)).entries())).toMatchObject({ prompt: 'login', max_age: '0' });
+    // Google: max_age=0, and its own prompt stays (login is not a documented Google value)
+    expect(Object.fromEntries((await ask(google)).entries())).toMatchObject({
+      prompt: 'select_account',
+      max_age: '0',
+    });
+    // an IdP that honours max_age=0 reports auth_time; one that ignores it reports none
+    expect((await flow(oidc, ada, { reauth: true })).authenticatedAt).toBe(Math.floor(T0 / 1000) * 1000);
+    idp.switches.noAuthTime = true;
+    expect((await flow(oidc, ada, { reauth: true })).authenticatedAt).toBeUndefined();
   });
 
   it('accepts the string "true" for email_verified and lower-cases the address', async () => {
@@ -219,7 +244,7 @@ describe('generic OpenID Connect', () => {
     await idp.rotateKeys();
     expect(await refused(flow(oidc))).toBe('invalid_token'); // the new key is unknown and the cooldown has not passed
     vi.setSystemTime(T0 + 31_000);
-    expect((await flow(oidc)).subject).toBe('sub-ada');
+    expect((await flow(oidc)).subject).toBe(`${FAKE_ISSUER}|sub-ada`);
   });
 
   it('never calls a host the issuer did not name', async () => {
@@ -345,7 +370,7 @@ describe('Cloudflare Access', () => {
     const out = await access().verify(await headers());
     expect(out).toMatchObject({
       provider: 'cf-access',
-      subject: 'sub-ada',
+      subject: `${FAKE_TEAM}|sub-ada`,
       email: 'ada@example.com',
       emailVerified: true,
     });
