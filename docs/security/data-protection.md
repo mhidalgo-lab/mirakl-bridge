@@ -40,8 +40,32 @@ identifiable person.
 | `role` | `owner`, `admin`, `member` | low | owners, admins |
 | `created_at`, `disabled_at` | times | low | owners, admins |
 
-Kept until removed. **There is no delete for a user in this version**: a user is *disabled* (all their tokens stop working
-at once, they cannot sign in, they stay listed). See 7 for erasure.
+Kept until removed. **A user is never deleted**: they are *disabled* (all their tokens stop working at once, they cannot
+sign in, their sessions end, they stay listed) or *erased* (name and email replaced by placeholders). See 7 for erasure.
+
+### `identities` (who is bound to which sign-in)
+
+| Field | Content | Sensitivity | Readers |
+|---|---|---|---|
+| `user_id`, `provider` | the person; `google`, `github`, `oidc` or `cf-access` | low | owners, admins (the panel shows the provider and email, not the subject) |
+| `subject` | the provider's opaque id for the person; for generic OIDC and Cloudflare Access prefixed with the issuer or team (`<issuer>\|<sub>`) | **personal data** (an identifier) | the host operator, backup holders |
+| `email` | the verified email the provider gave at the last sign-in | **personal data** | owners, admins |
+| `created_at`, `last_sign_in_at` | when bound; the last successful sign-in | activity data | owners, admins |
+
+At most one row per person. Deleted by *unbind* and by erasing the person, and included in an export bundle (ADR-0021).
+Provider answers (tokens, profile fields beyond the verified email and a display name) are never stored.
+
+### `sessions` (browser sign-ins)
+
+| Field | Content | Sensitivity | Readers |
+|---|---|---|---|
+| `id`, `user_id`, `identity_id`, `provider` | the session, the person, how they signed in | low | the person (My sessions: provider and times), owners, admins |
+| `secret_hash` | SHA-256 of the cookie's secret (never the secret) | proof of a live cookie | the host operator, backup holders |
+| `created_at`, `authenticated_at`, `last_seen_at`, `expires_at` | lifecycle; `last_seen_at` is written at most once a minute | activity data | as above |
+
+At most 20 per person (the oldest ends). Deleted when the person signs out, is disabled, demoted, unbound or erased, and
+by the purge once expired or idle (`MB_SESSION_MAX_HOURS`, `MB_SESSION_IDLE_MINUTES`), which runs with the audit purge.
+Sessions are never exported and never in an export bundle.
 
 ### `instances`
 
@@ -62,6 +86,10 @@ Deleted with `instance remove` (refused while a credential or workspace uses it)
 | `validation` | last probe result: status, detected role, shop id, an `MB_*` code, time | low (a shop id is business data) | owners, admins |
 | `kv` | master key version of the sealed record | low | host operator |
 
+A credential with `user_id` set is a person's **own key** for a `personal` workspace (bring your own key): sealed the same
+way, never shown (hint only), readable by nobody through the API; the metadata is visible to owners, admins and the
+person. It is deleted with the person's grant, the workspace, the person's erasure, or by the person (My keys) or an admin.
+
 Deleted with `credential remove` (refused while a workspace uses it); replaced with `credential rotate-secret` (the old
 ciphertext is overwritten in the row, but see backups, 5).
 
@@ -71,7 +99,7 @@ ciphertext is overwritten in the row, but see backups, 5).
 |---|---|---|---|
 | `slug`, `name`, `mode`, `role`, `locale`, `instance_id`, `credential_id` | what people connect to | low | owners, admins (the slug is also in the URL clients use) |
 | `groups` | tool groups it allows | low | owners, admins |
-| **`customer_data`** | 0/1: the workspace permits customer personal data to reach assistants | decides **whether personal data of the marketplace's customers is processed** | owners, admins (admins can switch it) |
+| **`customer_data`** | 0/1: the workspace permits customer personal data to reach assistants | decides **whether personal data of the marketplace's customers is processed** | owners, admins (only an owner can switch it on) |
 | **`accounting`** | 0/1: accounting documents (invoices, credit notes) may be offered | commercial | owners, admins |
 
 Deleted with `workspace remove`, which also deletes its grants and revokes its device tokens in the same step.
@@ -94,8 +122,9 @@ Deleted with `grant remove`.
 | `kind`, `user_id`, `workspace_id`, `name` | device or admin; whose; for which workspace; a label ("laptop") | low; the label may describe a person's device | owners, admins |
 | `created_at`, `expires_at`, `revoked_at`, `last_used_at` | lifecycle, and the last use (updated at most once a minute) | activity data about a person | owners, admins |
 
-Token rows are **never deleted** in this version: revoked and expired tokens stay as history (deleting a workspace keeps its
-tokens revoked, on purpose).
+Revoked and expired tokens stay as history for `MB_AUDIT_RETENTION_DAYS` after they were revoked or expired, then the
+purge deletes the rows (deleting a workspace keeps its tokens revoked until then, on purpose). A device token made for
+a person on a `personal` workspace runs on that person's own key, so only that person can make it.
 
 ### `audit`
 
@@ -118,7 +147,8 @@ counters (`u:`, `pt:`). To clear the tables by hand while the server is stopped,
 
 ### `settings`, `schema_migrations`
 
-`settings` is a key-value table reserved for server settings and unused in this version. `schema_migrations` lists the
+`settings` is a key-value table; it holds the first-owner setup code as a SHA-256 hash with an expiry, until it is used,
+expires or is replaced. `schema_migrations` lists the
 applied schema versions and times.
 
 ## 3. What passes through and is not stored
@@ -145,7 +175,7 @@ impact assessment is needed. The customer-data tools are `get_order`, `search_or
 
 | Person | Data about them held by the server | Where |
 |---|---|---|
-| Team members (users) | name, email, role, grants, tokens (label, lifecycle), their tool use | `users`, `grants`, `tokens`, `audit` |
+| Team members (users) | name, email, role, grants, tokens (label, lifecycle), the bound sign-in identity (provider, subject, email, last sign-in), live sessions, their own Mirakl keys (sealed), their tool use | `users`, `grants`, `tokens`, `identities`, `sessions`, `credentials`, `audit` |
 | Customers of the marketplace | **nothing stored**; passed through when opted in | memory only |
 | Sellers (shops) | shop ids in grants and validation results; nothing else stored | `grants`, `credentials` |
 | Someone sending bad requests | their network address (process log; limiter tables) | stderr, `limit_*` |
@@ -172,7 +202,10 @@ credentials are useless without the master key.
 | Data | Kept | Removed by |
 |---|---|---|
 | Audit rows | 90 days by default (`MB_AUDIT_RETENTION_DAYS`, 1 to 3650) | automatic purge at start and every six hours; `admin audit purge` |
-| Users | until you change the database by hand | not removable through the API; disable them |
+| Users | until you change the database by hand | not removable through the API; disable or erase them |
+| Identities | while bound | unbind, erasure |
+| Sessions | until sign-out, expiry or idle limit (12 hours and 30 minutes by default) | sign-out, disabling, demotion, unbinding, erasure, the purge (start and every six hours; the Worker's daily run) |
+| Personal Mirakl keys | until deleted | the person, an admin, deleting the grant or workspace, erasure |
 | Tokens (rows) | live, then as history until `MB_AUDIT_RETENTION_DAYS` after they were revoked or expired | automatic purge (start and every six hours; the Worker's daily run) |
 | Grants, workspaces, credentials, instances | until removed | the matching `remove` command |
 | Limiter counters, client addresses, user ids in limiter keys | until their window ends, purged with the audit purge (start and every six hours) | clearing the tables by hand |
@@ -184,15 +217,17 @@ credentials are useless without the master key.
 
 Who can be asked what, and what this software can do:
 
-- **A team member** asks what is held about them. Everything is in `users` (name, email, role), `grants`, `tokens` and
-  `audit`. An owner or admin can produce it: `admin user show EMAIL`, `admin grant list --user EMAIL`, `admin token list
+- **A team member** asks what is held about them. Everything is in `users` (name, email, role), `identities`, `sessions`, `grants`, `tokens`, `audit` and, for
+  personal workspaces, their own `credentials` rows (metadata only). An owner or admin can produce it: `admin user show EMAIL`, `admin grant list --user EMAIL`, `admin token list
   --user EMAIL --all`, `admin audit list --user EMAIL --json`. The process log (host-held) may also contain their
   address if they sent refused requests, and the proxy log their address and the path they called.
 - **Correction** of name and email: `admin user update` changes the name. The email is not changeable through the API in
-  this version (create a new user, move grants and tokens, disable the old one).
+  this version (create a new user, move grants and tokens, disable the old one); unbinding the identity makes the next
+  sign-in bind again by email.
 - **Erasure of a team member.** An owner runs `mirakl-bridge admin user erase --user EMAIL` (confirmation asked; `--yes`
   skips it; the admin API is `POST /users/<id>/erase`, owner only). It revokes the person's tokens, deletes their grants,
-  replaces their name and email with placeholders, purges their per-person limit counters and keeps the user id, so audit
+  ends their sessions, deletes their bound identity and their own Mirakl keys, replaces their name and email with
+  placeholders, purges their per-person limit counters and keeps the user id, so audit
   rows still point at a record that no longer says who it was (the audit history stays whole and its rows hold no
   personal values). It cannot be undone. What it does not reach: **backups** made before the erasure (they still hold the
   person; restoring one brings them back, so erase again after a restore, and rotate backups out on your retention

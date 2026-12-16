@@ -7,7 +7,7 @@ import type { AppDeps } from '../deps.ts';
 import type { AppVariables } from '../mcp.ts';
 import { parsePublicUrl } from '../security.ts';
 import { withPanelHeaders } from './http.ts';
-import { createGuards, createPanelKit, type PanelGuards, type PanelKit } from './middleware.ts';
+import { createGuards, createPanelKit, type PanelKit } from './middleware.ts';
 import { registerAuthRoutes } from './routes.ts';
 import { registerScreens } from './screens.ts';
 

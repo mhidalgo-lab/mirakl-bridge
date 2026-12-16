@@ -95,18 +95,22 @@ SQLite) that keeps the Mirakl credentials **encrypted** and gives each person a 
   Mirakl is stored;
 - an **audit log** (who used which tool, with argument names only, never values), per-person and per-device limits,
   shared limits for the Mirakl credential, and an admin API and `admin` command for setup;
-- optional **pass-through** workspaces where each caller brings their own Mirakl key per request.
+- optional **pass-through** workspaces where each caller brings their own Mirakl key per request, and **personal**
+  workspaces where each person stores their own key (kept encrypted, used only for their calls);
+- a **web panel** (sign in with Google, GitHub, OpenID Connect or Cloudflare Access) where owners and admins manage
+  instances, credentials, workspaces, grants, people, tokens and the audit log, and everyone connects their assistant
+  with ready settings for Claude Code, Claude Desktop, VS Code, Cursor and Windsurf.
 
-It is read-only like the local mode, listens on loopback and expects a TLS reverse proxy in front. This is a first release
-of the team server: no sign-in with an identity provider or browser admin panel yet, and no hosted or Cloudflare variant.
-Start with the [self-hosting guide](docs/guide/self-hosting.md); what it protects, and what it does not, is in the
+It is read-only like the local mode, listens on loopback and expects a TLS reverse proxy in front. The same server also
+runs on a Cloudflare Worker. Start with the [self-hosting guide](docs/guide/self-hosting.md) (or the
+[Cloudflare guide](docs/guide/cloudflare.md)) and the [admin panel guide](docs/guide/admin-panel.md); what it protects, and what it does not, is in the
 [threat model](docs/THREAT_MODEL.md) and the [security inventories](docs/security/).
 
 ## Status and roadmap
 
-The local stdio server is on npm (0.2.0). The self-hosted team server is built and under review (not yet released);
-next come a Cloudflare Worker, sign-in with an admin panel, OAuth for web and mobile clients and, last, opt-in,
-human-approved writes. See [docs/ROADMAP.md](docs/ROADMAP.md).
+The local stdio server and the team server (self-hosted and on Cloudflare Workers) are on npm and as a container image
+(0.4.0). Sign-in and the admin panel are built and ready for 0.5.0. Next come OAuth for web and mobile clients and,
+last, opt-in, human-approved writes. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing and security
 

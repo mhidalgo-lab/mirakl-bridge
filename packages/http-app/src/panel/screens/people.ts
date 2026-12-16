@@ -24,7 +24,7 @@ import type { TokenRecord, UserRecord } from '@mirakl-bridge/storage';
 import type { Context, Hono } from 'hono';
 import { toApiError } from '../../admin/api.ts';
 import { ApiError, isStorageError } from '../../admin/errors.ts';
-import { type OpContext, recordRefusal } from '../../admin/ops.ts';
+import { makeOpContext, type OpContext, recordRefusal } from '../../admin/ops.ts';
 import { IdParam } from '../../admin/schemas.ts';
 import { createToken, revokeToken } from '../../admin/tokens.ts';
 import {
@@ -96,7 +96,13 @@ export function registerPeopleScreens(
   async function opContext(c: C): Promise<OpContext | undefined> {
     const actor = await storage.users.get(c.get('session').userId);
     if (actor === undefined || actor.disabledAt !== undefined) return undefined;
-    return { deps, actor, now: deps.clock.now(), requestId: requestIdOf(deps) };
+    return makeOpContext({
+      deps,
+      services: kit.services,
+      user: actor,
+      now: deps.clock.now(),
+      requestId: requestIdOf(deps),
+    });
   }
   const notFoundPage = (): Response => kit.errorPage(404, 'Not found', 'That page does not exist.');
   const idOf = (c: C): string | undefined => {
@@ -255,9 +261,9 @@ export function registerPeopleScreens(
         groups: gr.groups,
       })),
     );
-    const isOwner = ctx.actor.role === 'owner';
+    const isOwner = ctx.actor.user.role === 'owner';
     const manage = isOwner || !privileged(person.role);
-    const self = ctx.actor.id === person.id;
+    const self = ctx.actor.user.id === person.id;
     return htmlResponse(
       userDetailPage({
         ...frame(c),
@@ -476,7 +482,7 @@ export function registerPeopleScreens(
     const ctx = await opContext(c);
     if (ctx === undefined) return kit.errorPage(403, 'Not allowed', 'Your role does not allow this.');
     // A token for someone else (owners only; the operation refuses anyone else) needs a recent sign-in.
-    if (target.id !== ctx.actor.id && ctx.actor.role === 'owner') {
+    if (target.id !== ctx.actor.user.id && ctx.actor.user.role === 'owner') {
       const redo = stale(c);
       if (redo !== undefined) return redo;
     }
@@ -520,7 +526,7 @@ export function registerPeopleScreens(
       tokenDetailPage({
         ...frame(c),
         token: row,
-        canRevoke: t.kind === 'device' || ctx.actor.role === 'owner' || t.userId === ctx.actor.id,
+        canRevoke: t.kind === 'device' || ctx.actor.user.role === 'owner' || t.userId === ctx.actor.user.id,
       }),
     );
   });

@@ -232,3 +232,39 @@ what to do, because the tool's own output cuts the reason off. *Applied:* `apps/
 11–17 ms for the same code, mostly code not yet compiled in isolates that see few requests. A Node profile still found
 the waste (a whole MCP server built per message, a body parsed twice), and fixing it helped on both. Neither number
 alone was enough. *Applied:* `apps/worker/bench/` (CI counts, staging CPU), P3-13.
+
+**L-223 A strict referrer policy can break your own form posts.** The panel first sent `Referrer-Policy: no-referrer`.
+Browsers then send `Origin: null` on a form POST, and the Origin check (which exists to refuse other sites) refused the
+panel's own forms. `same-origin` still sends nothing to other sites and keeps the Origin header on our own pages. The
+unit tests missed it because they set the header by hand; the browser suite found it on the first form. *Applied:*
+`Referrer-Policy: same-origin` in the panel headers, ADR-0022 (amended), `docs/dev/admin-ui.md`, `e2e/panel.spec.ts`.
+
+**L-224 Parallel agents duplicate helpers, and the integration is where it shows.** Four branches written side by side
+each needed the same small things and each wrote them: two `OpContext` types with different fields (one for the
+people operations, one for the resource operations), two `listForUser` queries, and a flash code that meant one thing
+on one screen and another on a second. Nothing failed in the branch; the merge did (type errors, a wrong message on
+screen). Give a shared concept one owner and name it in the task before work splits; after a merge, grep for the
+second definition of every type and helper the branches added. *Applied:* one `OpContext` and `makeOpContext` in
+`packages/http-app/src/admin/ops.ts` used by the API and the panel; the flash catalogue is one map
+(`docs/dev/admin-ui.md`).
+
+**L-225 Google sends `auth_time` only when you ask through `claims`.** Re-authentication needs proof of when the person
+last typed their password. Generic OIDC providers honour `max_age=0` and `prompt=login`; Google documents neither, and
+returns `auth_time` only when the request carries a `claims` parameter asking for it (and, for some projects, only when
+enabled in the project). Without it the round trip is all the server can count. Say so in the guide instead of
+promising more than the provider gives. *Applied:* `reauthParams` in `packages/auth/src/identity/google.ts`, the check
+in `panel/routes.ts`, [guide/admin-panel.md](guide/admin-panel.md#google), THREAT_MODEL T35.
+
+**L-226 A capability that was safe can become a hole when a new per-person secret arrives.** In Phase 2 an admin could
+make a device token for anyone with a grant: harmless, since the grant was the only thing behind it. Phase 4 added
+personal keys and owner-only data switches, and the same capability then reached a person's own Mirakl key and data the
+switches were meant to keep from admins. Nothing in the old code changed; the review of the new feature found it. When
+a feature adds a secret or a switch, list every existing action that acts "as" another person and check each one.
+*Applied:* `createToken` in `packages/http-app/src/admin/tokens.ts` (owner-only for someone else, never for a personal
+workspace), ADR-0022 amendment, `docs/security/phase-4-review.md` A1.
+
+**L-227 A scanner that follows every link will press sign-out.** The ZAP spider, running as the owner, loaded a page,
+found the sign-out form (on every page, with a valid CSRF token) and submitted it, so everything after ran signed out and
+the authenticated scan looked clean. Exclude the sign-out path and turn off form submission in the spider, and check in
+the run that the session is still alive at the end. *Applied:* `e2e/zap.ts` (`spider.postform=false`, excluded URL),
+`docs/dev/testing.md`.

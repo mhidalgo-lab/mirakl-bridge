@@ -45,16 +45,16 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P3-10: Self-hosted to Worker migration](phase-3/P3-10-self-hosted-to-worker-migration.md) | todo |
 | [P3-11: Optional exact limiter on a Durable Object](phase-3/P3-11-optional-exact-limiter-on-a-durable-object.md) | todo |
 | [P3-12: Phase 3 review and staging verification](phase-3/P3-12-phase-3-review-and-staging-verification.md) | todo |
-| [P4-01: Identity providers and owner bootstrap](phase-4/P4-01-identity-providers-and-owner-bootstrap.md) | todo |
-| [P4-02: Admin sessions, roles, CSRF and re-authentication](phase-4/P4-02-admin-sessions-roles-csrf-and-re-authentication.md) | todo |
-| [P4-03: Admin UI scaffold](phase-4/P4-03-admin-ui-scaffold.md) | todo |
-| [P4-04: Admin screens](phase-4/P4-04-admin-screens.md) | todo |
-| [P4-05: Audit viewer and usage statistics](phase-4/P4-05-audit-viewer-and-usage-statistics.md) | todo |
-| [P4-06: Connect page with client snippets](phase-4/P4-06-connect-page-with-client-snippets.md) | todo |
-| [P4-07: Member self-service: bring your own Mirakl key](phase-4/P4-07-member-self-service-bring-your-own-mirakl.md) | todo |
-| [P4-08: Browser E2E and DAST baseline](phase-4/P4-08-browser-e2e-and-dast-baseline.md) | todo |
-| [P4-09: Admin security review](phase-4/P4-09-admin-security-review.md) | todo |
-| [P4-10: Admin documentation and Phase 4 review](phase-4/P4-10-admin-documentation-and-phase-4-review.md) | todo |
+| [P4-01: Identity providers and owner bootstrap](phase-4/P4-01-identity-providers-and-owner-bootstrap.md) | done |
+| [P4-02: Admin sessions, roles, CSRF and re-authentication](phase-4/P4-02-admin-sessions-roles-csrf-and-re-authentication.md) | done |
+| [P4-03: Admin UI scaffold](phase-4/P4-03-admin-ui-scaffold.md) | done |
+| [P4-04: Admin screens](phase-4/P4-04-admin-screens.md) | done |
+| [P4-05: Audit viewer and usage statistics](phase-4/P4-05-audit-viewer-and-usage-statistics.md) | done |
+| [P4-06: Connect page with client snippets](phase-4/P4-06-connect-page-with-client-snippets.md) | done |
+| [P4-07: Member self-service: bring your own Mirakl key](phase-4/P4-07-member-self-service-bring-your-own-mirakl.md) | done |
+| [P4-08: Browser E2E and DAST baseline](phase-4/P4-08-browser-e2e-and-dast-baseline.md) | done |
+| [P4-09: Admin security review](phase-4/P4-09-admin-security-review.md) | done |
+| [P4-10: Admin documentation and Phase 4 review](phase-4/P4-10-admin-documentation-and-phase-4-review.md) | doing |
 | [P5-01: OAuth 2.1 authorization server](phase-5/P5-01-oauth-2-1-authorization-server.md) | todo |
 | [P5-02: Protected resource metadata per workspace](phase-5/P5-02-protected-resource-metadata-per-workspace.md) | todo |
 | [P5-03: Client registration: CIMD and DCR](phase-5/P5-03-client-registration-cimd-and-dcr.md) | todo |

@@ -5,7 +5,8 @@
 (encrypted) so that nobody else has to. It is read-only like the local mode ([ADR-0010](../adr/0010-read-only-v1.md)).
 The contracts behind it (URLs, token formats, environment names, error codes) are in
 [ADR-0018](../adr/0018-team-server-contracts.md); what it protects and how is in the
-[threat model](../THREAT_MODEL.md) and the [security inventories](../security/).
+[threat model](../THREAT_MODEL.md) and the [security inventories](../security/). People manage it in a web panel with
+sign-in: see the [admin panel guide](admin-panel.md).
 
 The command blocks marked below are executed by `pnpm check:guide` against an invented marketplace on loopback, so they
 stay correct. What cannot run there is said where it appears: installing from npm, containers, a real TLS proxy, real
@@ -87,7 +88,9 @@ the host and holds the master key is trusted, and every command still goes throu
 admin API. Do not export the token as `MB_ADMIN_TOKEN` for them: with `MB_ADMIN_URL` and `MB_ADMIN_TOKEN` set, the CLI
 manages the remote server instead (and `--local` forces the local database).
 
-Signing in to the panel (here with a generic single sign-on provider):
+To use the web panel, enable at least one sign-in provider and make the first owner by signing in with a one-time code
+from `admin setup-code` (on a server with no owner yet). The whole procedure, with the provider settings, is in the
+[admin panel guide](admin-panel.md). Signing in to the panel (here with a generic single sign-on provider):
 
 ![Sign-in page of the panel](img/panel/sign-in.png)
 
@@ -418,10 +421,15 @@ network. `MB_PUBLIC_URL` is the https address people use; it must be an origin w
   `MB_ORIGIN_REFUSED`. Assistants and scripts send none; browsers do.
 - **Security headers.** `Strict-Transport-Security` (one year, subdomains included) is sent when `MB_PUBLIC_URL` is
   https. `nosniff`, `no-referrer`, `Cache-Control: no-store` and, outside the MCP route, a restrictive
-  `Content-Security-Policy` go on every response.
+  `Content-Security-Policy` go on every response. The panel's pages send their own stricter set (a policy without inline
+  script or style, `Referrer-Policy: same-origin`, a Permissions-Policy).
 
 `serve` warns at start when `MB_PUBLIC_URL` is `http://` and not loopback: device tokens would cross the network in clear
 text. Never expose the plain-HTTP listener to the internet.
+
+The panel lives on the same listener. Expose `/auth/`, `/account/` and `/assets/` to everyone who signs in, and `/admin/`
+(the admin screens and the admin API) only to the people who administer; the paths are listed in the
+[admin panel guide](admin-panel.md#10-reverse-proxies-and-which-paths-to-expose).
 
 A reverse proxy needs: TLS with a certificate you renew, forwarding to the listener with `Host` preserved, response
 buffering off for `/w/*/mcp` (answers can be server-sent event streams), a request timeout of at least 120 s (the
@@ -628,7 +636,7 @@ errors arrive as `{"error":{"code","message","hint"}}`.
 | Status and code | Meaning | What to do |
 |---|---|---|
 | 401 `MB_UNAUTHENTICATED` | The same answer for every authentication failure: no or malformed `Authorization` header, an unknown, revoked or expired token, a token for another workspace, a disabled user, no grant, or (pass-through) a missing or malformed key. The response never says which. | Check the token and the workspace in the URL. `admin token list` shows expiry and revocation; `admin grant list` shows grants; `admin user show` shows whether the user is disabled. Make a new token. For the admin API the token must be an admin token (`mba_…`) of an owner or admin. |
-| 403 `MB_FORBIDDEN` | Admin API: your role does not allow this (owners only: instances, credentials, admins, audit purge). | Ask an owner. |
+| 403 `MB_FORBIDDEN` | Admin API: your role does not allow this (owners only: instances, credentials, admins, device tokens for other people, the two data switches, audit purge). | Ask an owner. |
 | 403 `MB_ORIGIN_REFUSED` | The request carried an `Origin` header that is not `MB_PUBLIC_URL`. | Call from a client that sends none, not from a web page. |
 | 409 `MB_CONFLICT` | Admin API: a duplicate name, a record still in use, the last owner, or the limit of 10 live tokens. | Read the hint; revoke an old token. |
 | 413 `MB_PAYLOAD_TOO_LARGE` | The body is over 1 MiB. | Send less. |
@@ -637,7 +645,7 @@ errors arrive as `{"error":{"code","message","hint"}}`.
 | 429 `MB_RATE_LIMITED` | Over a limit of this server (`limit`: `device`, `person`, `authentication`, or an admin token). | Wait `Retry-After` seconds ([section 12](#12-limits-and-what-a-429-means)). |
 | 400 `MB_PASS_THROUGH_NOT_ALLOWED` | `X-Mirakl-Authorization` was sent to a workspace that stores its credential. | Remove the header. |
 | 400 `MB_INPUT_INVALID` / 422 | Admin API: a field is missing or wrong; the message names it. | Fix the field. |
-| 404 `MB_NOT_FOUND` | Unknown path, or (admin API) no record with that id. Only `/healthz`, `/w/<slug>/mcp` and `/admin/api/v1/…` exist. | Check the URL. |
+| 404 `MB_NOT_FOUND` | Unknown path, or (admin API) no record with that id. Besides `/healthz`, `/w/<slug>/mcp` and `/admin/api/v1/…`, only the panel's paths exist (`/`, `/auth/…`, `/account/…`, `/admin/…`, `/assets/…`). | Check the URL. |
 | 500 `MB_INTERNAL` | A bug or a database fault; the admin API gives a reference to find in the log. | Read the log; report it. |
 | 502 `MB_RESPONSE_TOO_LARGE` | The answer was larger than `MB_LIMITS_RESPONSE_BYTES`; nothing was sent. | Ask a narrower question. |
 | 503 `MB_WORKSPACE_UNAVAILABLE` | The workspace cannot be served: pass-through is off (`MB_PASS_THROUGH`), its instance is outside the policy, its secret cannot be opened (wrong master key), or the grant is inconsistent. | The log line "workspace cannot be served" names the reason code. |
@@ -733,6 +741,14 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_AUDIT_RETENTION_DAYS` | audit rows older than this are purged | `90` |
 | `MB_PASS_THROUGH` | serve pass-through workspaces | `false` |
 | `MB_ADMIN_URL`, `MB_ADMIN_TOKEN` | remote target of `admin` commands | none |
+| `MB_GOOGLE_CLIENT_ID`, `MB_GOOGLE_CLIENT_SECRET`, `MB_GOOGLE_HOSTED_DOMAIN` | Google sign-in for the panel, optionally only one Workspace domain | off |
+| `MB_GITHUB_CLIENT_ID`, `MB_GITHUB_CLIENT_SECRET` | GitHub sign-in | off |
+| `MB_OIDC_ISSUER`, `MB_OIDC_CLIENT_ID`, `MB_OIDC_CLIENT_SECRET`, `MB_OIDC_LABEL`, `MB_OIDC_SCOPES` | generic OpenID Connect sign-in (label and scopes optional) | off |
+| `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD` | Cloudflare Access sign-in | off |
+| `MB_LOGIN_ALLOW_DOMAINS` | email domains whose verified sign-ins become members automatically | none |
+| `MB_SESSION_IDLE_MINUTES`, `MB_SESSION_MAX_HOURS` | panel session limits | `30`, `12` |
+
+The sign-in settings are explained in the [admin panel guide](admin-panel.md#settings-reference).
 
 The limit and log settings of the local mode (`MB_CALL_BUDGET`, `MB_CONCURRENCY`, `MB_LIMITS_*`, `MB_LOG_LEVEL`) apply
 too. An unknown `MB_*` name stops the command with the list of valid names. `MB_TEST_MODE` and `MB_TEST_ENDPOINT` exist

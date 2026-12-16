@@ -19,8 +19,8 @@
 | **1** | Core + stdio | `npx mirakl-bridge`: 14 read-only tools (orders, shipments, diagnosis, shops, offers, catalog model, reference data, imports), prompts, resource, CLI (`doctor`, snippets, setup mode), Claude Code plugin, CI and release | v0.1 | **released 0.1.0** (2026-12-11) |
 | **2** | Access model + self-hosted HTTP | `mirakl-bridge serve` on Node/Docker with SQLite: per-workspace URLs, per-device tokens, credentials encrypted at rest, operator grants narrowed to shops, pass-through keys, shared upstream rate limits, audit log, admin API and CLI | 0.3.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.3.0; P2-18 (live verification) open |
 | **3** | Cloudflare Worker | The same server on Workers + D1 within Free-plan limits, reachable from every device | 0.4.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.4.0; P3-12 (live verification) and P3-14 open |
-| **4** | Identity + admin panel | Google / GitHub / Cloudflare Access / OIDC sign-in; manage everything in the browser; members bring their own shop keys | the minor after Phase 3 | planned |
-| **5** | OAuth 2.1 for MCP clients | claude.ai web, Claude mobile and IDEs connect with OAuth; per-device sessions | v0.5 | planned |
+| **4** | Identity + admin panel | Google / GitHub / Cloudflare Access / OIDC sign-in; manage everything in the browser; members bring their own shop keys | 0.5.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | built, ready for 0.5.0; the release and live checks with a real identity provider are open |
+| **5** | OAuth 2.1 for MCP clients | claude.ai web, Claude mobile and IDEs connect with OAuth; per-device sessions | the minor after Phase 4 | planned |
 | **6** | Tool breadth | Messages, incidents, returns, refunds, order documents, offer and sync imports, offer exports, shop details and name resolution; composite reports (shop health, orders at risk, import triage, what changed); prompts, resources, LLM evals | shipped in 0.2.0 (the next minor after 0.1.0) | built; LLM evals (P6-18) and live verification (P6-20) open |
 | **7** | Opt-in writes | Accept/refuse lines, tracking, shipment confirmation, message replies, incidents, one offer's price or stock: previewed, approved by a person, audited, limited | v0.7 | planned |
 | **8** | Power features | Cache, back-office deep links, MCP Apps views, fuller `doctor`, config import/export, more clients, self-monitoring, keychain, quotas, MCP Tasks | v0.8–0.9 | planned |
@@ -110,14 +110,14 @@ Sign-in comes before OAuth (Phase 5) because the consent screen needs a signed-i
 |---|---|---|---|---|
 | P4-01 | [Identity providers and owner bootstrap](tasks/phase-4/P4-01-identity-providers-and-owner-bootstrap.md) | high | P2-18 | done |
 | P4-02 | [Admin sessions, roles, CSRF and re-authentication](tasks/phase-4/P4-02-admin-sessions-roles-csrf-and-re-authentication.md) | high | P4-01 | done |
-| P4-03 | [Admin UI scaffold](tasks/phase-4/P4-03-admin-ui-scaffold.md) | high | P4-02 | todo |
-| P4-04 | [Admin screens](tasks/phase-4/P4-04-admin-screens.md) | high | P4-03 | todo |
-| P4-05 | [Audit viewer and usage statistics](tasks/phase-4/P4-05-audit-viewer-and-usage-statistics.md) | medium | P4-03 | todo |
-| P4-06 | [Connect page with client snippets](tasks/phase-4/P4-06-connect-page-with-client-snippets.md) | medium | P4-03 | todo |
-| P4-07 | [Member self-service: bring your own Mirakl key](tasks/phase-4/P4-07-member-self-service-bring-your-own-mirakl.md) | medium | P4-04, P2-13 | todo |
-| P4-08 | [Browser E2E and DAST baseline](tasks/phase-4/P4-08-browser-e2e-and-dast-baseline.md) | medium | P4-04 | todo |
-| P4-09 | [Admin security review](tasks/phase-4/P4-09-admin-security-review.md) | high | P4-04, P4-07 | todo |
-| P4-10 | [Admin documentation and Phase 4 review](tasks/phase-4/P4-10-admin-documentation-and-phase-4-review.md) | medium | P4-08, P4-09 | todo |
+| P4-03 | [Admin UI scaffold](tasks/phase-4/P4-03-admin-ui-scaffold.md) | high | P4-02 | done |
+| P4-04 | [Admin screens](tasks/phase-4/P4-04-admin-screens.md) | high | P4-03 | done |
+| P4-05 | [Audit viewer and usage statistics](tasks/phase-4/P4-05-audit-viewer-and-usage-statistics.md) | medium | P4-03 | done |
+| P4-06 | [Connect page with client snippets](tasks/phase-4/P4-06-connect-page-with-client-snippets.md) | medium | P4-03 | done |
+| P4-07 | [Member self-service: bring your own Mirakl key](tasks/phase-4/P4-07-member-self-service-bring-your-own-mirakl.md) | medium | P4-04, P2-13 | done |
+| P4-08 | [Browser E2E and DAST baseline](tasks/phase-4/P4-08-browser-e2e-and-dast-baseline.md) | medium | P4-04 | done |
+| P4-09 | [Admin security review](tasks/phase-4/P4-09-admin-security-review.md) | high | P4-04, P4-07 | done |
+| P4-10 | [Admin documentation and Phase 4 review](tasks/phase-4/P4-10-admin-documentation-and-phase-4-review.md) | medium | P4-08, P4-09 | doing |
 
 ### Phase 5: OAuth 2.1 for MCP clients
 

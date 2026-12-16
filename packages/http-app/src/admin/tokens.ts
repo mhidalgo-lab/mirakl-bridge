@@ -13,7 +13,6 @@ import { listBody, pageRequest, type Router } from './api.ts';
 import { ApiError, conflict, forbidden, invalid, isStorageError, notFound } from './errors.ts';
 import { isOwnerContext, type OpContext, opAudit } from './ops.ts';
 import { AuditPurge, AuditQuery, TokenCreate, TokenQuery } from './schemas.ts';
-import { opContextOf } from './users.ts';
 import { tokenView } from './views.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -72,14 +71,14 @@ export async function createToken(
     if (body.workspaceId !== undefined) throw invalid('workspaceId', 'an admin token is not for a workspace');
     if (user.role !== 'owner' && user.role !== 'admin')
       throw invalid('userId', 'only an owner or an admin can hold an admin token');
-    if (user.id !== ctx.actor.id && !isOwnerContext(ctx))
+    if (user.id !== ctx.actor.user.id && !isOwnerContext(ctx))
       throw forbidden(
         'Only an owner can create an admin token for another user.',
         'Ask an owner to do this, or to make you one.',
       );
   } else {
     if (body.workspaceId === undefined) throw invalid('workspaceId', 'is required for a device token');
-    const forOther = user.id !== ctx.actor.id;
+    const forOther = user.id !== ctx.actor.user.id;
     if (forOther && !isOwnerContext(ctx))
       throw forbidden(
         'Only an owner can create a device token for another person.',
@@ -143,7 +142,7 @@ export async function revokeToken(ctx: OpContext, id: string): Promise<TokenReco
   const { storage } = ctx.deps;
   const t = await storage.tokens.get(id);
   if (t === undefined) throw notFound('token');
-  if (t.kind === 'admin' && t.userId !== ctx.actor.id && !isOwnerContext(ctx))
+  if (t.kind === 'admin' && t.userId !== ctx.actor.user.id && !isOwnerContext(ctx))
     throw forbidden(
       "Only an owner can revoke another user's admin token.",
       'Ask an owner to do this, or to make you one.',
@@ -179,12 +178,12 @@ export function tokenRoutes(r: Router): void {
 
   r.route('POST', '/tokens', { action: 'token.create' }, async (q) => {
     const body = await q.body(TokenCreate);
-    const { record, text } = await createToken(opContextOf(q), body);
+    const { record, text } = await createToken(q, body);
     return { status: 201, body: { ...tokenView(record), token: text } };
   });
 
   r.route('POST', '/tokens/:id/revoke', { action: 'token.revoke' }, async (q) => {
-    return { body: tokenView(await revokeToken(opContextOf(q), q.id('token'))) };
+    return { body: tokenView(await revokeToken(q, q.id('token'))) };
   });
 
   // ---- audit -----------------------------------------------------------------------------------------------

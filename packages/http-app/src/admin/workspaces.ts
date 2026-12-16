@@ -5,9 +5,10 @@ import { callMirakl, operations } from '@mirakl-bridge/core';
 import type { GrantRecord, WorkspaceRecord } from '@mirakl-bridge/storage';
 import type { z } from 'zod';
 import { toolContext } from '../services.ts';
-import { defined, listBody, type OpContext, pageRequest, type Router } from './api.ts';
+import { defined, listBody, pageRequest, type Router } from './api.ts';
 import { connectionFor, open } from './credentials.ts';
 import { invalid, notFound } from './errors.ts';
+import type { OpContext } from './ops.ts';
 import {
   GrantCreate,
   GrantPatch,

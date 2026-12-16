@@ -9,8 +9,9 @@ import {
 } from '@mirakl-bridge/core';
 import type { InstanceRecord } from '@mirakl-bridge/storage';
 import type { z } from 'zod';
-import { listBody, type OpContext, pageRequest, type Router } from './api.ts';
+import { listBody, pageRequest, type Router } from './api.ts';
 import { ApiError, invalid, notFound } from './errors.ts';
+import type { OpContext } from './ops.ts';
 import { InstanceCreate, PageQuery } from './schemas.ts';
 
 /** Creates an instance (owner only). The server's URL policy applies to the address. */

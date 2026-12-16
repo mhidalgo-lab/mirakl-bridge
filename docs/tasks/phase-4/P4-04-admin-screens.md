@@ -1,7 +1,7 @@
 ---
 id: P4-04
 title: Admin screens
-status: todo
+status: done
 priority: high
 depends: [P4-03]
 adr: [0022]
@@ -13,7 +13,7 @@ Instances, credentials, workspaces, grants (tool groups, customer-data switch, s
 
 ## Acceptance
 
-- [ ] Keyset paging on every list; list cost does not grow with the number of users
+- [x] Keyset paging on every list; list cost does not grow with the number of users (`panel-resources.test.ts` query-count test with 150 more users; `panel-people.test.ts` keyset paging of users and tokens)
 
 ## Done: resources (instances, credentials, workspaces, grants)
 
@@ -25,8 +25,7 @@ row. The shop picker reads one page (at most 100) of `list_shops` through the wo
 (`listWorkspaceShops`); ids are the stored value and names are escaped, cleaned, capped labels. Tests:
 `packages/http-app/test/panel-resources.test.ts`, `packages/admin-ui/test/resources.test.tsx`: keyset paging on instances,
 shared credentials, workspaces and grants, and a query-count test showing the workspace and grant pages cost the same
-with 150 more users. The status and the acceptance box stay open until the people, tokens and users screens of this task
-are merged.
+with 150 more users.
 
 ## Done
 
