@@ -538,6 +538,8 @@ export interface TokenCreateProps extends PageFrame {
     readonly days?: string;
   };
   readonly error?: string | undefined;
+  /** An admin makes tokens for themself only: no one else is offered (ADR-0022). */
+  readonly selfOnly?: boolean | undefined;
 }
 
 export function TokenCreatePage(props: TokenCreateProps): Child {
@@ -545,7 +547,11 @@ export function TokenCreatePage(props: TokenCreateProps): Child {
     <Layout title="Create a device token" user={props.user} current={TOKENS} flash={props.flash}>
       <PageHeader
         title="Create a device token"
-        lead="For a person who has a grant on the workspace. The text is shown once on the next page."
+        lead={
+          props.selfOnly === true
+            ? 'For you, on a workspace where you have a grant. Only an owner can make a token for someone else. The text is shown once on the next page.'
+            : 'For a person who has a grant on the workspace (not on a personal workspace: its tokens are made by the person). Making one for someone else asks you to sign in again. The text is shown once on the next page.'
+        }
       />
       <Form action={TOKENS} csrf={props.user.csrf} label="Create a device token">
         {props.person === undefined ? (

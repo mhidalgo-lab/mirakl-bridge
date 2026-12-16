@@ -290,7 +290,8 @@ export function registerPeopleScreens(
           erase: isOwner && !self,
           unbind: manage && !self,
           endSessions: manage && !self,
-          addToken: person.disabledAt === undefined,
+          // Device tokens for someone else are owner-only (ADR-0022, amended during P4-09); admins make their own.
+          addToken: person.disabledAt === undefined && (isOwner || self),
         },
         roles: isOwner ? ROLES : [],
         self,
@@ -433,9 +434,13 @@ export function registerPeopleScreens(
     return u === undefined ? undefined : { id: u.id, name: u.name, email: u.email };
   };
 
-  app.get(`${TOKENS}/new`, ...admin, async (c) =>
-    htmlResponse(tokenCreatePage({ ...frame(c), person: await personOf(c.req.query('user')) })),
-  );
+  // An owner picks the person; an admin makes tokens for themself only, so the form fixes the person to them.
+  app.get(`${TOKENS}/new`, ...admin, async (c) => {
+    const session = c.get('session');
+    const person =
+      session.role === 'owner' ? await personOf(c.req.query('user')) : await personOf(session.userId);
+    return htmlResponse(tokenCreatePage({ ...frame(c), person, selfOnly: session.role !== 'owner' }));
+  });
 
   app.post(TOKENS, ...change, async (c) => {
     const form = (await c.req.parseBody().catch(() => ({}))) as Record<string, unknown>;
@@ -445,11 +450,13 @@ export function registerPeopleScreens(
       name: text(form['name'], 100) ?? '',
       days: text(form['days'], 4) ?? '',
     };
-    const hidden = text(form['userId'], 64);
+    const session = c.get('session');
+    const selfOnly = session.role !== 'owner';
+    const hidden = selfOnly ? session.userId : text(form['userId'], 64);
     const person = hidden === undefined || hidden === '' ? undefined : await personOf(hidden);
     const rerender = (message: string, status = 422): Response =>
       htmlResponse(
-        tokenCreatePage({ ...frame(c, { kind: 'error', text: message }), person, values }),
+        tokenCreatePage({ ...frame(c, { kind: 'error', text: message }), person, values, selfOnly }),
         status,
       );
     const target =
@@ -470,6 +477,11 @@ export function registerPeopleScreens(
       return rerender('Check the person, the workspace slug, the label and the number of days.');
     const ctx = await opContext(c);
     if (ctx === undefined) return kit.errorPage(403, 'Not allowed', 'Your role does not allow this.');
+    // A token for someone else (owners only; the operation refuses anyone else) needs a recent sign-in.
+    if (target.id !== ctx.actor.id && ctx.actor.role === 'owner') {
+      const redo = stale(c);
+      if (redo !== undefined) return redo;
+    }
     try {
       const { record, text: secret } = await createToken(ctx, {
         kind: 'device',

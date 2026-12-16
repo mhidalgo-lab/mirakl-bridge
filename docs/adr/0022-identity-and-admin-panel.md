@@ -1,6 +1,6 @@
 # ADR-0022: Identity, sessions and the admin panel (Phase 4)
 
-- Status: accepted (amended during P4-03: panel pages send `Referrer-Policy: same-origin`, see "The panel")
+- Status: accepted (amended during P4-03: panel pages send `Referrer-Policy: same-origin`, see "The panel"; amended during P4-09: device tokens for someone else are owner-only, see "Roles and CSRF")
 - Date: 2026-12-16
 
 ## Context
@@ -79,7 +79,7 @@ no storage write; it is single-use (cleared on the callback) and bound to the br
 **Roles and CSRF.** Every panel route checks the role on the server: `/admin/*` needs owner or admin, `/account/*` any
 signed-in person. The rules of the admin API apply unchanged, because panel and API call the same operations (handler
 bodies move into shared functions in `packages/http-app/src/admin/`; one authorization check, one audit row per
-change). Only owners create, promote, demote, disable, erase or unbind admins and owners. Every change is a POST with a
+change). Only owners create, promote, demote, disable, erase or unbind admins and owners. Amended during P4-09 (owner decision 5, `docs/security/phase-4-review.md` A1): a device token for someone else is owner-only and needs re-authentication in the panel, on a `personal` workspace nobody, owners included, makes a device token for anyone but themselves, and admins make device tokens only for themselves; this lives in the shared `createToken` operation, so the admin API, the panel and `admin token create --user` all follow it, and a refused attempt leaves a `refused` audit row. Every change is a POST with a
 CSRF token (HMAC-SHA256 of the session secret, compared in constant time) and passes the existing Origin check; GET
 never changes anything. **Re-authentication** for sensitive actions (instances, credentials, roles, owner-only data
 switches, erasure, unbinding, admin-token revocation, personal keys): the session's `authenticated_at` must be under 10

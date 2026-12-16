@@ -270,7 +270,11 @@ Admins can do this for members, owners for anyone. The panel's Users page offers
 Each person gets one device token per device, for one workspace. Tokens are shown **once**, when they are made: the
 server keeps only a hash, so a lost token is replaced, not recovered. They expire after 90 days unless you say
 `--expires-days N`. A person can hold at most 10 live device tokens. To revoke, use the token's id from `token list`;
-revoking is immediate. Disabling a user or removing a grant also stops their tokens at once, and deleting a workspace
+revoking is immediate. A person can be given at most 20 device tokens an hour. Making a token **for someone else** is
+owner-only (the CLI needs an owner's admin token, the panel asks the owner to sign in again); admins make tokens for
+themselves only, and on a `personal` workspace (bring your own key) nobody makes a token for another person: each person
+creates their own under Account, because it runs on their own Mirakl key. Revoked and expired tokens are deleted when the
+audit retention has passed. Demoting an admin to member revokes their admin tokens. Disabling a user or removing a grant also stops their tokens at once, and deleting a workspace
 revokes its tokens.
 
 Hand the token to the person through your own channel (a password manager's share, not chat or email), and ask them to

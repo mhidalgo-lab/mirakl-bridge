@@ -633,11 +633,11 @@ describe('tokens', () => {
     expect((await w.p.storage.tokens.get(mine.id))?.revokedAt).toBeDefined();
   });
 
-  it('creates a device token on behalf of a person with a grant and shows it once, never anywhere else', async () => {
+  it('creates a device token on behalf of a person with a grant (owners only) and shows it once, never anywhere else', async () => {
     const w = await world();
     const s = await w.p.seed({ slug: 'harbor-east', email: 'gus@example.com' });
     const form = { email: 'gus@example.com', workspace: 'harbor-east', name: 'laptop', days: '30' };
-    const r = await post(w.b, '/admin/tokens', w.csrf.b, form);
+    const r = await post(w.a, '/admin/tokens', w.csrf.a, form);
     expect(r.status).toBe(200);
     expect(r.res.headers.get('cache-control')).toBe('no-store');
     const text = /<code id="new-token">([^<]+)<\/code>/.exec(r.text)?.[1] ?? '';
@@ -650,7 +650,7 @@ describe('tokens', () => {
     expect(made?.expiresAt).toBe(w.p.clock.now() + 30 * 86_400_000);
     expect((await audit(w.p, 'token.create'))[0]).toMatchObject({
       outcome: 'ok',
-      userId: w.ben.id,
+      userId: w.ada.id,
       workspaceId: s.workspace.id,
     });
     expect(
@@ -658,11 +658,11 @@ describe('tokens', () => {
     ).toBe(200);
     // the text is in that one response only
     for (const path of ['/admin/tokens', `/admin/tokens/${made?.id}`, `/admin/users/${s.userId}`])
-      expect((await w.b.fetch(path)).text).not.toContain(text);
+      expect((await w.a.fetch(path)).text).not.toContain(text);
     expect(w.p.seen.filter((x) => x.includes(text))).toHaveLength(1);
     expect(w.p.logs.join('\n')).not.toContain(text);
     // a prefilled form from the person's page keeps the id out of the visible fields
-    const prefilled = await w.b.fetch(`/admin/tokens/new?user=${s.userId}`);
+    const prefilled = await w.a.fetch(`/admin/tokens/new?user=${s.userId}`);
     expect(prefilled.text).toContain('gus@example.com');
     expect(prefilled.text).toContain(`name="userId" value="${s.userId}"`);
   });
@@ -678,12 +678,12 @@ describe('tokens', () => {
       { email: 'gus@example.com', workspace: 'harbor-east', name: '', days: '' },
       { email: 'gus@example.com', workspace: 'harbor-east', name: 'x', days: '9999' },
     ]) {
-      const r = await post(w.b, '/admin/tokens', w.csrf.b, form);
+      const r = await post(w.a, '/admin/tokens', w.csrf.a, form);
       expect(r.status, JSON.stringify(form)).toBe(422);
       expect(r.text).not.toMatch(/mbd_/);
     }
     // an admin token cannot be asked for through this form: it makes a device token or nothing
-    const asked = await post(w.b, '/admin/tokens', w.csrf.b, {
+    const asked = await post(w.a, '/admin/tokens', w.csrf.a, {
       email: 'ben@example.com',
       workspace: '',
       name: 'x',
@@ -692,6 +692,102 @@ describe('tokens', () => {
     expect(asked.status).toBe(422);
     expect((await w.p.storage.tokens.list({ limit: 100 })).items).toHaveLength(before);
     expect((await w.p.storage.tokens.list({ kind: 'admin', limit: 100 })).items).toHaveLength(0);
+  });
+  it('lets an admin make a device token for themself only: the form offers no one else, a forged target is refused with a row', async () => {
+    const w = await world();
+    const s = await w.p.seed({ slug: 'harbor-east', email: 'gus@example.com' });
+    await w.p.storage.grants.create(
+      {
+        workspaceId: s.workspace.id,
+        userId: w.ben.id,
+        groups: ['core'],
+        customerData: false,
+        accounting: false,
+      },
+      w.p.clock.now(),
+    );
+    // the form: no email field, no way to name someone else, even with ?user=
+    for (const path of ['/admin/tokens/new', `/admin/tokens/new?user=${s.userId}`]) {
+      const form = await w.b.fetch(path);
+      expect(form.status).toBe(200);
+      expect(form.text).not.toContain('name="email"');
+      expect(form.text).toContain(`name="userId" value="${w.ben.id}"`);
+      expect(form.text).not.toContain(s.userId);
+    }
+    // the person's page offers the button for themself only
+    expect((await w.b.fetch(`/admin/users/${s.userId}`)).text).not.toContain(
+      'Create a device token for this person',
+    );
+    expect((await w.b.fetch(`/admin/users/${w.ben.id}`)).text).toContain(
+      'Create a device token for this person',
+    );
+    expect((await w.a.fetch(`/admin/users/${s.userId}`)).text).toContain(
+      'Create a device token for this person',
+    );
+    // for themself: fine
+    const mine = await post(w.b, '/admin/tokens', w.csrf.b, { workspace: 'harbor-east', name: 'laptop' });
+    expect(mine.status).toBe(200);
+    expect(mine.text).toMatch(/mbd_/);
+    // a forged form naming Gus is ignored: the token is Ben's, never Gus's
+    const forged = await post(w.b, '/admin/tokens', w.csrf.b, {
+      userId: s.userId,
+      email: 'gus@example.com',
+      workspace: 'harbor-east',
+      name: 'forged',
+    });
+    expect(forged.status).toBe(200);
+    const gus = (await w.p.storage.tokens.list({ userId: s.userId, kind: 'device', limit: 100 })).items;
+    expect(gus.map((t) => t.name)).not.toContain('forged');
+    expect(
+      (await w.p.storage.tokens.list({ userId: w.ben.id, kind: 'device', limit: 100 })).items
+        .map((t) => t.name)
+        .sort(),
+    ).toEqual(['forged', 'laptop']);
+  });
+
+  it('asks an owner to sign in again before a token for someone else, and a personal workspace never allows it', async () => {
+    const w = await world();
+    const s = await w.p.seed({ slug: 'harbor-east', email: 'gus@example.com' });
+    const form = { email: 'gus@example.com', workspace: 'harbor-east', name: 'laptop' };
+    w.p.clock.advance(11 * MIN);
+    const stale = await post(w.a, '/admin/tokens', w.csrf.a, form);
+    expect([stale.status, stale.location]).toEqual([303, '/auth/reauth']);
+    expect(
+      (await w.p.storage.tokens.list({ userId: s.userId, kind: 'device', limit: 100 })).items,
+    ).toHaveLength(1); // the seeded one
+    await w.a.signIn('oidc', ADA, { reauth: true });
+    const ok = await post(w.a, '/admin/tokens', await csrfOf(w.a), form);
+    expect(ok.status).toBe(200);
+    // personal workspace: refused for the owner, row left, no token
+    const inst = await w.p.storage.instances.byName('harbor');
+    const personal = await w.p.storage.workspaces.create(
+      {
+        slug: 'mine',
+        name: 'Mine',
+        mode: 'personal',
+        instanceId: (inst as { id: string }).id,
+        role: 'operator',
+        groups: ['core'],
+        customerData: false,
+        accounting: false,
+      },
+      w.p.clock.now(),
+    );
+    await w.p.storage.grants.create(
+      {
+        workspaceId: personal.id,
+        userId: s.userId,
+        groups: ['core'],
+        customerData: false,
+        accounting: false,
+      },
+      w.p.clock.now(),
+    );
+    const before = (await w.p.storage.tokens.list({ limit: 100 })).items.length;
+    const refused = await post(w.a, '/admin/tokens', await csrfOf(w.a), { ...form, workspace: 'mine' });
+    expect([refused.status, flashOf(refused.location)]).toEqual([303, 'not_allowed']);
+    expect((await w.p.storage.tokens.list({ limit: 100 })).items).toHaveLength(before);
+    expect((await audit(w.p, 'token.create')).filter((r) => r.outcome === 'refused')).toHaveLength(1);
   });
 });
 
