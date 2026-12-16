@@ -38,6 +38,24 @@ export const FLASH_MESSAGES = {
     text: 'The service is unavailable right now. Nothing changed. Try again in a moment.',
   },
   failed: { kind: 'error', text: 'That did not work. Try again in a moment.' },
+  // Resources (P4-04).
+  instance_url_refused: {
+    kind: 'error',
+    text: 'The server policy does not allow that instance address. Nothing was added.',
+  },
+  pass_through_off: {
+    kind: 'error',
+    text: 'Pass-through workspaces are turned off on this server. Nothing was added.',
+  },
+  credential_rejected: {
+    kind: 'error',
+    text: 'The instance did not accept that key. Check the key, the instance and the role. Nothing was stored.',
+  },
+  credential_mismatch: {
+    kind: 'error',
+    text: 'That key works, but as the other role (operator or seller). Choose the matching role. Nothing was stored.',
+  },
+  confirm_needed: { kind: 'error', text: 'Tick the box to confirm. Nothing changed.' },
 } as const satisfies Readonly<Record<string, FlashMessage>>;
 
 export type FlashCode = keyof typeof FLASH_MESSAGES;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The panel's server side (ADR-0022): sign-in routes, guards and the signed-in screens, mounted from `createApp`.
 import { authPages } from '@mirakl-bridge/admin-ui';
+import type { SharedServices } from '@mirakl-bridge/core';
 import type { Hono } from 'hono';
 import type { AppDeps } from '../deps.ts';
 import type { AppVariables } from '../mcp.ts';
@@ -42,9 +43,13 @@ export function isPanelPath(path: string): boolean {
 }
 
 /** Registers the panel on `app`: after the MCP, admin API and bootstrap routes, so they keep their paths. */
-export function mountPanel(app: Hono<{ Variables: AppVariables }>, deps: AppDeps): PanelKit {
+export function mountPanel(
+  app: Hono<{ Variables: AppVariables }>,
+  deps: AppDeps,
+  services?: SharedServices,
+): PanelKit {
   const pub = parsePublicUrl(deps.config.publicUrl);
-  const kit = createPanelKit(deps, pub.protocol === 'https:', deps.pages ?? authPages);
+  const kit = createPanelKit(deps, pub.protocol === 'https:', deps.pages ?? authPages, services);
   // Every panel response carries the panel's headers, errors included.
   // The admin API and the first-owner page under /admin keep their own headers.
   app.use('*', async (c, next) => {
