@@ -8,6 +8,10 @@ import type { Hono } from 'hono';
 import type { AppVariables } from '../mcp.ts';
 import { htmlResponse } from './http.ts';
 import type { PanelGuards, PanelKit } from './middleware.ts';
+import { registerAccountScreens } from './screens/account.ts';
+import { registerAuditScreens } from './screens/audit.ts';
+import { registerPeopleScreens } from './screens/people.ts';
+import { registerResourcesScreens } from './screens/resources.ts';
 
 export function registerScreens(app: Hono<{ Variables: AppVariables }>, kit: PanelKit, g: PanelGuards): void {
   const home =
@@ -18,4 +22,9 @@ export function registerScreens(app: Hono<{ Variables: AppVariables }>, kit: Pan
     };
   app.get('/account', g.requireSession, (c) => home('account')(c));
   app.get('/admin', g.requireSession, g.requireRole('admin'), (c) => home('admin')(c));
+  // One file per area (P4-04 resources and people, P4-05 audit and usage, P4-06/P4-07 account).
+  registerResourcesScreens(app, kit, g);
+  registerPeopleScreens(app, kit, g);
+  registerAuditScreens(app, kit, g);
+  registerAccountScreens(app, kit, g);
 }
