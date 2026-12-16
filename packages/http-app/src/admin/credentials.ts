@@ -17,8 +17,9 @@ import {
   type InstanceRecord,
   newId,
 } from '@mirakl-bridge/storage';
+import type { z } from 'zod';
 import { toolContext } from '../services.ts';
-import { listBody, pageRequest, type Req, type Router } from './api.ts';
+import { listBody, type OpContext, pageRequest, type Router } from './api.ts';
 import { ApiError, conflict, invalid, notFound } from './errors.ts';
 import { CredentialCreate, CredentialQuery, SecretReplace } from './schemas.ts';
 import { credentialView } from './views.ts';
@@ -31,7 +32,7 @@ interface Declared {
   readonly shopId?: number | undefined;
 }
 
-function connectionFor(
+export function connectionFor(
   instance: InstanceRecord,
   d: Declared,
   secret: Secret,
@@ -60,7 +61,7 @@ function connectionFor(
   }
 }
 
-async function probe(q: Req, conn: Connection): Promise<CredentialValidation> {
+async function probe(q: OpContext, conn: Connection): Promise<CredentialValidation> {
   const cache = q.services.tokenCache;
   cache.delete(conn.credentialId); // never answer with a token of an older secret
   try {
@@ -101,7 +102,7 @@ function refuseUnusable(declared: 'operator' | 'seller', v: CredentialValidation
     });
 }
 
-async function instanceOf(q: Req, id: string): Promise<InstanceRecord> {
+async function instanceOf(q: OpContext, id: string): Promise<InstanceRecord> {
   const instance = await q.deps.storage.instances.get(id);
   if (instance === undefined) throw invalid('instanceId', 'no instance has that id');
   return instance;
@@ -115,7 +116,7 @@ const declaredOf = (c: CredentialRecord): Declared => ({
   shopId: c.shopId,
 });
 
-async function open(q: Req, c: CredentialRecord): Promise<Secret> {
+export async function open(q: OpContext, c: CredentialRecord): Promise<Secret> {
   try {
     return await unseal(q.deps.keyring, c.sealed, credentialAad(c));
   } catch {
@@ -130,8 +131,102 @@ async function open(q: Req, c: CredentialRecord): Promise<Secret> {
   }
 }
 
+/** Creates a credential (owner only): seals, probes and refuses a key that does not work as declared. Never returns the secret. */
+export async function createCredential(
+  q: OpContext,
+  body: z.output<typeof CredentialCreate>,
+): Promise<CredentialRecord> {
+  const { storage, keyring, random } = q.deps;
+  q.requireOwner('create credentials');
+  const instance = await instanceOf(q, body.instanceId);
+  const id = newId('crd');
+  const secret = new Secret(body.secret);
+  const conn = connectionFor(instance, body, secret, id);
+  const sealed = await seal(
+    keyring,
+    secret.reveal(),
+    credentialAad({ id, instanceId: instance.id, role: body.role }),
+    random,
+  );
+  const validation = await probe(q, conn);
+  refuseUnusable(body.role, validation);
+  // A shop key's own shop is in `validation.shopId`. `shopId` on the record is only what the admin chose: it is for
+  // a seller user with several shops, and stays unset otherwise.
+  return storage.credentials.create(
+    {
+      id,
+      instanceId: instance.id,
+      name: body.name,
+      role: body.role,
+      authKind: body.authKind,
+      ...(body.clientId === undefined ? {} : { clientId: body.clientId }),
+      sealed,
+      hint: secret.hint(),
+      ...(body.shopId === undefined ? {} : { shopId: body.shopId }),
+      validation,
+    },
+    q.now,
+    { audit: q.audit({ targetId: id }) },
+  );
+}
+
+/** Replaces the secret of a credential (owner only), probing it first like a new one. */
+export async function replaceSecret(
+  q: OpContext,
+  id: string,
+  body: z.output<typeof SecretReplace>,
+): Promise<CredentialRecord> {
+  const { storage, keyring, random } = q.deps;
+  q.requireOwner('replace secrets');
+  const current = await storage.credentials.get(id);
+  if (current === undefined) throw notFound('credential');
+  const instance = await storage.instances.get(current.instanceId);
+  if (instance === undefined) throw notFound('instance');
+  const secret = new Secret(body.secret);
+  const conn = connectionFor(instance, declaredOf(current), secret, id);
+  const sealed = await seal(keyring, secret.reveal(), credentialAad(current), random);
+  const validation = await probe(q, conn);
+  refuseUnusable(current.role, validation);
+  await storage.credentials.updateSealed(
+    id,
+    sealed,
+    { hint: secret.hint(), validation },
+    { audit: q.audit({ targetId: id }) },
+  );
+  const updated = await storage.credentials.get(id);
+  if (updated === undefined) throw notFound('credential');
+  return updated;
+}
+
+/** Probes the stored secret again and records what was found (admins and owners). */
+export async function validateCredential(q: OpContext, id: string): Promise<CredentialRecord> {
+  const { storage } = q.deps;
+  const current = await storage.credentials.get(id);
+  if (current === undefined) throw notFound('credential');
+  const instance = await storage.instances.get(current.instanceId);
+  if (instance === undefined) throw notFound('instance');
+  const conn = connectionFor(instance, declaredOf(current), await open(q, current), id);
+  const validation = await probe(q, conn);
+  // The probe took a while. Only the validation is written, and only while the sealed secret is still the one that
+  // was probed (one statement): a PUT /secret in between is never reverted, and its own validation is not replaced.
+  const applied = await storage.credentials.setValidation(id, validation, {
+    expect: current.sealed,
+    audit: q.audit({ targetId: id }),
+  });
+  if (!applied) throw conflict('The credential changed while it was being checked.', 'Validate it again.');
+  return { ...current, validation };
+}
+
+/** Deletes a credential (owner only); storage refuses while a workspace uses it. */
+export async function deleteCredential(q: OpContext, id: string): Promise<void> {
+  const { storage } = q.deps;
+  q.requireOwner('delete credentials');
+  if ((await storage.credentials.get(id)) === undefined) throw notFound('credential');
+  await storage.credentials.delete(id, { audit: q.audit({ targetId: id }) });
+}
+
 export function credentialRoutes(r: Router): void {
-  const { storage, keyring, random } = r.deps;
+  const { storage, keyring } = r.deps;
 
   r.route('GET', '/credentials', {}, async (q) => {
     const f = q.query(CredentialQuery);
@@ -173,37 +268,7 @@ export function credentialRoutes(r: Router): void {
 
   r.route('POST', '/credentials', { action: 'credential.create', ownerOnly: true }, async (q) => {
     const body = await q.body(CredentialCreate);
-    const instance = await instanceOf(q, body.instanceId);
-    const id = newId('crd');
-    const secret = new Secret(body.secret);
-    const conn = connectionFor(instance, body, secret, id);
-    const sealed = await seal(
-      keyring,
-      secret.reveal(),
-      credentialAad({ id, instanceId: instance.id, role: body.role }),
-      random,
-    );
-    const validation = await probe(q, conn);
-    refuseUnusable(body.role, validation);
-    // A shop key's own shop is in `validation.shopId`. `shopId` on the record is only what the admin chose: it is for
-    // a seller user with several shops, and stays unset otherwise.
-    const created = await storage.credentials.create(
-      {
-        id,
-        instanceId: instance.id,
-        name: body.name,
-        role: body.role,
-        authKind: body.authKind,
-        ...(body.clientId === undefined ? {} : { clientId: body.clientId }),
-        sealed,
-        hint: secret.hint(),
-        ...(body.shopId === undefined ? {} : { shopId: body.shopId }),
-        validation,
-      },
-      q.now,
-      { audit: q.audit({ targetId: id }) },
-    );
-    return { status: 201, body: credentialView(created) };
+    return { status: 201, body: credentialView(await createCredential(q, body)) };
   });
 
   r.route(
@@ -213,49 +278,16 @@ export function credentialRoutes(r: Router): void {
     async (q) => {
       const id = q.id('credential');
       const body = await q.body(SecretReplace);
-      const current = await storage.credentials.get(id);
-      if (current === undefined) throw notFound('credential');
-      const instance = await storage.instances.get(current.instanceId);
-      if (instance === undefined) throw notFound('instance');
-      const secret = new Secret(body.secret);
-      const conn = connectionFor(instance, declaredOf(current), secret, id);
-      const sealed = await seal(keyring, secret.reveal(), credentialAad(current), random);
-      const validation = await probe(q, conn);
-      refuseUnusable(current.role, validation);
-      await storage.credentials.updateSealed(
-        id,
-        sealed,
-        { hint: secret.hint(), validation },
-        { audit: q.audit({ targetId: id }) },
-      );
-      const updated = await storage.credentials.get(id);
-      if (updated === undefined) throw notFound('credential');
-      return { body: credentialView(updated) };
+      return { body: credentialView(await replaceSecret(q, id, body)) };
     },
   );
 
   r.route('POST', '/credentials/:id/validate', { action: 'credential.validate' }, async (q) => {
-    const id = q.id('credential');
-    const current = await storage.credentials.get(id);
-    if (current === undefined) throw notFound('credential');
-    const instance = await storage.instances.get(current.instanceId);
-    if (instance === undefined) throw notFound('instance');
-    const conn = connectionFor(instance, declaredOf(current), await open(q, current), id);
-    const validation = await probe(q, conn);
-    // The probe took a while. Only the validation is written, and only while the sealed secret is still the one that
-    // was probed (one statement): a PUT /secret in between is never reverted, and its own validation is not replaced.
-    const applied = await storage.credentials.setValidation(id, validation, {
-      expect: current.sealed,
-      audit: q.audit({ targetId: id }),
-    });
-    if (!applied) throw conflict('The credential changed while it was being checked.', 'Validate it again.');
-    return { body: credentialView({ ...current, validation }) };
+    return { body: credentialView(await validateCredential(q, q.id('credential'))) };
   });
 
   r.route('DELETE', '/credentials/:id', { action: 'credential.delete', ownerOnly: true }, async (q) => {
-    const id = q.id('credential');
-    if ((await storage.credentials.get(id)) === undefined) throw notFound('credential');
-    await storage.credentials.delete(id, { audit: q.audit({ targetId: id }) });
+    await deleteCredential(q, q.id('credential'));
     return {};
   });
 }

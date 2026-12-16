@@ -90,3 +90,4 @@ export {
 } from './flash.ts';
 export { PANEL_CSP, panelHeaders } from './headers.ts';
 export { localHref, tryLocalHref } from './href.ts';
+export * as resources from './screens/resources.tsx';

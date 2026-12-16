@@ -229,6 +229,49 @@ export function describeStorageContract(name: string, make: () => Promise<Storag
 
     // ------------------------------------------------------------------------------------------------ credentials
     describe('credentials', () => {
+      it('lists only the shared credentials with listShared and pages them by keyset', async () => {
+        const inst = await mkInstance();
+        const other = await mkInstance('quay');
+        const owner = await mkUser('o@example.com', 'owner');
+        for (const n of ['one', 'two', 'three']) await mkCred(inst.id, n);
+        await s.credentials.create(
+          {
+            id: newId('crd'),
+            instanceId: inst.id,
+            name: 'mine',
+            role: 'seller',
+            authKind: 'api-key',
+            sealed: sealed(),
+            hint: 'wxyz',
+            userId: owner.id,
+          },
+          T0,
+        );
+        await mkCred(other.id, 'elsewhere');
+        const first = await s.credentials.listShared({ limit: 2 });
+        expect(first.items).toHaveLength(2);
+        expect(first.next).toBeDefined();
+        const rest = await s.credentials.listShared({ limit: 2, after: first.next as string });
+        const names = [...first.items, ...rest.items].map((c) => c.name);
+        expect(names).not.toContain('mine');
+        expect(names).toContain('elsewhere');
+        expect([...first.items, ...rest.items].every((c) => c.userId === undefined)).toBe(true);
+        const onlyOther = await s.credentials.listShared({ instanceId: other.id });
+        expect(onlyOther.items.map((c) => c.name)).toEqual(['elsewhere']);
+        expect((await s.credentials.list({ limit: 100 })).items.map((c) => c.name)).toContain('mine');
+      });
+
+      it('reads several users at once with getMany', async () => {
+        const a = await mkUser('a@example.com');
+        const b = await mkUser('b@example.com');
+        expect(
+          (await s.users.getMany([a.id, b.id, a.id, 'usr_unknownunknownunknownunkn']))
+            .map((u) => u.email)
+            .sort(),
+        ).toEqual(['a@example.com', 'b@example.com']);
+        expect(await s.users.getMany([])).toEqual([]);
+      });
+
       it('stores the sealed secret as given and keeps one name per instance', async () => {
         const i = await mkInstance();
         const c = await s.credentials.create(

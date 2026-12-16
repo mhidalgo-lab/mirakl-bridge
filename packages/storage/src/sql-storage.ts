@@ -272,6 +272,15 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         mapUser,
       ),
     list: (page) => listPage({ table: 'users', cols: USER_COLS, tag: 'usr', page, map: mapUser }),
+    async getMany(ids) {
+      const wanted = [...new Set(ids)].slice(0, 100);
+      if (wanted.length === 0) return [];
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(USER_COLS)} FROM users WHERE id IN (${wanted.map(() => '?').join(', ')})`,
+        params: wanted,
+      });
+      return rows.map(mapUser);
+    },
     async update(uid, patch, opts) {
       const current = (await users.get(uid)) ?? notFound('user');
       const sets: Array<[string, SqlValue]> = [];
@@ -640,6 +649,19 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         cols: CREDENTIAL_COLS,
         tag: 'crd',
         where: page?.instanceId === undefined ? [] : ['instance_id = ?'],
+        params: page?.instanceId === undefined ? [] : [page.instanceId],
+        page,
+        map: mapCredential,
+      });
+    },
+    listShared(page) {
+      // The shared credentials only (no owner). `credentials_user` answers `user_id IS NULL` directly, so the cost is
+      // the number of shared credentials (admin-made, few), not of personal keys (one or more per person).
+      return listPage({
+        table: 'credentials INDEXED BY credentials_user',
+        cols: CREDENTIAL_COLS,
+        tag: 'crd',
+        where: page?.instanceId === undefined ? ['user_id IS NULL'] : ['user_id IS NULL', 'instance_id = ?'],
         params: page?.instanceId === undefined ? [] : [page.instanceId],
         page,
         map: mapCredential,

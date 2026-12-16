@@ -10,10 +10,11 @@ import {
   loadSession,
   type SessionLimits,
 } from '@mirakl-bridge/auth';
-import { newRequestId } from '@mirakl-bridge/core';
+import { newRequestId, type SharedServices } from '@mirakl-bridge/core';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AppDeps } from '../deps.ts';
 import type { AppVariables } from '../mcp.ts';
+import { createSharedServices } from '../services.ts';
 import type { PanelSession } from './context.ts';
 import { clearCookie, htmlResponse, readCookie, redirectResponse, safeReturn } from './http.ts';
 import { type AuthPages, defaultPages } from './pages.ts';
@@ -28,6 +29,8 @@ export interface PanelKit {
   readonly secureCookies: boolean;
   readonly limits: SessionLimits;
   readonly sessionCookie: string;
+  /** The app's shared upstream services (limiters, token cache, gate): screens that call Mirakl use these. */
+  readonly services: SharedServices;
   /** A full-page error through the injected renderer. */
   errorPage(status: number, title: string, message: string, headers?: Record<string, string>): Response;
 }
@@ -43,7 +46,12 @@ export interface PanelGuards {
   readonly requireRecentAuth: MiddlewareHandler<{ Variables: AppVariables }>;
 }
 
-export function createPanelKit(deps: AppDeps, secureCookies: boolean, pages: AuthPages): PanelKit {
+export function createPanelKit(
+  deps: AppDeps,
+  secureCookies: boolean,
+  pages: AuthPages,
+  services: SharedServices = createSharedServices(deps),
+): PanelKit {
   const identity = deps.config.identity;
   const limits: SessionLimits = {
     idleMs: identity?.sessionIdleMs ?? 30 * 60_000,
@@ -55,6 +63,7 @@ export function createPanelKit(deps: AppDeps, secureCookies: boolean, pages: Aut
     secureCookies,
     limits,
     sessionCookie: cookieNameFor(secureCookies),
+    services,
     errorPage(status, title, message, headers = {}) {
       const res = htmlResponse(pages.error({ status, title, message }), status);
       for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
