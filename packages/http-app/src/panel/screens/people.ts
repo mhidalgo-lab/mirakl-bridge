@@ -37,7 +37,7 @@ import {
 } from '../../admin/users.ts';
 import type { AppVariables } from '../../mcp.ts';
 import { htmlResponse, redirectResponse } from '../http.ts';
-import { type PanelGuards, type PanelKit, requestIdOf } from '../middleware.ts';
+import { type PanelGuards, type PanelKit, reauthRedirect, requestIdOf } from '../middleware.ts';
 
 type C = Context<{ Variables: AppVariables }>;
 
@@ -107,9 +107,7 @@ export function registerPeopleScreens(
 
   /** Re-authentication when the guard would ask for it (for routes where only some actions are sensitive). */
   const stale = (c: C): Response | undefined =>
-    isRecentAuth(c.get('session').authenticatedAt, deps.clock.now())
-      ? undefined
-      : redirectResponse('/auth/reauth');
+    isRecentAuth(c.get('session').authenticatedAt, deps.clock.now()) ? undefined : reauthRedirect(c);
 
   /** Runs a shared operation and answers the redirect; a refusal leaves its audit row and a fixed flash. */
   async function perform(

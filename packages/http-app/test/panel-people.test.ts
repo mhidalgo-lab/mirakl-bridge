@@ -256,7 +256,9 @@ describe('creating people', () => {
       email: 'fay@example.com',
       role: 'admin',
     });
-    expect([stale.status, stale.location]).toEqual([303, '/auth/reauth']);
+    expect(stale.status).toBe(303);
+    // back to the form's page after signing in again (reauthRedirect)
+    expect(stale.location).toMatch(/^\/auth\/reauth\?return=%2Fadmin%2F/);
     expect(await w.p.storage.users.byEmail('fay@example.com')).toBeUndefined();
     await w.a.signIn('oidc', ADA, { reauth: true });
     const ok = await post(w.a, '/admin/users', await csrfOf(w.a), {
@@ -629,7 +631,9 @@ describe('tokens', () => {
     expect((await w.b.fetch(`/admin/tokens/${mine.id}`)).text).not.toContain(`${mine.id}/revoke`);
     w.p.clock.advance(11 * MIN);
     const stale = await post(w.a, `/admin/tokens/${mine.id}/revoke`, w.csrf.a, { confirm: 'yes' });
-    expect([stale.status, stale.location]).toEqual([303, '/auth/reauth']);
+    expect(stale.status).toBe(303);
+    // back to the form's page after signing in again (reauthRedirect)
+    expect(stale.location).toMatch(/^\/auth\/reauth\?return=%2Fadmin%2F/);
     await w.a.signIn('oidc', ADA, { reauth: true });
     const ok = await post(w.a, `/admin/tokens/${mine.id}/revoke`, await csrfOf(w.a), { confirm: 'yes' });
     expect(flashOf(ok.location)).toBe('revoked');
@@ -754,7 +758,9 @@ describe('tokens', () => {
     const form = { email: 'gus@example.com', workspace: 'harbor-east', name: 'laptop' };
     w.p.clock.advance(11 * MIN);
     const stale = await post(w.a, '/admin/tokens', w.csrf.a, form);
-    expect([stale.status, stale.location]).toEqual([303, '/auth/reauth']);
+    expect(stale.status).toBe(303);
+    // back to the form's page after signing in again (reauthRedirect)
+    expect(stale.location).toMatch(/^\/auth\/reauth\?return=%2Fadmin%2F/);
     expect(
       (await w.p.storage.tokens.list({ userId: s.userId, kind: 'device', limit: 100 })).items,
     ).toHaveLength(1); // the seeded one
