@@ -195,6 +195,9 @@ describe('audit viewer', () => {
       ['from=2026-02-30', 'Use a date like'],
       ['from=2026-12-02&to=2026-12-01', 'The end must be after the start.'],
       ['from=2020-01-01', 'Choose at most 400 days.'],
+      [`kind=${'x'.repeat(201)}`, 'Use at most 200 characters.'],
+      [`action=${'a'.repeat(300)}`, 'Use at most 200 characters.'],
+      ['from=2099-01-01', 'The start cannot be in the future.'],
     ] as const) {
       const r = await b.fetch(`/admin/audit?${q}`);
       expect(r.status, q).toBe(400);
@@ -299,6 +302,19 @@ describe('CSV export', () => {
     const before = await auditCount(p);
     const bad = await exportForm(b, { kind: 'nope' });
     expect(bad.status).toBe(400);
+    expect(await auditCount(p)).toBe(before);
+    // the form again with the error beside the field, never a file
+    expect(bad.res.headers.get('content-type')).toContain('text/html');
+    expect(bad.text).toContain('Choose one of the listed values.');
+    expect(bad.text).not.toContain('seq,at,kind');
+    // an over-long value is an error too, and the export does not quietly cover the whole period
+    const long = await exportForm(b, { action: 'a'.repeat(300) });
+    expect(long.status).toBe(400);
+    expect(long.res.headers.get('content-type')).toContain('text/html');
+    expect(long.text).toContain('Use at most 200 characters.');
+    const future = await exportForm(b, { from: '2099-01-01' });
+    expect(future.status).toBe(400);
+    expect(future.text).toContain('The start cannot be in the future.');
     expect(await auditCount(p)).toBe(before);
     const audit = p.storage.audit as { append: unknown };
     const real = audit.append;
@@ -473,7 +489,10 @@ describe('filters', () => {
     expect(f({ range: '24h' }).search?.from).toBe(now - DAY);
     expect(f({ kind: 'tool', outcome: 'ok' }).search).toMatchObject({ kind: 'tool', outcome: 'ok' });
     expect(f({ kind: ' tool ' }).search?.kind).toBe('tool');
-    expect(f({ kind: 'x'.repeat(500) }).search).toMatchObject({}); // too long to be read: treated as absent
+    expect(f({ kind: 'x'.repeat(500) }).errors['kind']).toBe('Use at most 200 characters.'); // never silently dropped
+    expect(f({ kind: 'x'.repeat(500) }).search).toBeUndefined();
+    expect(f({ from: '2099-01-01' }).errors['from']).toBe('The start cannot be in the future.');
+    expect(f({ from: '2099-01-01' }).errors['to']).toBeUndefined();
     expect(f({ kind: 'x' }).search).toBeUndefined();
     expect(f({ to: '2099-01-01' }).search?.to).toBe(now + 1); // never the future
   });
