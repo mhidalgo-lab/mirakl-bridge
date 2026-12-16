@@ -23,6 +23,17 @@ export const FLASH_MESSAGES = {
   revoked: { kind: 'success', text: 'Revoked. It stopped working at once.' },
   disabled: { kind: 'success', text: 'Disabled.' },
   enabled: { kind: 'success', text: 'Enabled.' },
+  erased: {
+    kind: 'success',
+    text: 'Erased. The name and email were replaced; tokens, grants, sessions and sign-in were removed.',
+  },
+  unbound: {
+    kind: 'success',
+    text: 'Sign-in identity removed and sessions ended. Their next sign-in binds again by email.',
+  },
+  sessions_ended: { kind: 'success', text: 'Sessions ended. The person must sign in again.' },
+  own_role: { kind: 'error', text: 'You cannot change your own role. Ask another owner.' },
+  confirm_needed: { kind: 'error', text: 'Tick the box to confirm. Nothing changed.' },
   validated: { kind: 'info', text: 'Checked against the Mirakl instance. The result is below.' },
   last_owner: {
     kind: 'error',
