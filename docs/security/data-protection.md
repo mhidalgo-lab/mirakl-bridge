@@ -173,7 +173,7 @@ credentials are useless without the master key.
 |---|---|---|
 | Audit rows | 90 days by default (`MB_AUDIT_RETENTION_DAYS`, 1 to 3650) | automatic purge at start and every six hours; `admin audit purge` |
 | Users | until you change the database by hand | not removable through the API; disable them |
-| Tokens (rows) | until you change the database by hand | not removable; they expire or are revoked and stay as history |
+| Tokens (rows) | live, then as history until `MB_AUDIT_RETENTION_DAYS` after they were revoked or expired | automatic purge (start and every six hours; the Worker's daily run) |
 | Grants, workspaces, credentials, instances | until removed | the matching `remove` command |
 | Limiter counters, client addresses, user ids in limiter keys | until their window ends, purged with the audit purge (start and every six hours) | clearing the tables by hand |
 | Process log | host's policy | the host (journald, container log driver) |

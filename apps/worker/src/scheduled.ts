@@ -2,8 +2,8 @@
 // Housekeeping on a Cron Trigger: the audit retention purge, expired limit rows, expired sessions and an expired bootstrap code (the
 // `serve` command does the same on a timer), and a step of master-key rotation (rotation.ts). Each run deletes in small
 // batches and stops after a bounded number of them, so one run stays within the per-invocation limits of the Free plan
-// (at most 20 purge queries, 3 for expired sessions, 1 for the bootstrap code, and 2n + 3 = 19 for a rotation step of 8
-// credentials: 43 in all); what is left waits for the next run.
+// (at most 20 purge queries, 3 for expired sessions, 2 for dead tokens, 1 for the bootstrap code, and 2n + 3 = 19 for a
+// rotation step of 8 credentials: 45 in all); what is left waits for the next run.
 import type { WorkerRuntime } from './boot.ts';
 import { purgesOn } from './crons.ts';
 import { rotateOnce } from './rotation.ts';
@@ -13,6 +13,8 @@ export const PURGE_BATCH = 500;
 export const PURGE_MAX_BATCHES = 10;
 /** DELETEs of expired sessions per run (ADR-0022): one query each, so the run's budget stays under 45 (ADR-0021). */
 export const SESSION_PURGE_MAX_BATCHES = 3;
+/** DELETEs of dead tokens (revoked or expired before the audit retention) per run: one query each (ADR-0021 budget). */
+export const TOKEN_PURGE_MAX_BATCHES = 2;
 const DEFAULT_SESSION_IDLE_MS = 30 * 60_000;
 
 const DAY_MS = 86_400_000;
@@ -21,6 +23,7 @@ export interface PurgeReport {
   readonly auditDeleted: number;
   readonly limitRowsDeleted: number;
   readonly sessionsDeleted: number;
+  readonly tokensDeleted: number;
   readonly bootstrapCodePurged: boolean;
   /** A batch came back full on the last allowed pass: more rows wait for the next run. */
   readonly more: boolean;
@@ -80,6 +83,15 @@ export async function purgeOnce(
   } catch (error) {
     failure ??= error;
   }
+  let tokens: [number, boolean] = [0, false];
+  try {
+    tokens = await drain((max) => storage.tokens.purgeDead(before, max), {
+      batch: bounds.batch,
+      maxBatches: Math.min(bounds.maxBatches, TOKEN_PURGE_MAX_BATCHES),
+    });
+  } catch (error) {
+    failure ??= error;
+  }
   let bootstrapCodePurged = false;
   try {
     bootstrapCodePurged = await storage.bootstrap.purge(now);
@@ -91,8 +103,9 @@ export async function purgeOnce(
     auditDeleted: audit[0],
     limitRowsDeleted: limits[0],
     sessionsDeleted: sessions[0],
+    tokensDeleted: tokens[0],
     bootstrapCodePurged,
-    more: audit[1] || limits[1] || sessions[1],
+    more: audit[1] || limits[1] || sessions[1] || tokens[1],
   };
 }
 
@@ -113,6 +126,7 @@ export async function runScheduled(
         auditDeleted: report.auditDeleted,
         limitRowsDeleted: report.limitRowsDeleted,
         sessionsDeleted: report.sessionsDeleted,
+        tokensDeleted: report.tokensDeleted,
         bootstrapCodePurged: report.bootstrapCodePurged,
         more: report.more,
       });

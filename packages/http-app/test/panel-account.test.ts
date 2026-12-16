@@ -239,6 +239,44 @@ describe('/account/connect/<slug>', () => {
     expect(await s.p.storage.tokens.countLive(s.ada.id, 'device', s.p.clock.now())).toBe(10);
   });
 
+  it('refuses format characters (bidi, zero-width) in a name, like control characters', async () => {
+    const s = await scene();
+    const csrf = await s.csrf(s.ada.b);
+    for (const name of ['evil\u202Etxt.exe', 'zero\u200Bwidth', 'mark\u200Ex', 'bom\uFEFFx']) {
+      const r = await s.ada.b.fetch('/account/connect/shared-stored', {
+        method: 'POST',
+        form: { _csrf: csrf, name },
+      });
+      expect([r.status, flashOf(r.location)], JSON.stringify(name)).toEqual([303, 'invalid']);
+    }
+    expect(await s.p.storage.tokens.countLive(s.ada.id, 'device', s.p.clock.now())).toBe(0);
+  });
+
+  it('limits how many device tokens a person can create in an hour, revoking in between or not', async () => {
+    const s = await scene();
+    const path = '/account/connect/shared-stored';
+    const csrf = await s.csrf(s.ada.b);
+    for (let i = 0; i < 20; i++) {
+      const r = await s.ada.b.fetch(path, { method: 'POST', form: { _csrf: csrf, name: `d${i}` } });
+      expect(r.status, `token ${i}`).toBe(200);
+      const t = (await s.p.storage.tokens.list({ userId: s.ada.id, kind: 'device', limit: 100 })).items.find(
+        (x) => x.name === `d${i}`,
+      );
+      await s.p.storage.tokens.revoke((t as { id: string }).id, s.p.clock.now());
+    }
+    const over = await s.ada.b.fetch(path, { method: 'POST', form: { _csrf: csrf, name: 'too many' } });
+    expect([over.status, flashOf(over.location)]).toEqual([303, 'rate_limited']);
+    for (let i = 0; i < 3; i++) {
+      s.p.clock.advance(21 * 60_000);
+      await s.ada.b.fetch('/account'); // keeps the session alive (idle limit 30 minutes)
+    }
+    const again = await s.ada.b.fetch(path, {
+      method: 'POST',
+      form: { _csrf: await s.csrf(s.ada.b), name: 'later' },
+    });
+    expect(again.status).toBe(200);
+  });
+
   it('escapes a hostile workspace name', async () => {
     const s = await scene();
     const w = await s.p.storage.workspaces.create(
@@ -347,7 +385,28 @@ describe('/account/devices', () => {
     const refused = (await s.p.storage.audit.list({ limit: 50 })).items.filter(
       (a) => a.action === 'token.revoke' && a.outcome === 'refused',
     );
-    expect(refused.length).toBeGreaterThanOrEqual(2);
+    expect(refused.length).toBeGreaterThanOrEqual(1);
+    // refusal rows are throttled: a loop of refused attempts leaves one row a minute, not one per attempt
+    expect(refused.length).toBeLessThanOrEqual(1);
+    for (let i = 0; i < 5; i++)
+      await s.ada.b.fetch(`/account/devices/${bens.id}/revoke`, {
+        method: 'POST',
+        form: { _csrf: csrf, confirm: 'yes' },
+      });
+    const after = (await s.p.storage.audit.list({ limit: 100 })).items.filter(
+      (a) => a.action === 'token.revoke' && a.outcome === 'refused',
+    );
+    expect(after).toHaveLength(1);
+    s.p.clock.advance(61_000);
+    await s.ada.b.fetch(`/account/devices/${bens.id}/revoke`, {
+      method: 'POST',
+      form: { _csrf: await s.csrf(s.ada.b), confirm: 'yes' },
+    });
+    expect(
+      (await s.p.storage.audit.list({ limit: 100 })).items.filter(
+        (a) => a.action === 'token.revoke' && a.outcome === 'refused',
+      ),
+    ).toHaveLength(2);
   });
 
   it('pages with a keyset cursor', async () => {
@@ -448,6 +507,27 @@ describe('/account/keys', () => {
     expect(await s.p.storage.personalKeys.count(s.ada.id)).toBe(0);
     expect(await s.p.storage.personalKeys.count(s.ben.id)).toBe(0);
     expect((await s.p.everything()).includes(BAD_KEY)).toBe(false);
+  });
+
+  it('limits key checks per person before any upstream request, throttles refusal rows, and the field is autocomplete off', async () => {
+    const s = await scene();
+    const page = await s.ada.b.fetch('/account/keys');
+    expect(/<input[^>]*type="password"[^>]*>/.exec(page.text)?.[0]).toContain('autocomplete="off"');
+    const calls = () => s.p.fake.requests.length;
+    for (let i = 0; i < 10; i++)
+      expect(flashOf((await post(s, s.ada.b, s.pw, BAD_KEY)).location)).toBe('key_refused');
+    const sent = calls();
+    const over = await post(s, s.ada.b, s.pw, FAKE_OPERATOR_KEY);
+    expect(flashOf(over.location)).toBe('unavailable');
+    expect(calls()).toBe(sent); // refused before the probe
+    expect(await s.p.storage.personalKeys.count(s.ada.id)).toBe(0);
+    // eleven refusals in the same minute left one audit row
+    const rows = (await s.p.storage.audit.list({ limit: 100 })).items.filter(
+      (a) => a.action === 'personal-key.set' && a.outcome === 'refused',
+    );
+    expect(rows).toHaveLength(1);
+    // Ben is not affected
+    expect(flashOf((await post(s, s.ben.b, s.pw, FAKE_OPERATOR_KEY)).location)).toBe('saved');
   });
 
   it('needs CSRF and a recent sign-in for storing and for deleting', async () => {

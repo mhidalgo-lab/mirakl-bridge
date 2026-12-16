@@ -28,6 +28,7 @@ import type { NewAuditRecord, WorkspaceRecord } from '@mirakl-bridge/storage';
 import type { Context, Hono } from 'hono';
 import { ApiError, isStorageError } from '../../admin/errors.ts';
 import { deletePersonalKey, storePersonalKey } from '../../admin/personal-keys.ts';
+import { isSafeTokenName, takeDeviceTokenSlot } from '../../admin/tokens.ts';
 import type { AppVariables } from '../../mcp.ts';
 import { parsePublicUrl } from '../../security.ts';
 import { htmlResponse, redirectResponse } from '../http.ts';
@@ -37,7 +38,6 @@ type App = Hono<{ Variables: AppVariables }>;
 type Ctx = Context<{ Variables: AppVariables }>;
 
 const PAGE_SIZE = 25;
-const CONTROL = /[\p{Cc}]/u;
 const TOKEN_ID = /^tkn_[a-z2-7]{26}$/;
 const WORKSPACE_ID = /^wsp_[a-z2-7]{26}$/;
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
@@ -93,6 +93,19 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
     ...(extra.targetId === undefined ? {} : { targetId: extra.targetId }),
     ...(extra.workspaceId === undefined ? {} : { workspaceId: extra.workspaceId }),
   });
+
+  /**
+   * A `refused` row for an attempt on the account screens, at most one per person and action a minute (like the other
+   * refusal rows, ADR-0017): a loop of refused attempts cannot fill the audit table. Best effort.
+   */
+  const refuse = async (c: Ctx, row: NewAuditRecord): Promise<void> => {
+    try {
+      const hit = await storage.limits.hit(`ra:acct:${row.action}:${who(c).userId}`, 1, 60_000, clock.now());
+      if (hit.allowed) await storage.audit.append(row);
+    } catch {
+      // the refusal is not worth failing the answer
+    }
+  };
 
   /** The workspace of this slug, only when the signed-in person has a grant on it. */
   const myWorkspace = async (c: Ctx, slug: string) => {
@@ -160,13 +173,19 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
     if (workspace.mode === 'personal' && grant.credentialId === undefined) return back(here, 'key_needed');
     const form = await formOf(c);
     const name = (form['name'] ?? '').trim();
-    if (name.length === 0 || name.length > 100 || CONTROL.test(name)) return back(here, 'invalid');
+    if (name.length === 0 || name.length > 100 || !isSafeTokenName(name)) return back(here, 'invalid');
 
     const s = who(c);
     const now = clock.now();
     const requestId = newRequestId(deps.random);
     const text = newToken('device', deps.random);
     const expiresAt = now + DEFAULT_DEVICE_TOKEN_TTL_MS;
+    try {
+      await takeDeviceTokenSlot(storage, s.userId, now);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 429) return back(here, 'rate_limited');
+      throw e;
+    }
     try {
       // The admin API's path: same storage call, same cap of live tokens, enforced inside the insert.
       await storage.tokens.create(
@@ -239,9 +258,10 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
     if (token === undefined) return back('/account/devices', 'not_found');
     if (token.userId !== who(c).userId || token.kind !== 'device') {
       // Someone else's token (or an admin token): refused, nothing changes, and the attempt leaves a row.
-      await storage.audit
-        .append(auditRow(c, 'token.revoke', requestId, { targetId: token.id }, 'refused', 'MB_NOT_FOUND'))
-        .catch(() => undefined);
+      await refuse(
+        c,
+        auditRow(c, 'token.revoke', requestId, { targetId: token.id }, 'refused', 'MB_NOT_FOUND'),
+      );
       return back('/account/devices', 'not_found');
     }
     await storage.tokens.revoke(token.id, clock.now(), {
@@ -316,9 +336,7 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
     } catch (e) {
       const code = keyFailure(e);
       if (e instanceof ApiError && e.status >= 400 && e.status < 500)
-        await storage.audit
-          .append(auditRow(c, 'personal-key.set', requestId, { workspaceId }, 'refused', e.code))
-          .catch(() => undefined);
+        await refuse(c, auditRow(c, 'personal-key.set', requestId, { workspaceId }, 'refused', e.code));
       else deps.logger.error('personal key could not be stored', { requestId, code });
       return back('/account/keys', code);
     }
