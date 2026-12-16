@@ -69,7 +69,7 @@ describe('A5: re-authentication per provider', () => {
     return (await b.fetch('/auth/reauth')).status; // 200: the page asks to sign in again
   };
 
-  it.each(['oidc', 'google'] as const)(
+  it.each(['oidc'] as const)(
     '%s: needs a fresh auth_time, otherwise the session stays as it was',
     async (id) => {
       const p = await panel();
@@ -101,6 +101,27 @@ describe('A5: re-authentication per provider', () => {
       expect((await b.fetch('/auth/reauth')).location).toBe('/account');
     },
   );
+
+  it('google: asks for auth_time through claims, refuses a stale one, keeps the round trip without one', async () => {
+    const p = await panel();
+    const { b } = await owner(p, 'google');
+    expect(await stale(p, b)).toBe(200);
+    const before = b.session;
+    // Google sends auth_time only when the project enabled it: the request asks for it
+    const url = new URL((await b.start('google', { reauth: true })).location ?? '');
+    expect(JSON.parse(url.searchParams.get('claims') ?? '{}')).toEqual({
+      id_token: { auth_time: { essential: true } },
+    });
+    // a stale auth_time is refused, the session stays as it was
+    const old = await b.signIn('google', { ...ADA, authTime: secs(p, 6 * MIN) }, { reauth: true });
+    expect(old.location).toMatch(/^\/auth\/reauth/);
+    expect(b.session).toBe(before);
+    // without auth_time (the default for a Google project) the round trip counts, like GitHub's (documented)
+    p.idp.switches.noAuthTime = true;
+    const none = await b.signIn('google', ADA, { reauth: true, returnTo: '/admin/users' });
+    expect(none.location).toBe('/admin/users');
+    expect(b.session).not.toBe(before);
+  });
 
   it('a plain sign-in does not need auth_time, and the forced request carries max_age=0', async () => {
     const p = await panel();

@@ -71,6 +71,8 @@ export interface OidcProviderOptions {
   readonly bindIssuer?: boolean;
   /** Add `prompt=login` to a re-authentication request (default true; Google does not document that value). */
   readonly reauthPromptLogin?: boolean;
+  /** Extra authorization parameters sent only on a re-authentication (Google: ask for `auth_time` through `claims`). */
+  readonly reauthParams?: Readonly<Record<string, string>>;
 }
 
 const PROTOCOL_PARAMS = new Set([
@@ -251,6 +253,7 @@ export function createOidcProvider(options: OidcProviderOptions): RedirectIdenti
         // OIDC Core 3.1.2.1: force a fresh authentication; `max_age=0` obliges the IdP to report `auth_time`.
         if (options.reauthPromptLogin !== false) url.searchParams.set('prompt', 'login');
         url.searchParams.set('max_age', '0');
+        for (const [k, v] of Object.entries(options.reauthParams ?? {})) url.searchParams.set(k, v);
       }
       return url;
     },

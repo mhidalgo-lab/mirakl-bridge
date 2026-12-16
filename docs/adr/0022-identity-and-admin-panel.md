@@ -138,6 +138,8 @@ environment variables, the `personal` mode, the setup command, migration 3 and t
 
 Amended during P4-09 (review): email binding trusts every enabled provider equally, because a person an admin created
 is bound to whichever identity first arrives with that verified email. Enable only providers that verify email
-ownership. Re-authentication is as strong as the provider allows: Google and generic OIDC must report a fresh
-`auth_time` (the request carries `max_age=0`), Cloudflare Access counts a freshly verified assertion and leaves the
+ownership. Re-authentication is as strong as the provider allows: generic OIDC must report a fresh `auth_time` (the
+request carries `max_age=0` and `prompt=login`); Google is asked for `auth_time` through `claims` and a stale one is
+refused, but Google sends it only when the project enables it, so without it Google's round trip counts (like GitHub's);
+Cloudflare Access counts a freshly verified assertion and leaves the
 real control to Access's own session policy, and GitHub cannot be forced to prompt.

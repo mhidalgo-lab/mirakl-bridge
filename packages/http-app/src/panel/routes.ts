@@ -432,9 +432,15 @@ export function registerAuthRoutes(
       // provider to say when (`auth_time`). A provider that sends none, or an old one, did not re-authenticate; the
       // session stays as it was and the person is asked again. (GitHub cannot be forced to prompt: its round trip is
       // kept and the limit is documented.)
+      // Google sends `auth_time` only when the project enabled it: without one, Google's round trip is kept (like
+      // GitHub's; documented), and a stale one is refused. Generic OIDC must send it (OIDC Core, `max_age`).
       if (reauth && (provider.id === 'oidc' || provider.id === 'google')) {
         const at = who.authenticatedAt;
-        if (at === undefined || now - at > REAUTH_MAX_AGE_MS || at - now > REAUTH_SKEW_MS) {
+        const missingAllowed = provider.id === 'google';
+        if (
+          (at === undefined && !missingAllowed) ||
+          (at !== undefined && (now - at > REAUTH_MAX_AGE_MS || at - now > REAUTH_SKEW_MS))
+        ) {
           deps.logger.info('re-authentication refused', {
             requestId,
             provider: provider.id,
