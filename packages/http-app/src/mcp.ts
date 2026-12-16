@@ -60,6 +60,17 @@ function unavailable(): Response {
   });
 }
 
+function missingPersonalKey(): Response {
+  return errorResponse(
+    503,
+    HttpCode.WorkspaceUnavailable,
+    'You have not stored your own key for this workspace yet.',
+    {
+      hint: 'Sign in to this server and store your Mirakl key at /account/keys, then try again.',
+    },
+  );
+}
+
 function busy(): Response {
   return errorResponse(
     503,
@@ -269,6 +280,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
         workspace: slug,
         code: error instanceof ResolveError ? error.code : 'unseal-or-policy',
       });
+      if (error instanceof ResolveError && error.code === 'missing-personal-key') return missingPersonalKey();
       return unavailable();
     }
 

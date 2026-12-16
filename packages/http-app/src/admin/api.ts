@@ -38,7 +38,7 @@ export interface Req {
   readonly requestId: string;
   readonly isOwner: boolean;
   /** The path id, checked for shape; a malformed id is a 404 like an unknown one. */
-  id(resource: string): string;
+  id(resource: string, param?: string): string;
   body<S extends z.ZodType>(schema: S, options?: { optional?: boolean }): Promise<z.output<S>>;
   query<S extends z.ZodType>(schema: S): z.output<S>;
   /** The audit row of this mutation (outcome ok), to pass to the storage call. */
@@ -251,8 +251,8 @@ export function createRouter(app: Hono, deps: AppDeps, services: SharedServices)
             now,
             requestId,
             isOwner,
-            id(resource) {
-              const parsed = IdParam.safeParse(c.req.param('id'));
+            id(resource, param = 'id') {
+              const parsed = IdParam.safeParse(c.req.param(param));
               if (!parsed.success) throw notFound(resource);
               return parsed.data;
             },

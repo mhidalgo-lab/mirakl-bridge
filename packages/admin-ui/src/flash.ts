@@ -38,6 +38,24 @@ export const FLASH_MESSAGES = {
     text: 'The service is unavailable right now. Nothing changed. Try again in a moment.',
   },
   failed: { kind: 'error', text: 'That did not work. Try again in a moment.' },
+  confirm_needed: { kind: 'error', text: 'Tick the box to confirm. Nothing changed.' },
+  token_limit: {
+    kind: 'error',
+    text: 'You already have 10 live device tokens. Revoke one you no longer use under My devices, then try again.',
+  },
+  key_needed: {
+    kind: 'error',
+    text: 'This workspace uses your own key. Store it under My keys first.',
+  },
+  key_refused: {
+    kind: 'error',
+    text: 'The marketplace did not accept that key for this workspace, or it is for the other role. Nothing was stored.',
+  },
+  key_limit: {
+    kind: 'error',
+    text: 'You already hold 20 personal keys, or the workspace changed meanwhile. Nothing was stored.',
+  },
+  sessions_ended: { kind: 'success', text: 'Your other sessions were signed out.' },
 } as const satisfies Readonly<Record<string, FlashMessage>>;
 
 export type FlashCode = keyof typeof FLASH_MESSAGES;

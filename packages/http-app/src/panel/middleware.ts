@@ -10,10 +10,11 @@ import {
   loadSession,
   type SessionLimits,
 } from '@mirakl-bridge/auth';
-import { newRequestId } from '@mirakl-bridge/core';
+import { newRequestId, type SharedServices } from '@mirakl-bridge/core';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AppDeps } from '../deps.ts';
 import type { AppVariables } from '../mcp.ts';
+import { createSharedServices } from '../services.ts';
 import type { PanelSession } from './context.ts';
 import { clearCookie, htmlResponse, readCookie, redirectResponse, safeReturn } from './http.ts';
 import { type AuthPages, defaultPages } from './pages.ts';
@@ -24,6 +25,8 @@ const MAX_FORM_BYTES = 8192;
 
 export interface PanelKit {
   readonly deps: AppDeps;
+  /** The app's shared services (limits, caches): screens that probe a Mirakl credential use them. */
+  readonly services: SharedServices;
   readonly pages: AuthPages;
   readonly secureCookies: boolean;
   readonly limits: SessionLimits;
@@ -43,7 +46,12 @@ export interface PanelGuards {
   readonly requireRecentAuth: MiddlewareHandler<{ Variables: AppVariables }>;
 }
 
-export function createPanelKit(deps: AppDeps, secureCookies: boolean, pages: AuthPages): PanelKit {
+export function createPanelKit(
+  deps: AppDeps,
+  secureCookies: boolean,
+  pages: AuthPages,
+  services: SharedServices = createSharedServices(deps),
+): PanelKit {
   const identity = deps.config.identity;
   const limits: SessionLimits = {
     idleMs: identity?.sessionIdleMs ?? 30 * 60_000,
@@ -51,6 +59,7 @@ export function createPanelKit(deps: AppDeps, secureCookies: boolean, pages: Aut
   };
   return {
     deps,
+    services,
     pages,
     secureCookies,
     limits,

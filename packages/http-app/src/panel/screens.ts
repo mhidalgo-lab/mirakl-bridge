@@ -20,7 +20,6 @@ export function registerScreens(app: Hono<{ Variables: AppVariables }>, kit: Pan
       const s = c.get('session');
       return htmlResponse(kit.pages.home({ user: { name: s.name, role: s.role }, csrf: s.csrf, area }));
     };
-  app.get('/account', g.requireSession, (c) => home('account')(c));
   app.get('/admin', g.requireSession, g.requireRole('admin'), (c) => home('admin')(c));
   // One file per area (P4-04 resources and people, P4-05 audit and usage, P4-06/P4-07 account).
   registerResourcesScreens(app, kit, g);

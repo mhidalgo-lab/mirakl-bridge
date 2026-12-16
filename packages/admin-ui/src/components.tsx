@@ -50,6 +50,7 @@ export const NAV_ITEMS: readonly NavItem[] = Object.freeze([
   { href: '/account', label: 'Connect', minRole: 'member' },
   { href: '/account/devices', label: 'My devices', minRole: 'member' },
   { href: '/account/keys', label: 'My keys', minRole: 'member' },
+  { href: '/account/sessions', label: 'My sessions', minRole: 'member' },
 ]);
 
 // ---------------------------------------------------------------------------------------------------------------
