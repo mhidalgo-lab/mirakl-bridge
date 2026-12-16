@@ -336,6 +336,8 @@ export interface Storage {
     get(id: string): Promise<UserRecord | undefined>;
     byEmail(email: string): Promise<UserRecord | undefined>;
     list(page?: PageRequest): Promise<Page<UserRecord>>;
+    /** Up to 100 users by id in one query (unknown ids are absent; no order). For rows that show who a record belongs to. */
+    getMany(ids: readonly string[]): Promise<UserRecord[]>;
     /**
      * With `keepOneOwner`, a patch that demotes or disables an enabled owner applies only while another enabled owner
      * remains (decided in the same statement as the change; otherwise `StorageError('conflict')`).
@@ -424,6 +426,8 @@ export interface Storage {
     ): Promise<CredentialRecord>;
     get(id: string): Promise<CredentialRecord | undefined>;
     list(page?: PageRequest & { instanceId?: string }): Promise<Page<CredentialRecord>>;
+    /** Like `list` but only the shared credentials of stored workspaces: personal keys (`userId` set) are left out. */
+    listShared(page?: PageRequest & { instanceId?: string }): Promise<Page<CredentialRecord>>;
     /**
      * Replaces the sealed secret (rotation re-wrap, or a new key) and optionally its validation. With `expect`, only
      * while the stored sealed value is that one (one statement; the audit row is written only when it applies).
