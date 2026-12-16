@@ -1,6 +1,6 @@
 # ADR-0022: Identity, sessions and the admin panel (Phase 4)
 
-- Status: accepted
+- Status: accepted (amended during P4-03: panel pages send `Referrer-Policy: same-origin`, see "The panel")
 - Date: 2026-12-16
 
 ## Context
@@ -92,7 +92,8 @@ style or font. It only renders (no storage, no `fetch`); routing, sessions and o
 `packages/http-app/src/panel/`. Every page works without JavaScript; a small first-party script may enhance (copy
 buttons). Content-Security-Policy on every panel page: `default-src 'none'; script-src 'self'; style-src 'self';
 img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'` (no `unsafe-inline`), plus `no-store`,
-`no-referrer`, `nosniff`. Lists use keyset paging (`after` cursors, never offsets) and a fixed page size. Upstream
+`nosniff` and `Referrer-Policy: same-origin` (not `no-referrer`: under it browsers send `Origin: null` on form POSTs,
+which the Origin check refuses; `same-origin` still sends nothing to other sites). Lists use keyset paging (`after` cursors, never offsets) and a fixed page size. Upstream
 text (anything Mirakl returned) is never rendered; shop names from `list_shops` in the shop picker are shown escaped
 and length-capped as data, as the admin API returns them.
 

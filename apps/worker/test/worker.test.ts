@@ -37,6 +37,16 @@ describe('worker fetch', () => {
     expect(await res.text()).toBe('ok');
   });
 
+  it('serves the panel: the sign-in page with its headers, and a redirect to sign-in for a visitor', async () => {
+    const page = await self.fetch(new Request(`${PUBLIC_URL}/auth/sign-in`));
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('No sign-in method is configured');
+    expect(page.headers.get('content-security-policy')).toContain("script-src 'self'");
+    const visitor = await self.fetch(new Request(`${PUBLIC_URL}/admin`, { redirect: 'manual' }));
+    expect(visitor.status).toBe(303);
+    expect(visitor.headers.get('location')).toBe('/auth/sign-in?return=%2Fadmin');
+  });
+
   it('serves many concurrent requests of a cold isolate: no promise crosses a request boundary', async () => {
     const results = await Promise.all(
       Array.from({ length: 8 }, () => self.fetch(new Request(`${PUBLIC_URL}/healthz`))),

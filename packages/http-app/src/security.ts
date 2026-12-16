@@ -55,13 +55,15 @@ const CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-a
  * replacement). HSTS only when the public URL is https; the CSP is for non-MCP responses. Returns a copy only for a
  * response whose headers are immutable.
  */
-export function withSecurityHeaders(res: Response, pub: PublicUrl, mcp: boolean): Response {
+export function withSecurityHeaders(res: Response, pub: PublicUrl, mcp: boolean, asset = false): Response {
   const apply = (headers: Headers) => {
     headers.delete('server');
     headers.delete('x-powered-by');
     headers.set('x-content-type-options', 'nosniff');
-    headers.set('referrer-policy', 'no-referrer');
-    headers.set('cache-control', 'no-store');
+    // A route may choose a stricter-or-equal policy of its own (the panel: same-origin, see panel/http.ts).
+    if (!headers.has('referrer-policy')) headers.set('referrer-policy', 'no-referrer');
+    // Immutable panel assets keep their long cache; everything else is never stored.
+    if (!(asset && headers.has('cache-control'))) headers.set('cache-control', 'no-store');
     if (pub.protocol === 'https:')
       headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
     else headers.delete('strict-transport-security');

@@ -80,6 +80,8 @@ export async function harness(
     clientAddress?: AppDeps['clientAddress'];
     storage?: Storage;
     fetch?: FetchLike;
+    identityFetch?: FetchLike;
+    pages?: AppDeps['pages'];
     apiBase?: string;
   } = {},
 ): Promise<Harness> {
@@ -123,6 +125,8 @@ export async function harness(
     random: webCryptoRandom,
     logger: createLogger({ level: 'debug', sink: (line) => void logs.push(line), now: () => now }),
     ...(options.clientAddress === undefined ? {} : { clientAddress: options.clientAddress }),
+    ...(options.identityFetch === undefined ? {} : { identityFetch: options.identityFetch }),
+    ...(options.pages === undefined ? {} : { pages: options.pages }),
   };
   const app = createApp(deps);
   const instance = await storage.instances.create(

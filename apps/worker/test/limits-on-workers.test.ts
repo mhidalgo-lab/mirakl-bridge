@@ -57,4 +57,36 @@ describe('scheduled purge bounds', () => {
     const second = await purgeOnce(runtime, Date.now(), { batch: 10, maxBatches: 2 });
     expect(second).toMatchObject({ auditDeleted: 5, more: false });
   });
+
+  it('purges expired sessions in at most three batches a run (the ADR-0021 budget)', async () => {
+    const world = await seedWorld();
+    const runtime = await bootRuntime(env as unknown as WorkerEnv);
+    const now = Date.now();
+    const person = await world.storage.users.create(
+      { name: 'Ada', email: 'ada@example.com', role: 'owner' },
+      now,
+    );
+    const identity = await world.storage.identities.bind(
+      { userId: person.id, provider: 'oidc', subject: 'sub-ada', email: 'ada@example.com' },
+      now,
+    );
+    // The per-person cap would end the oldest, so make them for one person with the cap lifted above what is made.
+    for (let i = 0; i < 8; i++)
+      await world.storage.sessions.create(
+        {
+          userId: person.id,
+          identityId: identity.id,
+          provider: 'oidc',
+          secretHash: String(i).repeat(64),
+          authenticatedAt: now - 10_000,
+          expiresAt: now - 1,
+        },
+        now - 10_000,
+        { maxPerUser: 100 },
+      );
+    const first = await purgeOnce(runtime, now, { batch: 2, maxBatches: 10 });
+    expect(first).toMatchObject({ sessionsDeleted: 6, more: true });
+    const second = await purgeOnce(runtime, now, { batch: 2, maxBatches: 10 });
+    expect(second).toMatchObject({ sessionsDeleted: 2, more: false });
+  });
 });

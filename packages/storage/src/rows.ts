@@ -7,8 +7,10 @@ import type {
   CredentialRecord,
   CredentialValidation,
   GrantRecord,
+  IdentityRecord,
   InstanceRecord,
   SealedSecret,
+  SessionRecord,
   SqlRow,
   SqlValue,
   TokenRecord,
@@ -30,6 +32,7 @@ export const CREDENTIAL_COLS = [
   'shop_id',
   'validation',
   'created_at',
+  'user_id',
 ] as const;
 export const WORKSPACE_COLS = [
   'id',
@@ -54,6 +57,27 @@ export const GRANT_COLS = [
   'accounting',
   'shop_ids',
   'created_at',
+  'credential_id',
+] as const;
+export const IDENTITY_COLS = [
+  'id',
+  'user_id',
+  'provider',
+  'subject',
+  'email',
+  'created_at',
+  'last_sign_in_at',
+] as const;
+export const SESSION_COLS = [
+  'id',
+  'user_id',
+  'identity_id',
+  'provider',
+  'secret_hash',
+  'created_at',
+  'authenticated_at',
+  'last_seen_at',
+  'expires_at',
 ] as const;
 export const TOKEN_COLS = [
   'id',
@@ -165,6 +189,7 @@ export function mapCredential(r: R): CredentialRecord {
     hint: str(r, 'hint'),
     shopId: optInt(r, 'shop_id'),
     validation: validation === undefined ? undefined : (JSON.parse(validation) as CredentialValidation),
+    userId: optStr(r, 'user_id'),
     createdAt: int(r, 'created_at'),
   });
 }
@@ -196,8 +221,35 @@ export function mapGrant(r: R): GrantRecord {
     customerData: bool(r, 'customer_data'),
     accounting: bool(r, 'accounting'),
     shopIds: shops === undefined ? undefined : (JSON.parse(shops) as number[]),
+    credentialId: optStr(r, 'credential_id'),
     createdAt: int(r, 'created_at'),
   });
+}
+
+export function mapIdentity(r: R): IdentityRecord {
+  return compact<IdentityRecord>({
+    id: str(r, 'id'),
+    userId: str(r, 'user_id'),
+    provider: str(r, 'provider') as IdentityRecord['provider'],
+    subject: str(r, 'subject'),
+    email: str(r, 'email'),
+    createdAt: int(r, 'created_at'),
+    lastSignInAt: optInt(r, 'last_sign_in_at'),
+  });
+}
+
+export function mapSession(r: R): SessionRecord {
+  return {
+    id: str(r, 'id'),
+    userId: str(r, 'user_id'),
+    identityId: str(r, 'identity_id'),
+    provider: str(r, 'provider') as SessionRecord['provider'],
+    secretHash: str(r, 'secret_hash'),
+    createdAt: int(r, 'created_at'),
+    authenticatedAt: int(r, 'authenticated_at'),
+    lastSeenAt: int(r, 'last_seen_at'),
+    expiresAt: int(r, 'expires_at'),
+  };
 }
 
 export function mapToken(r: R): TokenRecord {

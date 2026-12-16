@@ -296,6 +296,16 @@ importers:
         specifier: 4.173.1
         version: 4.173.1(@types/node@24.19.4)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1)))
 
+  packages/admin-ui:
+    dependencies:
+      hono:
+        specifier: 4.13.24
+        version: 4.13.24
+    devDependencies:
+      tsdown:
+        specifier: 0.23.8
+        version: 0.23.8(typescript@7.0.2)
+
   packages/auth:
     dependencies:
       '@mirakl-bridge/core':
@@ -304,6 +314,9 @@ importers:
       '@mirakl-bridge/storage':
         specifier: workspace:*
         version: link:../storage
+      jose:
+        specifier: 6.2.19
+        version: 6.2.19
     devDependencies:
       fast-check:
         specifier: 4.11.0
@@ -330,6 +343,9 @@ importers:
 
   packages/http-app:
     dependencies:
+      '@mirakl-bridge/admin-ui':
+        specifier: workspace:*
+        version: link:../admin-ui
       '@mirakl-bridge/auth':
         specifier: workspace:*
         version: link:../auth
@@ -1494,6 +1510,9 @@ packages:
 
   jju@1.4.0:
     resolution: {integrity: sha512-8wb9Yw966OSxApiCt0K3yNJL8pnNeIv+OEq2YMidz4FKP6nonSRoOXc80iXY4JaN2FC11B9qsNmDsm+ZOfMROA==}
+
+  jose@6.2.19:
+    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
 
   jose@6.3.0:
     resolution: {integrity: sha512-LlJZRLi7aBKfJWPFaikQ28HrxWWDU6a0j6zW0L/N+4rpZ5zdTWuf6QlBwGlsJufZuh/rajqt1Hx4JIZ6LaSqFg==}
@@ -2902,6 +2921,8 @@ snapshots:
   isexe@2.0.0: {}
 
   jju@1.4.0: {}
+
+  jose@6.2.19: {}
 
   jose@6.3.0: {}
 

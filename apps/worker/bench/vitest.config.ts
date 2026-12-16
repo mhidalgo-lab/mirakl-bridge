@@ -12,6 +12,7 @@ export default defineConfig({
       '@mirakl-bridge/storage-sqlite': src('storage-sqlite'),
       '@mirakl-bridge/storage': src('storage'),
       '@mirakl-bridge/auth': src('auth'),
+      '@mirakl-bridge/admin-ui': src('admin-ui'),
     },
   },
   test: {

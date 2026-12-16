@@ -108,8 +108,8 @@ Sign-in comes before OAuth (Phase 5) because the consent screen needs a signed-i
 
 | ID | Task | Priority | Depends on | Status |
 |---|---|---|---|---|
-| P4-01 | [Identity providers and owner bootstrap](tasks/phase-4/P4-01-identity-providers-and-owner-bootstrap.md) | high | P2-18 | todo |
-| P4-02 | [Admin sessions, roles, CSRF and re-authentication](tasks/phase-4/P4-02-admin-sessions-roles-csrf-and-re-authentication.md) | high | P4-01 | todo |
+| P4-01 | [Identity providers and owner bootstrap](tasks/phase-4/P4-01-identity-providers-and-owner-bootstrap.md) | high | P2-18 | done |
+| P4-02 | [Admin sessions, roles, CSRF and re-authentication](tasks/phase-4/P4-02-admin-sessions-roles-csrf-and-re-authentication.md) | high | P4-01 | done |
 | P4-03 | [Admin UI scaffold](tasks/phase-4/P4-03-admin-ui-scaffold.md) | high | P4-02 | todo |
 | P4-04 | [Admin screens](tasks/phase-4/P4-04-admin-screens.md) | high | P4-03 | todo |
 | P4-05 | [Audit viewer and usage statistics](tasks/phase-4/P4-05-audit-viewer-and-usage-statistics.md) | medium | P4-03 | todo |

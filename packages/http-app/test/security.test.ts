@@ -93,22 +93,17 @@ describe('routes', () => {
     expect(await res.text()).toBe('ok');
   });
 
-  it.each([
-    '/',
-    '/w',
-    '/w/harbor-lane',
-    '/w/harbor-lane/mcp/extra',
-    '/admin',
-    '/admin/api',
-    '/healthz/x',
-    '/mcp',
-    '/.env',
-  ])('answers 404 without detail for %s', async (path) => {
-    const h = await harness();
-    const res = await h.request(path);
-    expect(res.status).toBe(404);
-    expect(JSON.parse(await res.text())).toEqual({ error: { code: 'MB_NOT_FOUND', message: 'Not found.' } });
-  });
+  it.each(['/w', '/w/harbor-lane', '/w/harbor-lane/mcp/extra', '/admin/api', '/healthz/x', '/mcp', '/.env'])(
+    'answers 404 without detail for %s',
+    async (path) => {
+      const h = await harness();
+      const res = await h.request(path);
+      expect(res.status).toBe(404);
+      expect(JSON.parse(await res.text())).toEqual({
+        error: { code: 'MB_NOT_FOUND', message: 'Not found.' },
+      });
+    },
+  );
 
   it('mounts the admin API under /admin/api/v1', async () => {
     const h = await harness();

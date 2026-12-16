@@ -59,4 +59,26 @@ describe('parseWorkerEnv', () => {
       expect(String((e as Error).message)).not.toContain(secretish);
     }
   });
+
+  it('reads the sign-in settings from vars and secrets, and names the missing one of a half-configured provider', () => {
+    const c = parseWorkerEnv({
+      ...base,
+      MB_GOOGLE_CLIENT_ID: 'harbor-lane-panel',
+      MB_GOOGLE_CLIENT_SECRET: 'secret-value-123456',
+      MB_LOGIN_ALLOW_DOMAINS: 'example.com',
+      MB_SESSION_MAX_HOURS: 6,
+    });
+    expect(c.app.identity?.providers.map((p) => p.kind)).toEqual(['google']);
+    expect(c.app.identity?.allowDomains).toEqual(['example.com']);
+    expect(c.app.identity?.sessionMaxMs).toBe(6 * 3_600_000);
+    expect(parseWorkerEnv(base).app.identity?.providers).toEqual([]);
+    let message = '';
+    try {
+      parseWorkerEnv({ ...base, MB_CF_ACCESS_TEAM: 'harbor-lane' });
+    } catch (e) {
+      expect(e).toBeInstanceOf(WorkerConfigError);
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/MB_CF_ACCESS_AUD/);
+  });
 });

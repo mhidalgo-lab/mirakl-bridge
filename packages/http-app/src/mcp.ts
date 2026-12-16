@@ -31,6 +31,7 @@ import { instancePolicyProblems } from './boot.ts';
 import { HttpCode } from './codes.ts';
 import type { AppDeps } from './deps.ts';
 import { errorResponse, retryAfterSeconds, unauthorized } from './http.ts';
+import type { PanelSession } from './panel/context.ts';
 import { capResponse, clientBucket } from './security.ts';
 import { toolContext } from './services.ts';
 
@@ -40,7 +41,11 @@ const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const PASS_THROUGH_RE = /^[A-Za-z0-9._~+/=:-]{1,512}$/;
 export const PASS_THROUGH_HEADER = 'x-mirakl-authorization';
 
-export type AppVariables = { signal: AbortSignal };
+/**
+ * `signal`: the request's abort signal. `session`: the signed-in person of a panel route, set by `requireSession`
+ * (only read it after that guard).
+ */
+export type AppVariables = { signal: AbortSignal; session: PanelSession };
 
 /** Immutable after this call: definitions only (never request data), so one catalogue serves every request. */
 export function buildCatalogue(): ToolRegistry {

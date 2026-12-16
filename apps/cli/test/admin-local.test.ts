@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `admin` against the local database, end to end: the real admin API runs in process, so these tests also show that
 // validation, owner rules, probing, the URL policy and audit are the API's.
-import { generateMasterKey } from '@mirakl-bridge/auth';
+import { generateMasterKey, hashToken } from '@mirakl-bridge/auth';
 import { openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
@@ -22,6 +22,39 @@ const fresh = (extra: Record<string, string> = {}): Scratch => {
 };
 afterAll(() => {
   for (const s of made) s.cleanup();
+});
+
+describe('admin setup-code', () => {
+  it('prints a one-time code alone on stdout, stores only its hash, and replaces an earlier one', async () => {
+    const s = fresh();
+    const r = await cli(['admin', 'setup-code'], s.env);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(r.err).toMatch(/valid 60 minutes/);
+    expect(r.err).not.toContain(r.out);
+    const storage = openSqliteStorage(s.env['MB_DATABASE'] as string);
+    const stored = (await storage.settings.get('bootstrap.code')) ?? '';
+    expect(stored).not.toContain(r.out);
+    expect(stored).toContain(await hashToken(r.out));
+    const again = await cli(['admin', 'setup-code', '--ttl-minutes', '5'], s.env);
+    expect(again.out).not.toBe(r.out);
+    expect((await storage.settings.get('bootstrap.code')) ?? '').not.toContain(await hashToken(r.out));
+    await storage.close();
+  });
+
+  it('refuses when an owner exists, and takes no secret from the command line', async () => {
+    const s = fresh();
+    await cli(['admin', 'init', '--name', 'Ada', '--email', 'ada@harbor-lane.example'], s.env);
+    const r = await cli(['admin', 'setup-code'], s.env);
+    expect(r.code).toBe(1);
+    expect(r.out).toBe('');
+    expect(r.err).toMatch(/already set up/);
+    const bad = await cli(['admin', 'setup-code', '--ttl-minutes', '0'], s.env);
+    expect(bad.code).toBe(2);
+    const extra = await cli(['admin', 'setup-code', 'sometext'], s.env);
+    expect(extra.code).toBe(2);
+    expect(extra.out).toBe('');
+  });
 });
 
 describe('admin init', () => {

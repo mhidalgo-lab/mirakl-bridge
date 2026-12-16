@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // What the host (the `serve` command on Node, the Worker in Phase 3) hands the app. The app keeps no module state:
 // everything a request needs comes from here or from storage (ADR-0005, AGENTS.md rule 3).
-import type { Keyring } from '@mirakl-bridge/auth';
+import type { IdentityConfig, Keyring } from '@mirakl-bridge/auth';
 import type { Clock, FetchLike, GatePolicy, GateStore, Limits, Logger, Random } from '@mirakl-bridge/core';
 import type { Storage } from '@mirakl-bridge/storage';
+import type { AuthPages } from './panel/pages.ts';
 
 /** Per-person and per-device request limits of this server (P2-07), per minute. */
 export interface RateLimits {
@@ -41,6 +42,11 @@ export interface AppConfig {
   readonly rateLimits: RateLimits;
   /** `MB_AUDIT_RETENTION_DAYS`. */
   readonly auditRetentionDays: number;
+  /**
+   * Sign-in of the admin panel (ADR-0022): the enabled identity providers, the domain allow-list and the session
+   * limits. Absent, or with no provider: the panel answers "no sign-in is configured" and nobody can sign in.
+   */
+  readonly identity?: IdentityConfig;
 }
 
 export interface AppDeps {
@@ -88,4 +94,12 @@ export interface AppDeps {
    * per-person and per-device limits and the authentication-failure limit always use the storage.
    */
   readonly gateStore?: GateStore;
+  /**
+   * Host hook: the fetch that reaches the identity providers (their authorization servers, key sets, GitHub's API).
+   * Default: the platform's `fetch`. It is wrapped by the identity fetch (https only, enabled provider hosts only, no
+   * redirects, 10 seconds, 1 MiB), so this hook never has to enforce those.
+   */
+  readonly identityFetch?: FetchLike;
+  /** Renderer of the sign-in, setup, error and placeholder pages (`packages/admin-ui`); default: plain built-in pages. */
+  readonly pages?: AuthPages;
 }
