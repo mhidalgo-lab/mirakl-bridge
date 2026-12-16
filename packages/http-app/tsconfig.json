@@ -1,6 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "hono/jsx",
     "types": [],
     "lib": ["es2023", "webworker"],
     "resolveJsonModule": true,
@@ -10,6 +12,7 @@
       "@mirakl-bridge/core": ["../core/src/index.ts"],
       "@mirakl-bridge/storage": ["../storage/src/index.ts"],
       "@mirakl-bridge/auth": ["../auth/src/index.ts"],
+      "@mirakl-bridge/admin-ui": ["../admin-ui/src/index.ts"],
       "@mirakl-bridge/storage-sqlite": ["../storage-sqlite/src/index.ts"]
     }
   },

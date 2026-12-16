@@ -343,6 +343,9 @@ importers:
 
   packages/http-app:
     dependencies:
+      '@mirakl-bridge/admin-ui':
+        specifier: workspace:*
+        version: link:../admin-ui
       '@mirakl-bridge/auth':
         specifier: workspace:*
         version: link:../auth

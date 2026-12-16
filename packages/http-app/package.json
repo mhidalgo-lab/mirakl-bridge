@@ -24,6 +24,7 @@
     "runtime": "web"
   },
   "dependencies": {
+    "@mirakl-bridge/admin-ui": "workspace:*",
     "@mirakl-bridge/auth": "workspace:*",
     "@mirakl-bridge/core": "workspace:*",
     "@mirakl-bridge/storage": "workspace:*",

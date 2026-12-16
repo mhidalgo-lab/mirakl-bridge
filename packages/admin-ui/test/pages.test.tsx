@@ -84,10 +84,12 @@ describe('auth pages', () => {
     const plain = pages['signIn'] as string;
     expect(plain).toContain('<a class="button" href="/auth/start/google">Continue with Google</a>');
     expect(plain).not.toContain('<form');
-    const withReturn = pages['signIn:returnTo'] as string;
-    expect(withReturn).toContain(
-      'href="/auth/start/google?next=%2Fadmin%2Fusers%3Fafter%3Da%2520b%26x%3D%253C"',
-    );
+    // The server builds the href, return path included; the page renders it as given.
+    const withReturn = authPages.signIn({
+      providers: [{ id: 'google', label: 'G', href: '/auth/start/google?return=%2Fadmin%2Fusers' }],
+      returnTo: '/admin/users',
+    });
+    expect(withReturn).toContain('href="/auth/start/google?return=%2Fadmin%2Fusers"');
     const evil = authPages.signIn({
       providers: [{ id: 'google', label: 'G', href: '/auth/start/google' }],
       returnTo: 'javascript:alert(1)',

@@ -40,7 +40,7 @@ describe('worker fetch', () => {
   it('serves the panel: the sign-in page with its headers, and a redirect to sign-in for a visitor', async () => {
     const page = await self.fetch(new Request(`${PUBLIC_URL}/auth/sign-in`));
     expect(page.status).toBe(200);
-    expect(await page.text()).toContain('No sign-in is configured');
+    expect(await page.text()).toContain('No sign-in method is configured');
     expect(page.headers.get('content-security-policy')).toContain("script-src 'self'");
     const visitor = await self.fetch(new Request(`${PUBLIC_URL}/admin`, { redirect: 'manual' }));
     expect(visitor.status).toBe(303);

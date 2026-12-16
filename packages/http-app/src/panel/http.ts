@@ -10,7 +10,9 @@ export function withPanelHeaders(res: Response): Response {
   const apply = (h: Headers) => {
     h.set('content-security-policy', PANEL_CSP);
     h.set('cache-control', 'no-store');
-    h.set('referrer-policy', 'no-referrer');
+    // Not no-referrer: with it browsers send `Origin: null` on form POSTs, which the Origin check refuses (ADR-0022
+    // amendment). same-origin still sends nothing to other sites.
+    h.set('referrer-policy', 'same-origin');
     h.set('x-content-type-options', 'nosniff');
     h.set('x-frame-options', 'DENY');
   };

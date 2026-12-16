@@ -10,6 +10,7 @@ export default defineProject({
       '@mirakl-bridge/core': src('core'),
       '@mirakl-bridge/storage': src('storage'),
       '@mirakl-bridge/auth': src('auth'),
+      '@mirakl-bridge/admin-ui': src('admin-ui'),
       '@mirakl-bridge/storage-sqlite': src('storage-sqlite'),
     },
   },

@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createLogger, outboundFetch, VERSION } from '@mirakl-bridge/core';
-import { runAdmin } from './admin/index.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { doctor } from './doctor.ts';
-import { runServe } from './serve/index.ts';
 import { CLIENTS, type Client, snippet } from './snippets.ts';
 import { startStdio } from './stdio.ts';
 
@@ -81,11 +79,15 @@ export async function main(argv: readonly string[], io: Io): Promise<number | 's
           io.err('mirakl-bridge serve takes no arguments: it is configured with MB_* environment variables.');
           return 2;
         }
+        // Loaded on demand: the team server (and the panel's JSX) stays out of the stdio path.
+        const { runServe } = await import('./serve/index.ts');
         await runServe(io.env);
         return 'serving';
       }
-      case 'admin':
+      case 'admin': {
+        const { runAdmin } = await import('./admin/index.ts');
         return await runAdmin(rest, { env: io.env, out: io.out, err: io.err, stdin: io.stdin });
+      }
       default:
         io.err(`Unknown command.\n\n${USAGE}`);
         return 2;

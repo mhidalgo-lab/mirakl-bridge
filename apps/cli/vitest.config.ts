@@ -13,6 +13,9 @@ export default defineProject({
         new URL('../../packages/storage-sqlite/src/index.ts', import.meta.url),
       ),
       '@mirakl-bridge/auth': fileURLToPath(new URL('../../packages/auth/src/index.ts', import.meta.url)),
+      '@mirakl-bridge/admin-ui': fileURLToPath(
+        new URL('../../packages/admin-ui/src/index.ts', import.meta.url),
+      ),
       '@mirakl-bridge/http-app': fileURLToPath(
         new URL('../../packages/http-app/src/index.ts', import.meta.url),
       ),

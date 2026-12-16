@@ -89,6 +89,7 @@ export default defineProject({
       '@mirakl-bridge/storage-d1': src('storage-d1'),
       '@mirakl-bridge/storage': src('storage'),
       '@mirakl-bridge/auth': src('auth'),
+      '@mirakl-bridge/admin-ui': src('admin-ui'),
       '@mirakl-bridge/http-app': src('http-app'),
       '@mirakl-bridge/storage-sqlite': at('./test/d1-shim.ts'),
     },

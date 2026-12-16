@@ -21,7 +21,7 @@ describe('the sign-in page', () => {
   it('says so when no provider is configured, and starting one is a 404', async () => {
     const p = await panel({ env: {} });
     const b = p.browser();
-    expect((await b.fetch('/auth/sign-in')).text).toContain('No sign-in is configured');
+    expect((await b.fetch('/auth/sign-in')).text).toContain('No sign-in method is configured');
     expect((await b.fetch('/auth/start/google')).status).toBe(404);
     expect((await b.fetch('/auth/start/nope')).status).toBe(404);
   });
@@ -53,7 +53,8 @@ describe('the sign-in page', () => {
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
       );
       expect(r.headers.get('cache-control'), path).toBe('no-store');
-      expect(r.headers.get('referrer-policy'), path).toBe('no-referrer');
+      // same-origin, not no-referrer: browsers send `Origin: null` on form POSTs under no-referrer (ADR-0022).
+      expect(r.headers.get('referrer-policy'), path).toBe('same-origin');
       expect(r.headers.get('x-content-type-options'), path).toBe('nosniff');
       expect(r.headers.get('x-frame-options'), path).toBe('DENY');
     }
@@ -66,7 +67,7 @@ describe('the sign-in page', () => {
     await b.signIn('oidc', ADA);
     for (const path of ['/auth/sign-in', '/account', '/admin']) {
       const text = (await b.fetch(path)).text;
-      expect(text, path).not.toMatch(/<script|<style|\sstyle=|\son[a-z]+=/i);
+      expect(text, path).not.toMatch(/<script(?![^>]*\ssrc="\/assets\/)|<style|\sstyle=|\son[a-z]+=/i);
     }
     expect((await b.fetch('/account')).text).toContain('Ada &lt;b&gt;Harbor&lt;/b&gt;');
   });
@@ -163,7 +164,7 @@ describe('sign-in policy', () => {
     expect(answers[1]).toEqual(answers[0]);
     expect(answers[2]).toEqual(answers[0]);
     const page = await p.browser().fetch('/auth/sign-in?notice=refused');
-    expect(page.text).toContain('was not accepted');
+    expect(page.text).toContain('Sign-in was not completed');
     // nobody got a session, nothing was bound for the refused
     expect(await p.storage.identities.byUser(disabled.id)).toBeUndefined();
   });

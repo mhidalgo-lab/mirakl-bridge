@@ -4,7 +4,7 @@
 // (`packages/http-app/src/panel/pages.ts`); this package restates it structurally so it imports nothing from there.
 import type { JSX } from 'hono/jsx/jsx-runtime';
 import { Button, Form, Layout, PageHeader, TextField } from './components.tsx';
-import { localHref, tryLocalHref } from './href.ts';
+import { localHref } from './href.ts';
 
 export type ProviderId = 'google' | 'github' | 'oidc' | 'cf-access';
 export interface ProviderButton {
@@ -62,11 +62,8 @@ export function SignInPage(props: Parameters<AuthPages['signIn']>[0]): JSX.Eleme
   // With nothing to sign in with, the only honest notice is that.
   const key: SignInNotice | undefined = props.providers.length === 0 ? 'none-configured' : props.notice;
   const notice = key === undefined ? undefined : NOTICES[key];
-  const next = tryLocalHref(props.returnTo);
-  const withNext = (href: string): string => {
-    const base = localHref(href);
-    return next === undefined ? base : `${base}?${new URLSearchParams({ next }).toString()}`;
-  };
+  // The server builds each provider href, return path included; it is only checked to be same-origin here.
+  const withNext = (href: string): string => localHref(href);
   return (
     <Layout title="Sign in">
       <PageHeader title="Sign in" />
