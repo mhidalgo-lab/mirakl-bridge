@@ -109,7 +109,10 @@ describe('routes', () => {
     const h = await harness();
     // The admin API answers there (unauthenticated: 401), and nowhere else.
     expect((await h.request('/admin/api/v1/users')).status).toBe(401);
-    expect((await h.request('/admin/users')).status).toBe(404);
+    expect((await h.request('/admin/v1/users')).status).toBe(404);
+    expect((await h.request('/api/v1/users')).status).toBe(404);
+    // /admin/users is the panel's page: a sign-in redirect, not the API
+    expect((await h.request('/admin/users')).status).toBe(303);
   });
 });
 

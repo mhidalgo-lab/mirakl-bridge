@@ -261,6 +261,10 @@ mirakl-bridge admin user list
 To stop someone's access without erasing them, use `user update <email> --disabled` (reversible) or
 `token revoke`. What erasure does and does not remove is in [data protection](../security/data-protection.md).
 
+To make someone sign in again from scratch, unbind their identity: `mirakl-bridge admin user unbind --user EMAIL`
+removes the stored sign-in identity and ends their browser sessions; their next sign-in binds again by verified email.
+Admins can do this for members, owners for anyone. The panel's Users page offers the same.
+
 ## 7. Devices and tokens
 
 Each person gets one device token per device, for one workspace. Tokens are shown **once**, when they are made: the
