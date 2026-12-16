@@ -337,6 +337,15 @@ export interface Storage {
     byEmail(email: string): Promise<UserRecord | undefined>;
     list(page?: PageRequest): Promise<Page<UserRecord>>;
     /**
+     * The panel's user search. With `emailPrefix` (1 to 64 printable ASCII characters, lower-cased here) the rows are
+     * the emails in that range, in email order, read through the unique email index; otherwise the rows are in creation
+     * order like `list`. `role` and `disabled` narrow either. Keyset paged: cost follows the page and the matches
+     * walked, never the number of users.
+     */
+    find(
+      query?: PageRequest & { emailPrefix?: string; role?: UserRole; disabled?: boolean },
+    ): Promise<Page<UserRecord>>;
+    /**
      * With `keepOneOwner`, a patch that demotes or disables an enabled owner applies only while another enabled owner
      * remains (decided in the same statement as the change; otherwise `StorageError('conflict')`).
      */
@@ -394,6 +403,8 @@ export interface Storage {
       opts?: MutationOptions & { maxPerUser?: number },
     ): Promise<SessionRecord | undefined>;
     get(id: string): Promise<SessionRecord | undefined>;
+    /** A user's sessions, newest first, at most `limit` (the per-user cap keeps the list short). Expired rows may still be among them. */
+    listForUser(userId: string, limit?: number): Promise<SessionRecord[]>;
     /** Sets `last_seen_at` when the stored value is a minute or more behind; best effort, never throws. */
     touch(id: string, now: number): Promise<void>;
     delete(id: string, opts?: MutationOptions): Promise<boolean>;

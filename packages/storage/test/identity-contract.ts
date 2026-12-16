@@ -354,6 +354,65 @@ export function describeIdentityContract(name: string, make: () => Promise<Stora
       });
     });
 
+    describe('the panel queries', () => {
+      it('users.find searches by email prefix in email order, filters, and pages by keyset', async () => {
+        for (const n of ['b', 'a', 'c']) await user(`${n}1@example.com`);
+        await user('a2@example.com', 'admin');
+        const off = await user('a3@example.com');
+        await s.users.update(off.id, { disabledAt: T0 });
+        await user('b%@example.com'); // LIKE wildcards in a prefix are plain characters
+        const emails = async (q: Parameters<Storage['users']['find']>[0]) =>
+          (await s.users.find(q)).items.map((u) => u.email);
+        expect(await emails({ emailPrefix: 'a' })).toEqual([
+          'a1@example.com',
+          'a2@example.com',
+          'a3@example.com',
+        ]);
+        expect(await emails({ emailPrefix: 'A2@' })).toEqual(['a2@example.com']);
+        expect(await emails({ emailPrefix: 'a', role: 'admin' })).toEqual(['a2@example.com']);
+        expect(await emails({ emailPrefix: 'a', disabled: true })).toEqual(['a3@example.com']);
+        expect(await emails({ emailPrefix: 'a', disabled: false })).toEqual([
+          'a1@example.com',
+          'a2@example.com',
+        ]);
+        expect(await emails({ emailPrefix: 'b%' })).toEqual(['b%@example.com']);
+        expect(await emails({ emailPrefix: '%' })).toEqual([]);
+        expect(await emails({ emailPrefix: 'zz' })).toEqual([]);
+        const one = await s.users.find({ emailPrefix: 'a', limit: 2 });
+        expect(one.items.map((u) => u.email)).toEqual(['a1@example.com', 'a2@example.com']);
+        expect(one.next).toBeDefined();
+        const two = await s.users.find({
+          emailPrefix: 'a',
+          limit: 2,
+          ...(one.next ? { after: one.next } : {}),
+        });
+        expect(two.items.map((u) => u.email)).toEqual(['a3@example.com']);
+        expect(two.next).toBeUndefined();
+        // no prefix: creation order like list, with the same filters; a cursor of the other list is refused
+        expect((await s.users.find({ role: 'admin' })).items).toHaveLength(1);
+        expect((await s.users.find({ disabled: false })).items).toHaveLength(5);
+        const all = await s.users.find({ limit: 3 });
+        expect(all.items).toHaveLength(3);
+        await expect(s.users.find({ emailPrefix: 'a', after: all.next ?? '' })).rejects.toBeInstanceOf(
+          StorageError,
+        );
+        for (const bad of ['', ' a', 'a'.repeat(65), 'é'])
+          await expect(s.users.find({ emailPrefix: bad })).rejects.toBeInstanceOf(StorageError);
+      });
+
+      it('sessions.listForUser lists one user newest first, up to the limit', async () => {
+        const a = await user('a@example.com');
+        const b = await user('b@example.com');
+        const first = await session(a, T0, '1');
+        const second = await session(a, T0 + 1000, '2');
+        await session(b, T0, '3');
+        expect((await s.sessions.listForUser(a.id)).map((x) => x.id)).toEqual([second?.id, first?.id]);
+        expect(await s.sessions.listForUser(a.id, 1)).toHaveLength(1);
+        expect(await s.sessions.listForUser('usr_aaaaaaaaaaaaaaaaaaaaaaaaaa')).toEqual([]);
+        await expect(s.sessions.listForUser(a.id, 0)).rejects.toBeInstanceOf(StorageError);
+      });
+    });
+
     describe('the first owner by setup code and identity', () => {
       const code = hex('c');
       const claim = (
