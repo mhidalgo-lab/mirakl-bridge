@@ -4,7 +4,7 @@ title: Connect page with client snippets
 status: todo
 priority: medium
 depends: [P4-03]
-adr: []
+adr: [0022]
 ---
 
 ## Scope

@@ -4,7 +4,7 @@ title: Member self-service: bring your own Mirakl key
 status: todo
 priority: medium
 depends: [P4-04, P2-13]
-adr: [0006]
+adr: [0006, 0022]
 ---
 
 ## Scope
