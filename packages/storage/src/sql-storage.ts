@@ -49,6 +49,7 @@ import {
   StorageError,
   type TokenKind,
   type TokenRecord,
+  type UsageGroup,
   type UserRecord,
   type UserRole,
   type WorkspaceRecord,
@@ -1017,6 +1018,157 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       });
       return res.changes;
     },
+
+    /**
+     * Cost bound (P4-05). Whatever the filters, one call examines at most `scanCap` entries of the `audit_at` index
+     * inside the required time range (`INDEXED BY` pins the plan: the index already yields `(at, rowid)` order, so
+     * there is never a sort of the whole range). Only the filters the indexes cannot serve with a time range (kind,
+     * action, outcome, user, workspace, error code) make a row-by-row look-up necessary; they run over those
+     * `scanCap` entries only. With such filters a first, index-only query finds where the scan window ends; the
+     * second reads the rows of that window. A call that stops at the window's end hands back a cursor to continue
+     * below it, so a rare filter costs many cheap calls, never one unbounded one. Rows read per call: at most
+     * `scanCap` index entries + `scanCap` table rows (+ `limit` when there is no filter): 2000 by default, which on
+     * D1's free plan (5 million rows read a day) is a few hundred page views, not a hazard.
+     */
+    async search(q) {
+      need(isInt(q.from) && isInt(q.to) && q.from < q.to, 'audit.search range');
+      const limit = q.limit ?? 50;
+      need(isInt(limit) && limit >= 1 && limit <= 500, 'audit.search limit');
+      const scanCap = q.scanCap ?? 2000;
+      need(isInt(scanCap) && scanCap >= 100 && scanCap <= 20_000, 'audit.search scanCap');
+      const base = ['at >= ?', 'at < ?'];
+      const baseParams: SqlValue[] = [q.from, q.to];
+      if (q.after !== undefined) {
+        const [at, seq] = decodeCursor('audx', q.after, 'nn') as [number, number];
+        base.push('(at < ? OR (at = ? AND seq < ?))');
+        baseParams.push(at, at, seq);
+      }
+      const filters: string[] = [];
+      const filterParams: SqlValue[] = [];
+      const eq = (col: string, v: string | undefined, what: string) => {
+        if (v === undefined) return;
+        need(typeof v === 'string' && v.length > 0 && v.length <= 128, what);
+        filters.push(`${col} = ?`);
+        filterParams.push(v);
+      };
+      if (q.kind !== undefined) need(['tool', 'admin', 'auth'].includes(q.kind), 'audit.search kind');
+      if (q.outcome !== undefined)
+        need(['ok', 'error', 'refused'].includes(q.outcome), 'audit.search outcome');
+      eq('kind', q.kind, 'audit.search kind');
+      eq('action', q.action, 'audit.search action');
+      eq('outcome', q.outcome, 'audit.search outcome');
+      eq('user_id', q.userId, 'audit.search userId');
+      eq('workspace_id', q.workspaceId, 'audit.search workspaceId');
+      eq('error_code', q.errorCode, 'audit.search errorCode');
+
+      let boundary: { at: number; seq: number } | undefined;
+      const where = [...base];
+      const params: SqlValue[] = [...baseParams];
+      if (filters.length > 0) {
+        const [edge] = await driver.all({
+          sql: `SELECT at, seq FROM audit INDEXED BY audit_at WHERE ${base.join(' AND ')} ORDER BY at DESC, seq DESC LIMIT 1 OFFSET ?`,
+          params: [...baseParams, scanCap - 1],
+        });
+        if (edge !== undefined) {
+          boundary = { at: Number(edge['at']), seq: Number(edge['seq']) };
+          where.push('(at > ? OR (at = ? AND seq >= ?))');
+          params.push(boundary.at, boundary.at, boundary.seq);
+        }
+      }
+      const rows = await driver.all({
+        sql: `SELECT ${selectCols(AUDIT_COLS)} FROM audit INDEXED BY audit_at WHERE ${[...where, ...filters].join(' AND ')} ORDER BY at DESC, seq DESC LIMIT ?`,
+        params: [...params, ...filterParams, limit + 1],
+      });
+      const cursorOf = (at: number, seq: number) => encodeCursor('audx', [at, seq]);
+      if (rows.length > limit) {
+        const last = rows[limit - 1] as SqlRow;
+        return {
+          items: rows.slice(0, limit).map(mapAudit),
+          next: cursorOf(Number(last['at']), Number(last['seq'])),
+          truncated: false,
+        };
+      }
+      const items: AuditRecord[] = rows.map(mapAudit);
+      return boundary === undefined
+        ? { items, truncated: false }
+        : { items, next: cursorOf(boundary.at, boundary.seq), truncated: true };
+    },
+
+    /**
+     * One pass, one statement. The CTE takes the newest `scanCap` rows of the range from the `audit_at` index (any
+     * kind, so a flood of authentication refusals cannot make it read more), materialised once; the five outer
+     * selects (scanned, totals, per workspace, per tool, per user) aggregate that set in memory and return at most
+     * `3 * top + 2` rows. Rows read: at most `scanCap` index entries plus as many table rows: 10,000 by default,
+     * about 1 / 250 of D1's free daily allowance per view, and no CPU on the Worker beyond mapping a few dozen rows.
+     */
+    async usage(q) {
+      need(isInt(q.from) && isInt(q.to) && q.from < q.to, 'audit.usage range');
+      const top = q.top ?? 10;
+      need(isInt(top) && top >= 1 && top <= 50, 'audit.usage top');
+      const scanCap = q.scanCap ?? 10_000;
+      need(isInt(scanCap) && scanCap >= 100 && scanCap <= 50_000, 'audit.usage scanCap');
+      const aggregates = `count(*) AS calls, coalesce(sum(coalesce(r, 0)), 0) AS up, coalesce(sum(o = 'error'), 0) AS err, coalesce(sum(o = 'refused'), 0) AS ref, avg(d) AS avgd`;
+      const group = (dim: string, col: string) =>
+        `SELECT * FROM (SELECT '${dim}' AS dim, ${col} AS k, ${aggregates} FROM s WHERE kind = 'tool' GROUP BY ${col} ORDER BY calls DESC, up DESC, k LIMIT ?)`;
+      const rows = await driver.all({
+        sql: `WITH s AS MATERIALIZED (
+          SELECT kind, workspace_id AS w, action AS a, user_id AS u, outcome AS o, upstream_requests AS r, duration_ms AS d
+          FROM audit INDEXED BY audit_at WHERE at >= ? AND at < ? ORDER BY at DESC LIMIT ?)
+          SELECT 'n' AS dim, NULL AS k, count(*) AS calls, 0 AS up, 0 AS err, 0 AS ref, NULL AS avgd FROM s
+          UNION ALL SELECT 't', NULL, ${aggregates} FROM s WHERE kind = 'tool'
+          UNION ALL ${group('w', 'w')}
+          UNION ALL ${group('a', 'a')}
+          UNION ALL ${group('u', 'u')}`,
+        params: [q.from, q.to, scanCap, top, top, top],
+      });
+      const toGroup = (r: SqlRow): UsageGroup => {
+        const avg = r['avgd'];
+        return {
+          key: r['k'] === null || r['k'] === undefined ? null : String(r['k']),
+          calls: Number(r['calls']),
+          upstreamRequests: Number(r['up']),
+          errors: Number(r['err']),
+          refused: Number(r['ref']),
+          ...(avg === null || avg === undefined ? {} : { avgDurationMs: Math.round(Number(avg)) }),
+        };
+      };
+      const of = (dim: string) => rows.filter((r) => r['dim'] === dim).map(toGroup);
+      const { key: _key, ...totals } = of('t')[0] ?? toGroup({ calls: 0, up: 0, err: 0, ref: 0 });
+      const scanned = of('n')[0]?.calls ?? 0;
+      return {
+        totals,
+        byWorkspace: of('w'),
+        byTool: of('a'),
+        byUser: of('u'),
+        scanned,
+        capped: scanned >= scanCap,
+      };
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  const directory: Storage['directory'] = {
+    async names(ids) {
+      const lookup = async (table: 'users' | 'workspaces', wanted: readonly string[] | undefined) => {
+        const out = new Map<string, string>();
+        const unique = [...new Set(wanted ?? [])].filter((id) => typeof id === 'string' && ID.test(id));
+        need(unique.length <= 200, 'directory.names ids');
+        for (let i = 0; i < unique.length; i += 90) {
+          const chunk = unique.slice(i, i + 90);
+          const rows = await driver.all({
+            sql: `SELECT id, name FROM ${table} WHERE id IN (${chunk.map(() => '?').join(', ')})`,
+            params: chunk,
+          });
+          for (const r of rows) out.set(String(r['id']), String(r['name']));
+        }
+        return out;
+      };
+      const [users, workspaces] = await Promise.all([
+        lookup('users', ids.users),
+        lookup('workspaces', ids.workspaces),
+      ]);
+      return { users, workspaces };
+    },
   };
 
   // -------------------------------------------------------------------------------------------------------------
@@ -1061,6 +1213,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     grants,
     tokens,
     audit,
+    directory,
     async access(tokenHash, workspaceSlug, now): Promise<AccessRow | undefined> {
       return one(
         `SELECT ${ACCESS_SELECT}
