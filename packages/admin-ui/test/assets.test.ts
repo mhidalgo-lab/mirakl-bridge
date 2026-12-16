@@ -45,7 +45,7 @@ describe('assets', () => {
       `/assets/./${ASSETS.css.file}`,
       `/assets//${ASSETS.css.file}`,
       `/assets/%2e%2e/${ASSETS.css.file}`,
-      `/assets/${ASSETS.css.file.replace('.', '%2e')}`,
+      `/assets/${ASSETS.css.file.replaceAll('.', '%2e')}`,
       `/ASSETS/${ASSETS.css.file}`,
       `/admin/assets/${ASSETS.css.file}`,
       '/assets/../../etc/passwd',

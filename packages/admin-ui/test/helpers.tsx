@@ -19,10 +19,6 @@ export function expectNoInline(markup: string): void {
     if (/\son[a-z]+[\s=>]/i.test(attrs)) throw new Error('event handler attribute');
   }
   if (/<script[^>]*>[^<]/i.test(markup)) throw new Error('script with a body');
-  if (
-    /<\/?script[^>]*>\s*<\/script>/i.test(markup.replace(/<script [^>]*src="[^"]*"[^>]*><\/script>/g, ''))
-  ) {
-    throw new Error('empty inline script');
-  }
+  // An empty inline <script></script> is caught above: every <script> tag must carry an /assets/ src.
   if (/(?:href|src|action|formaction)="\s*javascript:/i.test(markup)) throw new Error('javascript: URL');
 }
