@@ -134,6 +134,13 @@ export async function open(q: OpContext, c: CredentialRecord): Promise<Secret> {
   }
 }
 
+/** A shared credential by id; a personal key (ADR-0022) is "not found" here: it has its own routes. */
+async function sharedCredential(q: OpContext, id: string): Promise<CredentialRecord> {
+  const c = await q.deps.storage.credentials.get(id);
+  if (c === undefined || c.userId !== undefined) throw notFound('credential');
+  return c;
+}
+
 /** Creates a credential (owner only): seals, probes and refuses a key that does not work as declared. Never returns the secret. */
 export async function createCredential(
   q: OpContext,
@@ -181,8 +188,7 @@ export async function replaceSecret(
 ): Promise<CredentialRecord> {
   const { storage, keyring, random } = q.deps;
   q.requireOwner('replace secrets');
-  const current = await storage.credentials.get(id);
-  if (current === undefined) throw notFound('credential');
+  const current = await sharedCredential(q, id);
   const instance = await storage.instances.get(current.instanceId);
   if (instance === undefined) throw notFound('instance');
   const secret = new Secret(body.secret);
@@ -204,8 +210,7 @@ export async function replaceSecret(
 /** Probes the stored secret again and records what was found (admins and owners). */
 export async function validateCredential(q: OpContext, id: string): Promise<CredentialRecord> {
   const { storage } = q.deps;
-  const current = await storage.credentials.get(id);
-  if (current === undefined) throw notFound('credential');
+  const current = await sharedCredential(q, id);
   const instance = await storage.instances.get(current.instanceId);
   if (instance === undefined) throw notFound('instance');
   const conn = connectionFor(instance, declaredOf(current), await open(q, current), id);
@@ -224,7 +229,7 @@ export async function validateCredential(q: OpContext, id: string): Promise<Cred
 export async function deleteCredential(q: OpContext, id: string): Promise<void> {
   const { storage } = q.deps;
   q.requireOwner('delete credentials');
-  if ((await storage.credentials.get(id)) === undefined) throw notFound('credential');
+  await sharedCredential(q, id);
   await storage.credentials.delete(id, { audit: q.audit({ targetId: id }) });
 }
 
@@ -233,7 +238,7 @@ export function credentialRoutes(r: Router): void {
 
   r.route('GET', '/credentials', {}, async (q) => {
     const f = q.query(CredentialQuery);
-    const page = await storage.credentials.list({
+    const page = await storage.credentials.listShared({
       ...pageRequest(f),
       ...(f.instanceId === undefined ? {} : { instanceId: f.instanceId }),
     });
@@ -265,7 +270,7 @@ export function credentialRoutes(r: Router): void {
 
   r.route('GET', '/credentials/:id', {}, async (q) => {
     const c = await storage.credentials.get(q.id('credential'));
-    if (c === undefined) throw notFound('credential');
+    if (c === undefined || c.userId !== undefined) throw notFound('credential');
     return { body: credentialView(c) };
   });
 

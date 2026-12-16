@@ -9,7 +9,7 @@
 //  - replace = new credential, grant repointed, old credential deleted, in one batch with the audit row;
 //  - at most one key per person and workspace and at most 20 per person.
 import { credentialAad, seal } from '@mirakl-bridge/auth';
-import { Secret, type SharedServices } from '@mirakl-bridge/core';
+import { ErrorCode, Secret, type SharedServices } from '@mirakl-bridge/core';
 import {
   type CredentialRecord,
   type GrantRecord,
@@ -26,6 +26,9 @@ import { credentialView } from './views.ts';
 
 /** At most this many personal keys per person (ADR-0022). */
 export const MAX_PERSONAL_KEYS_PER_USER = 20;
+/** Probes of a person's own key (each is an upstream request): this many per window and person (review A4). */
+export const KEY_PROBES_PER_WINDOW = 10;
+export const KEY_PROBE_WINDOW_MS = 10 * 60_000;
 
 export interface PersonalKeyContext {
   readonly deps: AppDeps;
@@ -69,6 +72,22 @@ export async function storePersonalKey(
   const { workspace, grant } = await find(ctx, input.workspaceId, input.userId);
   const instance = await storage.instances.get(workspace.instanceId);
   if (instance === undefined) throw notFound('instance');
+  // Before any upstream request: a person cannot use this path to make the server probe without end.
+  const hit = await storage.limits.hit(
+    `pkp:${input.userId}`,
+    KEY_PROBES_PER_WINDOW,
+    KEY_PROBE_WINDOW_MS,
+    ctx.now,
+  );
+  if (!hit.allowed) {
+    const wait = Math.max(1, Math.ceil((hit.resetAt - ctx.now) / 1000));
+    throw new ApiError(
+      429,
+      ErrorCode.RateLimited,
+      `At most ${KEY_PROBES_PER_WINDOW} keys can be checked per person in ${KEY_PROBE_WINDOW_MS / 60_000} minutes.`,
+      { hint: `Retry in ${wait} seconds.`, retryAfterSeconds: wait },
+    );
+  }
   // The secret is wrapped at once; nothing below puts its text anywhere but the sealed value.
   const secret = new Secret(input.secret);
   const id = newId('crd');
