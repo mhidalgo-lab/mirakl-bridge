@@ -125,6 +125,7 @@ export {
   type OAuthClientRow,
   OAuthErrorPage,
   type OAuthPageError,
+  type OAuthReturnLink,
   oauthAdminPage,
   oauthClientLabel,
   oauthErrorPage,

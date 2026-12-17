@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // `GET` and `POST /oauth/authorize` (ADR-0023): the one place a person signed in to the panel decides whether a client
 // may open a workspace. Every failure before the client and its redirect URI are trusted is a page, never a redirect.
-// After that, refusals go back to the client as `error`, `state` and `iss`.
+// After that, a refusal the person did not choose (no grant, a malformed request, a client the server does not take) is
+// an error page with a "Return to <app>" link carrying `error`, `state` and `iss`: leaving needs a click, so the server
+// is never a redirector for a client's registered address. Only the person's own Deny or Approve redirect on their own.
 
 import {
   type ConsentPageProps,
   consentPage,
   DECISION_FIELD,
   type OAuthPageError,
+  type OAuthReturnLink,
   oauthErrorPage,
   REQUEST_FIELD,
 } from '@mirakl-bridge/admin-ui';
@@ -23,6 +26,7 @@ import {
   newOAuthSecret,
   OAUTH_CODE_TTL_MS,
   OAUTH_DEVICE_TTL_MS,
+  OAUTH_REQUEST_TTL_MS,
   openAuthorizationRequest,
   parseAuthorizationRequest,
   type RedirectErrorCode,
@@ -60,6 +64,7 @@ const PAGE_STATUS: Readonly<Record<OAuthPageError, number>> = {
   device_cap: 409,
   oauth_disabled: 404,
   rate_limited: 429,
+  access_denied: 403,
 };
 
 interface LiveSession {
@@ -76,6 +81,8 @@ interface SealedRequest {
   readonly state?: string;
   readonly codeChallenge: string;
   readonly resource: string;
+  /** Random per form: the form is single-use. */
+  readonly nonce: string;
 }
 
 /** `form-action` of the consent page must allow the redirect that answers the POST (browsers apply it to redirects). */
@@ -116,6 +123,21 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
       ),
     );
 
+  /** An error page with a link back to the app; nothing leaves this server until the person clicks it. */
+  const refusedPage = (
+    code: OAuthPageError,
+    redirectUri: string,
+    error: RedirectErrorCode | 'access_denied' | 'unauthorized_client',
+    description: string,
+    state: string | undefined,
+  ): Response => {
+    const returnTo: OAuthReturnLink = {
+      href: withQuery(redirectUri, { error, error_description: description, state, iss: kit.origin }),
+      label: redirectTarget(redirectUri).label,
+    };
+    return withPanelHeaders(htmlResponse(oauthErrorPage({ code, returnTo }), PAGE_STATUS[code]));
+  };
+
   const refusedRedirect = (
     redirectUri: string,
     error: RedirectErrorCode | 'access_denied' | 'unauthorized_client',
@@ -152,12 +174,11 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
   /** A 429 page when this address, or this session, is over its authorization limit. */
   async function throttled(
     ns: 'oa-az-addr' | 'oa-az-ses',
-    value: string | undefined,
+    value: string,
     bucket: string | undefined,
     requestId: string,
     now: number,
   ): Promise<Response | undefined> {
-    if (value === undefined) return undefined;
     const h = await hit(deps, ns, value, OAUTH_LIMITS.authorizePerMinute, WINDOWS.minute, now);
     if (h.allowed) return undefined;
     await recordRefusal(deps, 'rate_limited_authorize', bucket, now, requestId);
@@ -170,6 +191,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
     now: number,
     requestId: string,
     bucket: string | undefined,
+    sessionId: string,
   ): Promise<{ readonly client: OAuthClientRecord } | { readonly refusal: Response }> {
     let row = await storage.oauth.clients.byClientId(clientId);
     if (row?.disabledAt !== undefined) return { refusal: page('client_disabled') };
@@ -178,6 +200,21 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
     if (row?.staleAt !== undefined && now < row.staleAt) return { client: row };
     const host = cimdHost(clientId);
     if (host === undefined) return { refusal: page('invalid_client') };
+    if (row === undefined) {
+      // A client id not stored yet: one member cannot grow the table, or burn a host's shared budget, quickly.
+      const fresh = await hit(
+        deps,
+        'oa-cimd-new',
+        sessionId,
+        OAUTH_LIMITS.cimdNewPerSessionPer10Minutes,
+        WINDOWS.tenMinutes,
+        now,
+      );
+      if (!fresh.allowed) {
+        await recordRefusal(deps, 'rate_limited_cimd_session', bucket, now, requestId);
+        return { refusal: page('rate_limited', { 'retry-after': String(fresh.retryAfterSeconds) }) };
+      }
+    }
     const h = await hit(
       deps,
       'oa-cimd',
@@ -226,7 +263,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
     safely(async (requestId, now) => {
       const url = new URL(c.req.url);
       const bucket = bucketOf(deps, c.req.raw, c.env);
-      const early = await throttled('oa-az-addr', bucket, bucket, requestId, now);
+      const early = await throttled('oa-az-addr', bucket ?? 'none', bucket, requestId, now);
       if (early !== undefined) return early;
 
       // 1. Syntax: no fetch, no storage.
@@ -256,17 +293,24 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
       // 3. The client and its redirect URI. Pages only.
       const clientId = parsed.ok ? parsed.value.clientId : parsed.clientId;
       const redirectUri = parsed.ok ? parsed.value.redirectUri : parsed.redirectUri;
-      const resolved = await resolveClient(clientId, now, requestId, bucket);
+      const resolved = await resolveClient(clientId, now, requestId, bucket, session.sessionId);
       if ('refusal' in resolved) return resolved.refusal;
       const client = resolved.client;
       if (!redirectUriMatches(client.redirectUris, redirectUri)) return page('invalid_redirect_uri');
 
-      // 4. From here a refusal goes back to the client.
+      // 4. From here a refusal is a page that offers a way back to the client (never an automatic redirect).
       if (!parsed.ok)
-        return refusedRedirect(redirectUri, parsed.error, parsed.errorDescription, parsed.state);
+        return refusedPage(
+          'invalid_request',
+          redirectUri,
+          parsed.error,
+          parsed.errorDescription,
+          parsed.state,
+        );
       const req = parsed.value;
       if (client.kind === 'dcr' && !(await dcrEnabled(storage)))
-        return refusedRedirect(
+        return refusedPage(
+          'dcr_disabled',
           redirectUri,
           'unauthorized_client',
           'This server does not accept this kind of client right now.',
@@ -274,7 +318,8 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         );
       const access = await grantOn(session.user.id, req.slug);
       if (access === undefined)
-        return refusedRedirect(
+        return refusedPage(
+          'access_denied',
           redirectUri,
           'access_denied',
           'You do not have access to this workspace.',
@@ -288,6 +333,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         ...(req.state === undefined ? {} : { state: req.state }),
         codeChallenge: req.codeChallenge,
         resource: req.resource,
+        nonce: newRequestId(deps.random) + newRequestId(deps.random),
       };
       const sealed = await sealAuthorizationRequest(
         deps.keyring,
@@ -324,7 +370,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
   app.post('/oauth/authorize', (c) =>
     safely(async (requestId, now) => {
       const bucket = bucketOf(deps, c.req.raw, c.env);
-      const early = await throttled('oa-az-addr', bucket, bucket, requestId, now);
+      const early = await throttled('oa-az-addr', bucket ?? 'none', bucket, requestId, now);
       if (early !== undefined) return early;
       const session = await liveSession(c, now);
       if (session === undefined)
@@ -360,8 +406,10 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
       );
       if (payload === undefined) return page('request_expired');
       const str = (v: unknown): v is string => typeof v === 'string';
-      const { clientId, redirectUri, state, codeChallenge, resource } = payload;
+      const { clientId, redirectUri, state, codeChallenge, resource, nonce } = payload;
       if (
+        !str(nonce) ||
+        !/^[0-9a-f]{32}$/.test(nonce) ||
         !str(clientId) ||
         !str(redirectUri) ||
         !str(codeChallenge) ||
@@ -374,6 +422,10 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
 
       const decision = one(DECISION_FIELD);
       if (decision !== 'approve' && decision !== 'deny') return page('invalid_request');
+
+      // The form is single-use (Approve and Deny alike): a double submit or a stale tab finds the nonce spent.
+      const once = await hit(deps, 'oa-nonce', nonce, 1, OAUTH_REQUEST_TTL_MS, now);
+      if (!once.allowed) return page('request_expired');
 
       // The client again, from storage only (no fetch on a POST): it may have been disabled or have changed.
       const client = await storage.oauth.clients.byClientId(clientId);

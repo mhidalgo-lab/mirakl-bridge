@@ -142,10 +142,13 @@ async function clientLimited(
   requestId: string,
   now: number,
 ): Promise<Response | undefined> {
+  // Per client AND address bucket: the client id of a public client is public, so a counter shared by every caller
+  // would be charged by strangers. Without an address the client-only key is used (behind a proxy the host does not
+  // trust all callers of a client then share it).
   const h = await hit(
     kit.deps,
     'oa-tok-cli',
-    clientRowId,
+    bucket === undefined ? clientRowId : `${clientRowId}|${bucket}`,
     OAUTH_LIMITS.tokenPerClientPerMinute,
     WINDOWS.minute,
     now,
@@ -236,6 +239,13 @@ export function mountToken(app: OAuthApp, kit: OAuthKit): void {
         const done = await storage.oauth.redeemCode(codeHash, client.id, minted.pair, now, {
           audit: authRow(now, OAuthAudit.code, 'ok', device, requestId),
         });
+        if (done.outcome === 'reused')
+          // Two concurrent exchanges of one code: the loser revoked the device, and is recorded like a sequential reuse.
+          await appendAudit(
+            storage,
+            logger,
+            authRow(now, OAuthAudit.replay, 'refused', device, requestId, 'code_reuse'),
+          );
         if (done.outcome !== 'redeemed') return refuse('invalid_grant', bucket, requestId, now);
         await storage.oauth.clients.touch(client.id, now);
         return tokenResponse(minted.grace, now);

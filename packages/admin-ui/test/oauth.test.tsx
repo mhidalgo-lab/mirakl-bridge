@@ -146,6 +146,20 @@ describe('oauth error pages', () => {
     expect(oauthErrorPage({ code: 'request_expired' })).toContain('Start again from the app');
   });
 
+  it('offers a "Return to" link only when given one, and escapes it', () => {
+    expect(oauthErrorPage({ code: 'access_denied' })).not.toContain('Return to');
+    const m = oauthErrorPage({
+      code: 'access_denied',
+      returnTo: {
+        href: 'https://app.example/cb?error=access_denied&state=a%20b&x="><b>',
+        label: 'app.example',
+      },
+    });
+    expect(m).toContain('Return to app.example');
+    expect(m).toContain('error=access_denied&amp;state=a%20b');
+    expect(m).not.toContain('"><b>');
+  });
+
   it('an unknown code falls back and echoes nothing', () => {
     const m = oauthErrorPage({ code: HOSTILE as never });
     expect(m).not.toContain('alert');

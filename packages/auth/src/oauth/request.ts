@@ -27,6 +27,8 @@ function param(params: URLSearchParams, name: string): Param {
 }
 
 const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
+/** RFC 6749 appendix A.5: `state` is %x20-7E, so it may hold spaces. */
+const STATE_CHARS = /^[\x20-\x7e]+$/;
 
 // ---- /oauth/authorize ------------------------------------------------------------------------------------------
 
@@ -105,7 +107,7 @@ export function parseAuthorizationRequest(
 
   const st = param(params, 'state');
   const state =
-    st.kind === 'value' && st.value.length <= MAX_STATE_LENGTH && PRINTABLE_ASCII.test(st.value)
+    st.kind === 'value' && st.value.length <= MAX_STATE_LENGTH && STATE_CHARS.test(st.value)
       ? st.value
       : undefined;
   const fail = (error: RedirectErrorCode, errorDescription: string): AuthorizationParseResult => ({
@@ -233,6 +235,11 @@ export function parseClientAuthentication(
     if (basic === undefined) return fail('invalid_client');
     if (secret.kind === 'value') return fail('invalid_request'); // two methods at once
     if (id.kind === 'value' && id.value !== basic.id) return fail('invalid_request');
+    if (basic.secret === '' && validClientIdParam(basic.id)) {
+      // `client_id:` with no secret: how some clients send "no authentication" (RFC 6749 section 2.3.1). It identifies
+      // the client and nothing more; the caller accepts it only for a client registered with `none`.
+      return { ok: true, value: { method: 'none', clientId: basic.id } };
+    }
     if (!validClientIdParam(basic.id) || oauthSecretKind(basic.secret) !== 'client_secret') {
       return fail('invalid_client');
     }

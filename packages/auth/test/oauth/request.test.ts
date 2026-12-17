@@ -140,12 +140,14 @@ describe('parseAuthorizationRequest', () => {
     }
   });
   it('drops an unusable state instead of echoing it', () => {
-    for (const s of ['x'.repeat(513), 'a b', 'a\nb', 'é']) {
+    for (const s of ['x'.repeat(513), 'a\nb', 'a\tb', 'é']) {
       const r = parse({ ...good(), state: s });
       expect(r).toMatchObject({ ok: false, stage: 'redirect', error: 'invalid_request' });
       expect((r as { state?: string }).state).toBeUndefined();
     }
     expect(parse({ ...good(), state: 'x'.repeat(512) }).ok).toBe(true);
+    // RFC 6749 appendix A.5: %x20-7E, spaces included.
+    expect(parse({ ...good(), state: 'a b  c' })).toMatchObject({ ok: true, value: { state: 'a b  c' } });
   });
 });
 
@@ -205,6 +207,26 @@ describe('parseTokenRequest', () => {
     // a plus and a percent escape in the id
     const odd = parseClientAuthentication(q({}), `Basic ${btoa(`a%2Bb:${encodeURIComponent(SECRET)}`)}`);
     expect(odd.ok && odd.value.clientId).toBe('a+b');
+  });
+  it('reads Basic with an empty secret as "none" authentication that names the client', () => {
+    const id = `dcr_${'A'.repeat(22)}`;
+    const r = parseTokenRequest(refreshForm({ client_id: undefined }), basic(id, ''));
+    expect(r.ok && r.value.client).toEqual({ method: 'none', clientId: id });
+    // a body secret beside it, or another body client_id, is still two methods at once
+    expect(
+      err(parseTokenRequest(refreshForm({ client_id: undefined, client_secret: SECRET }), basic(id, ''))),
+    ).toBe('invalid_request');
+    expect(err(parseTokenRequest(refreshForm({ client_id: 'dcr_other' }), basic(id, '')))).toBe(
+      'invalid_request',
+    );
+    // an empty id is no client
+    expect(err(parseTokenRequest(refreshForm({ client_id: undefined }), `Basic ${btoa(':')}`))).toBe(
+      'invalid_client',
+    );
+    // a wrong-shaped secret stays refused
+    expect(err(parseTokenRequest(refreshForm({ client_id: undefined }), basic(id, 'nope')))).toBe(
+      'invalid_client',
+    );
   });
   it('extracts client_secret_post', () => {
     const id = `dcr_${'A'.repeat(22)}`;

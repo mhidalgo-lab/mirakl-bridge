@@ -93,6 +93,84 @@ describe('validateRedirectUri', () => {
   });
 });
 
+describe('dangerous system handlers (S2)', () => {
+  it('refuses the schemes that open an OS handler or a browser feature', () => {
+    for (const u of [
+      'ms-msdt:/id',
+      'ms-officecmd:x',
+      'MS-excel:x',
+      'ms-:x',
+      'search-ms:query=x',
+      'search:query=x',
+      'shell:startup',
+      'ftp://a.example/x',
+      'jar:https://a.example/x!/',
+      'intent://x#Intent;end',
+      'content://x/y',
+      'res://x/y',
+      'view-source:https://a.example/',
+      'chrome://settings',
+      'chrome-extension://abc/cb',
+      'moz-extension://abc/cb',
+      'resource://x/y',
+      'smb://host/share',
+      'nfs://host/x',
+      'telnet://host',
+      'ssh://host',
+      'mailto:a@example.com',
+      'tel:+15555550100',
+      'sms:+15555550100',
+    ]) {
+      expect(ok(u), u).toBe(false);
+    }
+  });
+  it('keeps custom app schemes working', () => {
+    for (const u of [
+      'cursor://anysphere.auth/callback',
+      'vscode://publisher.ext/cb',
+      'com.example.app:/cb',
+      'myapp://cb',
+      'msteams-like:x',
+      'm-s:x',
+    ]) {
+      expect(ok(u), u).toBe(true);
+    }
+  });
+});
+
+describe('linear time on hostile input (CodeQL polynomial regular expression)', () => {
+  it('handles a 512-character adversarial authority quickly', () => {
+    const inputs = [
+      `https://${'a'.repeat(500)}!`,
+      `https://${'a-'.repeat(250)}!/cb`,
+      `https://${'a.'.repeat(250)}:x/cb`,
+      `http://${'-'.repeat(500)}/cb`,
+      `https://${'a'.repeat(495)}@x/cb`,
+      `http://${'1'.repeat(500)}:/cb`,
+    ].map((u) => u.slice(0, 512));
+    const t0 = performance.now();
+    for (let i = 0; i < 200; i++)
+      for (const u of inputs) {
+        validateRedirectUri(u);
+        redirectUriMatches(['https://a.example/cb'], u);
+        redirectTarget(u);
+      }
+    expect(performance.now() - t0).toBeLessThan(1000);
+    for (const u of inputs) expect(ok(u), u.slice(0, 30)).toBe(false);
+  });
+  it('still reads authorities as before', () => {
+    expect(ok('https://a.example-x.com/cb')).toBe(true);
+    expect(ok('https://-a.example/cb')).toBe(false);
+    expect(ok('https://a.example-/cb')).toBe(false);
+    expect(ok('https://a_b.example/cb')).toBe(false);
+    expect(ok('http://[::1]:8080/cb')).toBe(true);
+    expect(ok('http://[::2]:8080/cb')).toBe(false);
+    expect(ok('http://[::1]x/cb')).toBe(false);
+    expect(ok('https://a.example:/cb')).toBe(false);
+    expect(ok('https://a.example:1:2/cb')).toBe(false);
+  });
+});
+
 describe('redirectUriMatches', () => {
   it('compares exactly', () => {
     const reg = ['https://app.example.com/cb', 'myapp://cb'];

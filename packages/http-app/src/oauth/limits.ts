@@ -17,13 +17,19 @@ export const OAUTH_LIMITS = {
   authorizePerMinute: 60,
   /** Token and revocation requests per client address per minute (shared). */
   tokenPerAddressPerMinute: 120,
-  /** Token and revocation requests per client (row id) per minute (shared). */
+  /**
+   * Token and revocation requests per client (row id) and address bucket per minute. A public client is "authenticated"
+   * by its public id, so a counter shared by everyone would let a stranger lock every user of the client out; keyed by
+   * address, an attacker only throttles themself. With no usable address all callers of a client share one counter.
+   */
   tokenPerClientPerMinute: 60,
   /** Client metadata documents fetched per client host per minute. */
   cimdPerHostPerMinute: 20,
+  /** Metadata documents fetched for client ids not stored yet, per panel session per 10 minutes. */
+  cimdNewPerSessionPer10Minutes: 10,
 } as const;
 
-export const WINDOWS = { minute: MINUTE, hour: HOUR } as const;
+export const WINDOWS = { minute: MINUTE, tenMinutes: 10 * MINUTE, hour: HOUR } as const;
 
 export type Hit =
   | { readonly allowed: true }
