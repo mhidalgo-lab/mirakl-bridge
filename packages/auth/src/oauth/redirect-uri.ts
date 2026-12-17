@@ -6,7 +6,7 @@
 export const MAX_REDIRECT_URI_LENGTH = 512;
 export const MAX_REDIRECT_URIS = 10;
 
-/** Native-app schemes that would run script or read local data instead of opening an app. */
+/** Schemes that would run script, read local data or reach a system handler instead of opening an app. */
 const FORBIDDEN_SCHEMES: ReadonlySet<string> = new Set([
   'javascript',
   'data',
@@ -17,11 +17,37 @@ const FORBIDDEN_SCHEMES: ReadonlySet<string> = new Set([
   'filesystem',
   'ws',
   'wss',
+  // Handlers that open a program or a browser feature of the operating system.
+  'search-ms',
+  'search',
+  'shell',
+  'ftp',
+  'jar',
+  'intent',
+  'content',
+  'res',
+  'view-source',
+  'chrome',
+  'chrome-extension',
+  'moz-extension',
+  'resource',
+  'smb',
+  'nfs',
+  'telnet',
+  'ssh',
+  'mailto',
+  'tel',
+  'sms',
 ]);
+
+/** `ms-*` is the family of Windows URI handlers (`ms-msdt`, `ms-officecmd`, ...). */
+const schemeForbidden = (scheme: string): boolean =>
+  FORBIDDEN_SCHEMES.has(scheme) || scheme.startsWith('ms-');
 
 const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
 const SCHEME = /^([a-z][a-z0-9+.-]{0,63}):/;
-const HTTP_AUTHORITY = /^(\[::1\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::([0-9]{1,5}))?$/;
+const HOST_CHARS = /^[A-Za-z0-9.-]+$/;
+const PORT_DIGITS = /^[0-9]{1,5}$/;
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
 export type RedirectUriCheck = { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -36,13 +62,42 @@ interface Parts {
   readonly rest: string;
 }
 
+const isAlnum = (ch: string | undefined): boolean => ch !== undefined && /^[A-Za-z0-9]$/.test(ch);
+
+/** `host[:port]` of a plain authority, or undefined. Index-based and linear: no regular expression can backtrack. */
+function splitAuthority(authority: string): { host: string; port: string | undefined } | undefined {
+  let host = authority;
+  let port: string | undefined;
+  if (authority.startsWith('[')) {
+    if (!authority.startsWith('[::1]')) return undefined;
+    host = '[::1]';
+    const after = authority.slice(5);
+    if (after !== '') {
+      if (!after.startsWith(':')) return undefined;
+      port = after.slice(1);
+    }
+  } else {
+    const colon = authority.indexOf(':');
+    if (colon >= 0) {
+      host = authority.slice(0, colon);
+      port = authority.slice(colon + 1);
+    }
+    if (!HOST_CHARS.test(host) || !isAlnum(host[0]) || !isAlnum(host[host.length - 1])) return undefined;
+  }
+  if (port !== undefined && !PORT_DIGITS.test(port)) return undefined;
+  return { host, port };
+}
+
 /** Splits `http(s)://authority rest` without URL normalisation; undefined when the authority is not plain. */
 function httpParts(text: string): Parts | undefined {
-  const m = /^(https?):\/\/([^/?#]*)(.*)$/.exec(text);
-  if (!m) return undefined;
-  const a = HTTP_AUTHORITY.exec(m[2] as string);
-  if (!a) return undefined;
-  return { scheme: m[1] as string, host: a[1] as string, port: a[2], rest: m[3] as string };
+  const scheme = text.startsWith('https://') ? 'https' : text.startsWith('http://') ? 'http' : undefined;
+  if (scheme === undefined) return undefined;
+  const start = scheme.length + 3;
+  let end = start;
+  while (end < text.length && text[end] !== '/' && text[end] !== '?' && text[end] !== '#') end++;
+  const a = splitAuthority(text.slice(start, end));
+  if (a === undefined) return undefined;
+  return { scheme, host: a.host, port: a.port, rest: text.slice(end) };
 }
 
 const validPort = (port: string | undefined): boolean =>
@@ -78,7 +133,7 @@ export function validateRedirectUri(
     }
     return { ok: true };
   }
-  if (FORBIDDEN_SCHEMES.has(scheme)) return refuse('scheme not allowed');
+  if (schemeForbidden(scheme)) return refuse('scheme not allowed');
   if (text.length === scheme.length + 1) return refuse('nothing after the scheme');
   return { ok: true };
 }

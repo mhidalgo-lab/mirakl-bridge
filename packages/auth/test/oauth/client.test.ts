@@ -12,6 +12,30 @@ import {
 
 const ID = 'https://client.example.com/oauth/metadata.json';
 
+describe('linear time on hostile input', () => {
+  it('handles 256-character adversarial identifiers and host patterns quickly', () => {
+    const ids = [
+      `https://${'a-'.repeat(120)}!`,
+      `https://${'a'.repeat(240)}!/x`,
+      `https://${'a.'.repeat(120)}-/x`,
+      `https://${'a'.repeat(100)}.${'-'.repeat(100)}/x`,
+    ].map((u) => u.slice(0, 256));
+    const t0 = performance.now();
+    for (let i = 0; i < 200; i++) {
+      for (const u of ids) isCimdClientId(u);
+      for (const e of [`${'a-'.repeat(120)}!.com`, `${'a'.repeat(250)}!`]) {
+        try {
+          parseClientHostPatterns(e);
+        } catch {
+          // refused, as expected
+        }
+      }
+    }
+    expect(performance.now() - t0).toBeLessThan(1000);
+    for (const u of ids) expect(isCimdClientId(u)).toBe(false);
+  });
+});
+
 describe('isCimdClientId', () => {
   it('accepts https URLs with a path', () => {
     for (const u of [
