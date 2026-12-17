@@ -104,6 +104,8 @@ async function withinCap(req: Request, cap: number): Promise<boolean> {
 
 /** The path of a resource page for a form posted to `path`: a trailing action segment (not an id) is dropped. */
 function resourcePath(path: string): string {
+  // Connected apps has one page: every action on it comes back to it.
+  if (/^\/admin\/oauth(\/|$)/.test(path)) return '/admin/oauth';
   const parts = path.split('/').filter((x) => x !== '');
   const last = parts[parts.length - 1] ?? '';
   if (parts.length >= 3 && !/^[a-z]{3}_[a-z2-7]{26}$/.test(last)) parts.pop();

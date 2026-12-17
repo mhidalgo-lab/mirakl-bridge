@@ -10,6 +10,7 @@ import { htmlResponse } from './http.ts';
 import type { PanelGuards, PanelKit } from './middleware.ts';
 import { registerAccountScreens } from './screens/account.ts';
 import { registerAuditScreens } from './screens/audit.ts';
+import { registerOAuthScreens } from './screens/oauth.ts';
 import { registerPeopleScreens } from './screens/people.ts';
 import { registerResourcesScreens } from './screens/resources.ts';
 
@@ -25,5 +26,6 @@ export function registerScreens(app: Hono<{ Variables: AppVariables }>, kit: Pan
   registerResourcesScreens(app, kit, g);
   registerPeopleScreens(app, kit, g);
   registerAuditScreens(app, kit, g);
+  registerOAuthScreens(app, kit, g);
   registerAccountScreens(app, kit, g);
 }

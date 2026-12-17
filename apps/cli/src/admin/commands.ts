@@ -117,6 +117,17 @@ const COLUMNS: Record<string, readonly string[]> = {
   token: ['id', 'kind', 'userId', 'workspaceId', 'name', 'createdAt', 'expiresAt', 'revokedAt', 'lastUsedAt'],
   user: ['id', 'name', 'email', 'role', 'disabledAt', 'createdAt'],
   audit: ['seq', 'at', 'kind', 'action', 'outcome', 'userId', 'workspaceId', 'targetId', 'errorCode'],
+  oauth: [
+    'id',
+    'kind',
+    'name',
+    'verifiedHost',
+    'clientId',
+    'liveDevices',
+    'lastUsedAt',
+    'createdAt',
+    'disabledAt',
+  ],
 };
 const LIST_COLUMNS: Record<string, readonly string[]> = {
   instance: ['id', 'name', 'apiBase'],
@@ -126,6 +137,7 @@ const LIST_COLUMNS: Record<string, readonly string[]> = {
   token: ['id', 'kind', 'userId', 'workspaceId', 'name', 'expiresAt', 'revokedAt'],
   user: ['id', 'name', 'email', 'role', 'disabledAt'],
   audit: ['seq', 'at', 'kind', 'action', 'outcome', 'userId', 'targetId', 'errorCode'],
+  oauth: ['id', 'kind', 'name', 'verifiedHost', 'liveDevices', 'lastUsedAt', 'disabledAt'],
 };
 
 function showList(ctx: Ctx, resource: string, items: Row[]): void {
@@ -713,6 +725,53 @@ export const COMMANDS: Record<string, Command> = {
       const id = await resolve(ctx, 'user', str(p, 'user'), '--user');
       await call(ctx, 'POST', `/users/${id}/unbind`);
       ctx.out('Unbound. Their sessions ended.');
+    },
+  },
+
+  'oauth clients': {
+    flags: {},
+    usage:
+      'oauth clients   (the apps connected with OAuth: kind, verified host, live devices, disabled or not)',
+    async run(ctx, p) {
+      noArgs(p);
+      showList(ctx, 'oauth', await listAll(ctx, '/oauth/clients'));
+    },
+  },
+  'oauth disable': {
+    flags: {},
+    usage: 'oauth disable <client-id>  (revokes every device of the app at once and refuses new connections)',
+    async run(ctx, p) {
+      showOne(ctx, 'oauth', await call(ctx, 'POST', `/oauth/clients/${idArg(p, 'oauth client')}/disable`));
+    },
+  },
+  'oauth enable': {
+    flags: {},
+    usage: 'oauth enable <client-id>  (devices revoked by disabling stay revoked)',
+    async run(ctx, p) {
+      showOne(ctx, 'oauth', await call(ctx, 'POST', `/oauth/clients/${idArg(p, 'oauth client')}/enable`));
+    },
+  },
+  'oauth dcr': {
+    flags: {},
+    usage:
+      'oauth dcr [on|off]  (shows, or with on or off sets, whether apps may register themselves; setting is owner only)',
+    async run(ctx, p) {
+      if (p.positionals.length > 1) throw new UsageError('Give on or off, or nothing to show the setting.');
+      const want = p.positionals[0];
+      if (want !== undefined && want !== 'on' && want !== 'off')
+        throw new UsageError('Give on or off, or nothing to show the setting.');
+      const r = (await (want === undefined
+        ? call(ctx, 'GET', '/oauth/settings')
+        : call(ctx, 'PUT', '/oauth/settings', { dcr: want === 'on' }))) as {
+        dcr: boolean;
+        served: boolean;
+        clientHosts: string[];
+      };
+      if (ctx.json) ctx.out(JSON.stringify(r, null, 2));
+      else
+        ctx.out(
+          `Self-registered apps (DCR): ${r.dcr ? 'on' : 'off'}. OAuth is ${r.served ? 'served' : 'not served'}.`,
+        );
     },
   },
 
