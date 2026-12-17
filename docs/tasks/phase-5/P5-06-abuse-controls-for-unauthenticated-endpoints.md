@@ -1,7 +1,7 @@
 ---
 id: P5-06
 title: Abuse controls for unauthenticated endpoints
-status: todo
+status: doing
 priority: high
 depends: [P5-03]
 adr: [0023]

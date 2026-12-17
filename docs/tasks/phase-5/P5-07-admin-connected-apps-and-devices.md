@@ -1,7 +1,7 @@
 ---
 id: P5-07
 title: Admin: connected apps and devices
-status: todo
+status: doing
 priority: medium
 depends: [P5-04]
 adr: [0023]

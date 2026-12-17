@@ -5,7 +5,8 @@ Owners and admins manage the server in it; every person who can sign in connects
 workspace allows it, stores their own Mirakl key. Everything the panel does is also possible with the admin API and the
 `admin` commands, which stay the way to automate and to recover. Decisions behind it:
 [ADR-0022](../adr/0022-identity-and-admin-panel.md); what it protects and how: the
-[threat model](../THREAT_MODEL.md) (T35 to T37).
+[threat model](../THREAT_MODEL.md) (T35 to T37). Connecting claude.ai, the mobile apps and IDEs with OAuth, and the
+Connected apps screen, are in [Connecting with OAuth](oauth.md).
 
 The panel is server-rendered HTML with a strict Content-Security-Policy, no third-party script, style or font, and it
 works without JavaScript. Sign-in is optional: with no provider configured the panel says "no sign-in configured" and
@@ -213,6 +214,9 @@ the last one is refused.
 | Device token for someone else | no | no | yes (never on a `personal` workspace) |
 | Revoke an admin token (of someone else) | no | no | yes |
 | Audit viewer, CSV export, usage | no | yes | yes |
+| Connected apps: view, disable and enable an app | no | yes | yes |
+| Self-registration (DCR) switch | no | no | yes |
+| Revoke the OAuth connections of your own account | yes | yes | yes |
 
 The rules are those of the admin API: the panel and the API call the same operations, so one role check and one audit row
 apply to both. A change of role takes effect on the next request. The panel refuses a change of your own role.
@@ -220,7 +224,7 @@ apply to both. A change of role takes effect on the next request. The panel refu
 **Re-authentication.** These actions need a sign-in under ten minutes old; otherwise the panel sends the person through the
 provider again and returns them to the form: adding, replacing or deleting an instance or a credential, deleting a
 workspace, turning a data switch on, changing a role, disabling, enabling, erasing or unbinding a person, creating an admin
-or an owner, revoking an admin token, making a device token for someone else, and storing or deleting a personal key. Ending
+or an owner, revoking an admin token, making a device token for someone else, and storing or deleting a personal key, disabling or enabling a connected app and switching self-registration. Ending
 sessions, creating a member, making your own device token and reading pages do not need it. How strong a re-authentication
 is depends on the provider (section 2).
 
@@ -264,11 +268,18 @@ Everyone who is signed in has an **Account** area:
   for Claude Code, Claude Desktop (through `mcp-remote`), VS Code, Cursor, Windsurf and a generic form, and a button that
   makes a **device token**. The token is shown once, on the page that answers the button, and nowhere else (there is no
   redirect, which would put it in a URL). The settings carry a placeholder, not the token.
-- **My devices** lists the person's device tokens (label, workspace, expiry, last use) and revokes them.
+- **My devices** lists the person's device tokens (label, workspace, expiry, last use) and revokes them. Connections
+  made with OAuth are listed here too, marked "Connected app" with the app's name and the address it was verified at.
 - **My keys** stores the person's own Mirakl keys for `personal` workspaces (re-authentication needed).
 - **My sessions** lists and ends the person's browser sessions.
 
-A person can hold 10 live device tokens and make 20 an hour; a token lasts 90 days by default.
+A person can hold 10 live devices (device tokens and OAuth connections together) and make 20 device tokens an hour; a
+device lasts 90 days by default. When OAuth is served, the connect page also says that clients which support it can
+connect with just the address.
+
+**Connected apps** (`/admin/oauth`, owners and admins) lists the apps people have connected with OAuth, disables and
+enables them, shows the refusals of the last 24 hours and holds the owner's switch for apps that register themselves.
+Changes ask for a recent sign-in. See [Connecting with OAuth](oauth.md#5-administering-connected-apps).
 
 ![The Connect page](img/panel/connect.png)
 
@@ -310,6 +321,8 @@ The panel uses the same listener as the MCP endpoints. Expose:
 | `/assets/` | the panel's stylesheet and script (content-hashed, immutable) | everyone who signs in |
 | `/` | redirects to `/account` or the sign-in page | everyone who signs in |
 | `/admin/` | the admin screens, **and** the admin API (`/admin/api/v1/`) and the bootstrap link | owners and admins only |
+| `/.well-known/oauth-protected-resource/` and `/.well-known/oauth-authorization-server` | OAuth metadata | assistants and their servers |
+| `/oauth/` | OAuth: consent page, token, revocation, registration | people (the consent page), assistants and their servers (the rest) |
 
 If you want the administration reachable only from your office network or a VPN, leave `/admin/` unexposed on the public
 proxy: members still sign in and connect through `/auth/`, `/account/` and `/assets/`, and admins use a second route or
@@ -350,5 +363,7 @@ the person has no account and the domain is not in `MB_LOGIN_ALLOW_DOMAINS`; the
 | `MB_OIDC_SCOPES` | scopes, must include `openid` | `openid email profile` |
 | `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD` | Cloudflare Access team and application audience tag | off |
 | `MB_LOGIN_ALLOW_DOMAINS` | email domains whose verified sign-ins become members | none |
+| `MB_OAUTH` | `false` turns OAuth for MCP clients off (it needs at least one provider above) | `true` |
+| `MB_OAUTH_CLIENT_HOSTS` | hosts whose apps may identify themselves by address, comma-separated, `*.example.com` allowed | any public host |
 | `MB_SESSION_IDLE_MINUTES` | idle session limit (5 to 1440) | `30` |
 | `MB_SESSION_MAX_HOURS` | absolute session limit (1 to 168) | `12` |

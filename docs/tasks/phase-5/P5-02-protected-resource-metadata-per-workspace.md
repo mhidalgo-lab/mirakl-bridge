@@ -1,7 +1,7 @@
 ---
 id: P5-02
 title: Protected resource metadata per workspace
-status: todo
+status: doing
 priority: high
 depends: [P5-01]
 adr: [0023]

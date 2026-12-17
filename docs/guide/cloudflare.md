@@ -132,6 +132,29 @@ address is `https://<your-worker>/auth/callback/<provider>`), who may sign in, r
   Worker the team and the application's AUD tag. Do not put `/w/` or `/admin/api/` behind Access.
 - Sessions and identities live in D1; expired sessions are purged by the daily scheduled run with the audit rows.
 
+## OAuth for MCP clients
+
+With at least one sign-in provider configured, the Worker also lets claude.ai, the Claude mobile apps and IDEs connect
+with OAuth instead of a pasted token (see [Connecting with OAuth](oauth.md)). It is on by default and needs nothing
+beyond the sign-in settings above. Two optional `vars` in `apps/worker/wrangler.deploy.jsonc`:
+
+- `MB_OAUTH`: `"false"` turns it off.
+- `MB_OAUTH_CLIENT_HOSTS`: comma-separated host names whose apps may identify themselves by address
+  (`*.example.com` allowed); without it any public host may.
+
+Notes for Workers:
+
+- Web clients call the server from the internet, so use the address clients can reach (`MB_PUBLIC_URL`), preferably a
+  custom domain. The `/.well-known/` and `/oauth/` paths belong to the Worker's route; do not put them behind Cloudflare
+  Access.
+- The metadata, token, revocation and registration endpoints are called by clients without any sign-in. Besides the
+  optional `EDGE_RATE_LIMIT` binding ([limits](cloudflare-limits.md)), add a Cloudflare rate-limiting rule for
+  `/oauth/*` and `/.well-known/*` on your zone; the rule is described in
+  [Connecting with OAuth](oauth.md#9-on-cloudflare-workers).
+- The Cron Trigger's purge also deletes expired OAuth codes and tokens; it uses no extra trigger.
+- A move from `serve` carries the connected apps and the devices but not codes or tokens, so apps connect again once
+  ([section 6](#6-moving-from-serve-to-the-worker)).
+
 ## 3. Add credentials, workspaces and people
 
 Manage the Worker with the remote admin CLI: set `MB_ADMIN_URL` and `MB_ADMIN_TOKEN` and use the same commands as in the
@@ -229,7 +252,9 @@ workspace that uses them fail. Rotation protects the database as it is now, not 
 
 You can export a `serve` database and import it into the Worker's D1 database. People keep their device tokens and
 workspaces (only the address changes); the Mirakl secrets are re-wrapped under the Worker's master key without ever being
-decrypted. The server is stopped while this happens, so plan a short window.
+decrypted. The server is stopped while this happens, so plan a short window. Apps connected with OAuth are exported
+(the apps and their device rows) but their codes and tokens are not, and a new address is a new issuer: people approve
+those apps again once ([Connecting with OAuth](oauth.md)).
 
 1. **Set up the Worker without an owner**, so its database is empty: `pnpm cf:setup --skip-owner-link`. Note the
    master key file it wrote.
@@ -296,6 +321,9 @@ dump you can load into a new `serve` database if you ever need to leave.
   never values (a missing `MB_MASTER_KEY`, a malformed `MB_PUBLIC_URL`, a D1 binding that is not `DB`).
 - **421 `MB_HOST_REFUSED`.** The address you use is not `MB_PUBLIC_URL`. Fix the address, or set `--public-url` and run
   setup again.
+- **A client cannot find the authorization server or fails to connect with OAuth.** Check that
+  `https://<your-address>/.well-known/oauth-protected-resource/w/<workspace>/mcp` answers JSON and that
+  `MB_OAUTH` is not `false`. More in [Connecting with OAuth](oauth.md#11-troubleshooting).
 - **The first-owner link says it is not valid.** It expired, was used, or an owner exists. If nobody has an admin token,
   run `pnpm cf:setup` again (it makes a new link while there is no owner).
 - **`cf:setup` says wrangler is not signed in.** Run the `wrangler login` command from the prerequisites.

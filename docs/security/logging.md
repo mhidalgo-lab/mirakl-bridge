@@ -137,6 +137,16 @@ minimisation), and it is also what limits the log's usefulness for investigating
   Rows hold ids, provider names and codes only: never an email from a refused sign-in, a setup code, a cookie or any
   answer from a provider.
 
+- OAuth for MCP clients (ADR-0023, [guide](../guide/oauth.md)). Kind `auth`: `oauth.consent` (a person approved an app:
+  the person, the workspace, the device made), `oauth.deny`, `oauth.code` (a code was exchanged), `oauth.replay` (a
+  rotated refresh token was used again; the device was revoked), `oauth.revoke` (a token was revoked through the
+  endpoint), `oauth.register` (a self-registered app was made) and `oauth.refused`. `oauth.refused` is throttled: each
+  refusal kind leaves at most one row per client-address bucket and minute, and the row names the kind, not the address.
+  Kind `admin`: `oauth.client.disable`, `oauth.client.enable` (target: the app's row id) and `oauth.dcr.set`, written
+  with the change in one transaction like every admin action. Rows hold ids, app row ids and our own codes only: never a
+  token, a code, a verifier, a client secret, a redirect address or a fetched document. The panel's Connected apps screen
+  counts the `oauth.refused` rows of the last 24 hours by kind.
+
 **Not recorded:** reads of the admin API and of panel pages (who listed users, who read the audit log), failed admin-API
 sign-ins (see the threat model, T14), `/healthz`.
 
@@ -190,7 +200,7 @@ Where an address goes:
 
 `limit_windows` (fixed-window counters), `limit_leases` (concurrency leases, which expire and are removed on the next
 acquire for the same key) and `limit_backoff` (pauses) are keyed by strings that include identifiers: `d:<token id>`,
-`u:<user id>`, `a:<admin token id>`, `ra:<token id>`, `af:<client address>`, `cc:<credential id>`,
+`u:<user id>`, `a:<admin token id>`, `ra:<token id>`, `af:<client address>`, the OAuth namespaces (`<namespace>:<32 hex characters>`, an HMAC of the address, session, app or host: no address or id is readable from them), `cc:<credential id>`,
 `op:<credential id>:<operation code>`, `bo:<credential id>`, and for pass-through `pt:<workspace id>:<user id>`
 inside the credential part. **Expired rows are purged** with the audit purge (at start and every six hours): windows and pauses that ended
 before the purge disappear, so addresses and user ids do not outlive their limit window. Pass-through keys are

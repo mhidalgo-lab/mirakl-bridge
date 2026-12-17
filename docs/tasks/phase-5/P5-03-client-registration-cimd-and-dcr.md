@@ -1,7 +1,7 @@
 ---
 id: P5-03
 title: Client registration: CIMD and DCR
-status: todo
+status: doing
 priority: high
 depends: [P5-01]
 adr: [0023]

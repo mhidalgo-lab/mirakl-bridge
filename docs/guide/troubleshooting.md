@@ -18,5 +18,8 @@ authenticates, and whether a health call and an authenticated read work.
 | `MB_SHOP_NOT_GRANTED` (team server) | The request names a shop outside the shop list of your grant; nothing was sent to Mirakl | Ask for a shop on your list, or ask an administrator to change your grant (`grant update --shop-ids`). |
 | `MB_RATE_LIMITED` (team server) | A limit of the server: yours (per device or per person) or the Mirakl credential's, shared by everyone who uses it. The result names the limit and when to retry | Wait the time given; ask narrower questions. A 429 over HTTP says the same with `Retry-After`. |
 
+Connecting claude.ai, a phone or an IDE with OAuth (a client that cannot find the authorization server, a consent page
+that says the app is not verified, a device limit)? See [Connecting with OAuth, troubleshooting](oauth.md#11-troubleshooting).
+
 Running the team server, or an error that arrives as an HTTP status (`MB_UNAUTHENTICATED`, `MB_HOST_REFUSED`, …)? See the
 [self-hosting guide, troubleshooting](self-hosting.md#17-troubleshooting).

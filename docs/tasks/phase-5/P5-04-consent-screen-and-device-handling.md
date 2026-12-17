@@ -1,7 +1,7 @@
 ---
 id: P5-04
 title: Consent screen and device handling
-status: todo
+status: doing
 priority: high
 depends: [P5-01]
 adr: [0023]
