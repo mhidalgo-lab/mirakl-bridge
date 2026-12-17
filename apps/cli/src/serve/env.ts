@@ -139,21 +139,17 @@ function identityFrom(env: Env, testMode: boolean): IdentityConfig {
   }
 }
 
-/** OAuth for MCP clients (ADR-0023): on by default, served only when sign-in is configured too. */
+/** OAuth for MCP clients (ADR-0023): off unless MB_OAUTH=true, and served only when sign-in is configured too. */
 function oauthFrom(env: Env): OAuthConfig {
   try {
     return {
-      enabled: flagDefaultTrue('MB_OAUTH', env['MB_OAUTH']),
+      enabled: flag('MB_OAUTH', env['MB_OAUTH']),
       clientHosts: parseClientHostPatterns(env['MB_OAUTH_CLIENT_HOSTS']),
     };
   } catch (error) {
     if (error instanceof IdentityConfigError) throw new ConfigError(error.message);
     throw error;
   }
-}
-
-function flagDefaultTrue(name: string, value: string | undefined): boolean {
-  return present(value) ? flag(name, value) : true;
 }
 
 /** Reads and validates the environment. Messages name settings, never values. */

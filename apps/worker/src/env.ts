@@ -216,12 +216,11 @@ function identityFrom(env: WorkerEnv, testMode: boolean): IdentityConfig {
   }
 }
 
-/** OAuth for MCP clients (ADR-0023): on by default, served only when sign-in is configured too. */
+/** OAuth for MCP clients (ADR-0023): off unless MB_OAUTH=true, and served only when sign-in is configured too. */
 function oauthFrom(env: WorkerEnv): OAuthConfig {
-  const value = text(env, 'MB_OAUTH');
   try {
     return {
-      enabled: value === undefined ? true : flag('MB_OAUTH', value),
+      enabled: flag('MB_OAUTH', text(env, 'MB_OAUTH')),
       clientHosts: parseClientHostPatterns(text(env, 'MB_OAUTH_CLIENT_HOSTS')),
     };
   } catch (error) {

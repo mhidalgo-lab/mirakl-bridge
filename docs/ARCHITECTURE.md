@@ -109,7 +109,7 @@ admin API and the panel.
 
 The same app is also an OAuth 2.1 authorization server and the protected resource of every workspace endpoint, built on
 the panel's sessions and CSRF. Contracts: [ADR-0023](adr/0023-oauth-for-mcp-clients.md); operation:
-[OAuth guide](guide/oauth.md). It is served when a sign-in provider is enabled and `MB_OAUTH` is not `false`; otherwise
+[OAuth guide](guide/oauth.md). It is served when a sign-in provider is enabled and `MB_OAUTH` is `true`; otherwise
 its paths answer 404.
 
 ```

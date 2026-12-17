@@ -6,6 +6,12 @@ const KEY = 'v1:Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5';
 const base = { MB_PUBLIC_URL: 'https://bridge.example.test', MB_MASTER_KEY: KEY };
 
 describe('parseWorkerEnv', () => {
+  it('keeps OAuth for MCP clients off unless MB_OAUTH is true (owner decision 5)', () => {
+    expect(parseWorkerEnv(base).app.oauth).toEqual({ enabled: false, clientHosts: [] });
+    expect(parseWorkerEnv({ ...base, MB_OAUTH: true }).app.oauth?.enabled).toBe(true);
+    expect(() => parseWorkerEnv({ ...base, MB_OAUTH_CLIENT_HOSTS: 'not a host' })).toThrow(WorkerConfigError);
+  });
+
   it('reads the settings and fills the serve defaults', () => {
     const c = parseWorkerEnv({ ...base, DB: {} as never, OTHER_BINDING: 1 });
     expect(c.app.publicUrl).toBe('https://bridge.example.test');

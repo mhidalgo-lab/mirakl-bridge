@@ -1,6 +1,6 @@
 # ADR-0023: OAuth 2.1 for MCP clients (Phase 5)
 
-- Status: accepted
+- Status: accepted (amended after the Phase 5 review, `docs/security/phase-5-review.md`: OAuth is off unless `MB_OAUTH=true` (owner decision 5); refusals after the client is verified render a page instead of redirecting; the per-client token limit is per client and address; consent forms are single use; see "Amendments")
 - Date: 2026-12-17
 
 ## Context
@@ -23,7 +23,7 @@ credential kind.
 **Roles.** The team server is both the authorization server and the protected resource. The issuer is the origin of
 `MB_PUBLIC_URL` (no path). Each workspace endpoint `/w/<slug>/mcp` is its own resource; a token opens exactly one
 workspace for one person, like a device token. OAuth is served when at least one sign-in provider is enabled (ADR-0022)
-and `MB_OAUTH` is not `false`; otherwise every path below answers 404 and nothing else changes. Device tokens (`mbd_`)
+and `MB_OAUTH` is `true`; otherwise every path below answers 404 and nothing else changes. Device tokens (`mbd_`)
 keep working beside OAuth.
 
 **URLs** (amending ADR-0018 and ADR-0022):
@@ -162,7 +162,7 @@ OAuth devices with their own devices, with the client's name and verified host, 
 `GET /admin/api/v1/oauth/clients`, `POST /admin/api/v1/oauth/clients/<id>/disable` and `…/enable`,
 `GET /admin/api/v1/oauth/settings` and `PUT /admin/api/v1/oauth/settings` (`{ "dcr": boolean }`, owner only).
 
-**Environment** (`serve` and the Worker): `MB_OAUTH` (default `true`; `false` turns OAuth off), `MB_OAUTH_CLIENT_HOSTS`
+**Environment** (`serve` and the Worker): `MB_OAUTH` (default `false`; `true` turns OAuth on), `MB_OAUTH_CLIENT_HOSTS`
 (optional CIMD host allowlist). Lifetimes and caps are fixed defaults in this version, not settings.
 
 **Storage** (migration 4): `oauth_clients` (`id`, `client_id` unique, `kind` `cimd`|`dcr`, `name`, `redirect_uris`
@@ -182,6 +182,23 @@ redirect URI or a fetched document.
 suite where the MCP SDK's client discovers, authorizes through the consent page, calls tools, refreshes and is
 revoked, against `serve` with the fake identity provider and the fake marketplace (P5-08). Real clients are checked by
 the maintainer and listed with date and version in the compatibility matrix.
+
+## Amendments (Phase 5 review, 2026-12-17)
+
+- **Off by default** (owner decision 5): `MB_OAUTH` defaults to `false`, so an upgrade never adds the endpoints by itself.
+- **No redirect without a click on refusals.** After the client and its redirect address are verified, refusals of
+  `GET /oauth/authorize` (no grant on the workspace, a bad `response_type`, PKCE or `resource`, DCR off) render an error
+  page with a "Return to …" link that carries `error`, `state` and `iss`; only Approve and Deny redirect by themselves.
+  Redirect addresses refuse operating-system handler schemes too (`ms-*`, `search-ms`, `shell`, `jar`, `intent` and
+  others).
+- **Limits.** The per-client limit of the token and revocation endpoints is kept per client and client address (one
+  address can no longer throttle a shared public client); without a usable address it falls back to the client alone.
+  Registration and authorization counters use one shared bucket when there is no address. A session may make the server
+  fetch at most 10 new client metadata documents per 10 minutes.
+- **Single-use consent.** The sealed request carries a nonce spent by the first decision.
+- **Storage.** The sealed grace pair is cleared as soon as its window ends. Codes are kept until the dead-retention
+  cutoff, so a late second use still revokes the device. Only DCR apps never approved are purged after 24 hours; enabled
+  CIMD apps without devices are purged with the retention cutoff. Both kinds of code reuse write `oauth.replay`.
 
 ## Consequences
 

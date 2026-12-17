@@ -755,7 +755,7 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD` | Cloudflare Access sign-in | off |
 | `MB_LOGIN_ALLOW_DOMAINS` | email domains whose verified sign-ins become members automatically | none |
 | `MB_SESSION_IDLE_MINUTES`, `MB_SESSION_MAX_HOURS` | panel session limits | `30`, `12` |
-| `MB_OAUTH` | `false` turns OAuth for MCP clients off (served only with at least one sign-in provider) | `true` |
+| `MB_OAUTH` | `true` turns OAuth for MCP clients on (served only with at least one sign-in provider) | `false` |
 | `MB_OAUTH_CLIENT_HOSTS` | host names whose apps may identify themselves by address (`*.example.com` allowed); others are refused | any public host |
 
 The sign-in settings are explained in the [admin panel guide](admin-panel.md#settings-reference), the OAuth settings in

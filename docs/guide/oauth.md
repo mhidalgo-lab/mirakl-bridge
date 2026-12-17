@@ -32,7 +32,7 @@ credential kind.
 - For a web client (claude.ai) the address must be reachable from that service's servers, not only from your network:
   the client's servers fetch the metadata and call the token endpoint. A server on a private network works for clients
   that run on the person's own computer (an IDE, Claude Code), because their requests come from there.
-- `MB_OAUTH` is not `false` (it is on by default).
+- `MB_OAUTH=true` (OAuth is off by default, so an upgrade never turns it on by itself).
 - The proxy in front must pass the OAuth paths ([section 8](#8-behind-a-reverse-proxy)).
 
 ## 3. How a member connects
@@ -227,7 +227,7 @@ Lifetimes and caps are fixed in this version; they are not settings.
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
-| The client says it cannot find an authorization server, or reports a 404 on discovery | `MB_PUBLIC_URL` is wrong or not reachable from the client's servers; the proxy blocks `/.well-known/`; OAuth is off (`MB_OAUTH=false`) or no sign-in provider is enabled | Open `https://<server>/.well-known/oauth-protected-resource/w/<slug>/mcp` in a browser: it must answer JSON naming the server as `authorization_servers`. Fix the proxy, the public address or the provider. |
+| The client says it cannot find an authorization server, or reports a 404 on discovery | `MB_PUBLIC_URL` is wrong or not reachable from the client's servers; the proxy blocks `/.well-known/`; OAuth is off (`MB_OAUTH` is not `true`) or no sign-in provider is enabled | Open `https://<server>/.well-known/oauth-protected-resource/w/<slug>/mcp` in a browser: it must answer JSON naming the server as `authorization_servers`. Fix the proxy, the public address or the provider. |
 | A 401 from the MCP endpoint with a `WWW-Authenticate` header | Normal: it tells the client where to start | Nothing to do. Without the header OAuth is off. |
 | The consent page says "not verified" and the name looks like a known product | A self-registered app (DCR) | Deny, unless you just started it. An owner can turn the switch off, or disable the app. |
 | "The app could not be verified" | The client's address is not in `MB_OAUTH_CLIENT_HOSTS`, the document could not be fetched in time, is too large, is not valid, or the host is a private address | Check the allow-list and the client's published document. Retry once; an unreachable document is refused, not guessed. |
@@ -250,8 +250,8 @@ For other errors see [troubleshooting](troubleshooting.md) and the
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `MB_OAUTH` | `false` turns OAuth off (every OAuth path answers 404, device tokens are unaffected) | `true` |
+| `MB_OAUTH` | `true` turns OAuth on; otherwise every OAuth path answers 404 and device tokens are unaffected | `false` |
 | `MB_OAUTH_CLIENT_HOSTS` | comma-separated host names whose apps may be fetched; `*.example.com` for a domain and its subdomains | any public host |
 
-OAuth is served only when `MB_OAUTH` is not `false` **and** at least one sign-in provider is enabled. The self-registration
+OAuth is served only when `MB_OAUTH` is `true` **and** at least one sign-in provider is enabled. The self-registration
 switch is not an environment variable: it is an owner setting in the panel.

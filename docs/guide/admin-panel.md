@@ -363,7 +363,7 @@ the person has no account and the domain is not in `MB_LOGIN_ALLOW_DOMAINS`; the
 | `MB_OIDC_SCOPES` | scopes, must include `openid` | `openid email profile` |
 | `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD` | Cloudflare Access team and application audience tag | off |
 | `MB_LOGIN_ALLOW_DOMAINS` | email domains whose verified sign-ins become members | none |
-| `MB_OAUTH` | `false` turns OAuth for MCP clients off (it needs at least one provider above) | `true` |
+| `MB_OAUTH` | `true` turns OAuth for MCP clients on (it needs at least one provider above) | `false` |
 | `MB_OAUTH_CLIENT_HOSTS` | hosts whose apps may identify themselves by address, comma-separated, `*.example.com` allowed | any public host |
 | `MB_SESSION_IDLE_MINUTES` | idle session limit (5 to 1440) | `30` |
 | `MB_SESSION_MAX_HOURS` | absolute session limit (1 to 168) | `12` |

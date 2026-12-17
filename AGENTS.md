@@ -21,7 +21,7 @@ Rules for anyone changing this repository, human or coding agent. They hold unle
 | `scripts/` | Repository checks, release, evals, smoke tests, `check:guide`. |
 | `docs/` | Roadmap, architecture, ADRs, research, threat model, security inventories, guides, task files. |
 
-In progress (docs/ROADMAP.md): OAuth 2.1 for MCP clients (Phase 5, ADR-0023).
+Built (docs/ROADMAP.md): OAuth 2.1 for MCP clients (Phase 5, ADR-0023; off unless `MB_OAUTH=true`).
 
 ## Commands
 

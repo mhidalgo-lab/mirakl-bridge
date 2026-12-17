@@ -135,10 +135,10 @@ address is `https://<your-worker>/auth/callback/<provider>`), who may sign in, r
 ## OAuth for MCP clients
 
 With at least one sign-in provider configured, the Worker also lets claude.ai, the Claude mobile apps and IDEs connect
-with OAuth instead of a pasted token (see [Connecting with OAuth](oauth.md)). It is on by default and needs nothing
-beyond the sign-in settings above. Two optional `vars` in `apps/worker/wrangler.deploy.jsonc`:
+with OAuth instead of a pasted token (see [Connecting with OAuth](oauth.md)). It is off until you turn it on, and needs
+nothing beyond the sign-in settings above. Two `vars` in `apps/worker/wrangler.deploy.jsonc`:
 
-- `MB_OAUTH`: `"false"` turns it off.
+- `MB_OAUTH`: `"true"` turns it on.
 - `MB_OAUTH_CLIENT_HOSTS`: comma-separated host names whose apps may identify themselves by address
   (`*.example.com` allowed); without it any public host may.
 
@@ -323,7 +323,7 @@ dump you can load into a new `serve` database if you ever need to leave.
   setup again.
 - **A client cannot find the authorization server or fails to connect with OAuth.** Check that
   `https://<your-address>/.well-known/oauth-protected-resource/w/<workspace>/mcp` answers JSON and that
-  `MB_OAUTH` is not `false`. More in [Connecting with OAuth](oauth.md#11-troubleshooting).
+  `MB_OAUTH` is `true`. More in [Connecting with OAuth](oauth.md#11-troubleshooting).
 - **The first-owner link says it is not valid.** It expired, was used, or an owner exists. If nobody has an admin token,
   run `pnpm cf:setup` again (it makes a new link while there is no owner).
 - **`cf:setup` says wrangler is not signed in.** Run the `wrangler login` command from the prerequisites.

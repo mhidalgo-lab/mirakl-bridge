@@ -8,7 +8,7 @@ the app on a consent page, and the connection appears as a device they can revok
 (`S256`), resource indicators, protected resource and authorization server metadata, access tokens for one hour and
 refresh tokens that rotate on every use (a replayed one revokes the connection). Apps identify themselves by the address
 of a client metadata document; Dynamic Client Registration exists but is off until an owner turns it on in the panel.
-New settings: `MB_OAUTH` (default `true`; `false` turns OAuth off) and `MB_OAUTH_CLIENT_HOSTS` (optional allow-list of
+New settings: `MB_OAUTH` (default `false`: set it to `true` to turn OAuth on, so an upgrade changes nothing by itself) and `MB_OAUTH_CLIENT_HOSTS` (optional allow-list of
 hosts whose apps may be fetched). OAuth is served only when a sign-in provider is configured; with none, nothing changes,
 and device tokens keep working. New panel screen, Connected apps (`/admin/oauth`), connected apps listed with the
 person's devices, and new commands `mirakl-bridge admin oauth clients|disable|enable|dcr`. A database migration (4) adds
