@@ -114,3 +114,4 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P9-06: ASVS L2 mapping and OpenSSF Best Practices](phase-9/P9-06-asvs-l2-mapping-and-openssf-best-practices.md) | todo |
 | [P9-07: Release verification guide and signed releases](phase-9/P9-07-release-verification-guide-and-signed-releases.md) | todo |
 | [P9-08: Launch checklist and 1.0.0](phase-9/P9-08-launch-checklist-and-1-0-0.md) | todo |
+| [P9-09: Dependency updates release themselves](phase-9/P9-09-dependency-updates-release-themselves.md) | done |

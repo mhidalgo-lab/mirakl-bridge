@@ -1,5 +1,7 @@
 # Release (docs/dev/releasing.md). Off until the repository variable MB_RELEASE_ENABLED is 'true'.
-#   plan      pending changesets → open the version PR; an unpublished version → build and publish; else nothing
+#   plan      pending changesets, or a released version whose shipped dependencies or Docker runtime image changed
+#             since its tag (Renovate PRs carry no changeset) → open the version PR; an unpublished version → build
+#             and publish; else nothing
 #   build     lint, test, pack, checksums (no credentials)
 #   publish   npm staged publish with provenance (trusted publishing, approval in the `release` environment and on
 #             npmjs.com), then the GitHub Release
@@ -39,8 +41,12 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - id: plan
+        # Explicit bash enables pipefail, so a failing plan fails the step instead of passing with empty outputs.
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }} # gh release view: is the GitHub Release there yet?
+          # gh release view (is the GitHub Release there yet?) and, once released, the manifests and Dockerfile at the
+          # release tag through the contents API (read-only).
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/release.ts plan | tee -a "$GITHUB_OUTPUT"
 
   version:
@@ -66,6 +72,13 @@ jobs:
           package-manager-cache: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
+      # Renovate merges runtime dependency updates without a changeset: list the ones the package ships (and the Docker
+      # runtime image) since the last release in a changeset that `pnpm version-packages` consumes below. Reads files
+      # at the release tag through the contents API with the job token; writes nothing when none changed.
+      - name: Changeset for shipped dependency updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.ts dependency-changeset
       - uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           script: pnpm version-packages
