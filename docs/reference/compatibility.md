@@ -22,13 +22,35 @@ Result values: `ok`, `fails (note)`, `n/a`, `to verify` (not yet checked). Real 
 | VS Code | to verify | to verify | to verify | to verify | to verify | | to verify |
 | Cursor | to verify | to verify | to verify | to verify | to verify | | to verify |
 | MCP Inspector | to verify | to verify | to verify | to verify | to verify | | to verify |
-| MCP TypeScript SDK client (automated, e2e suite) | `@modelcontextprotocol/client` 2.4.0 | CIMD | automated (e2e/oauth) | automated (e2e/oauth) | automated (e2e/oauth) | Runs in CI against `serve`, the fake identity provider and the fake marketplace. | 2026-12-17 |
+| MCP TypeScript SDK client (automated) | `@modelcontextprotocol/client` 2.4.0 | CIMD, and DCR with a confidential client | ok (`packages/http-app/test/e2e/oauth-sdk-client.test.ts`) | ok (same file) | ok (same file) | Runs in `pnpm test`, in process against the app, the fake identity provider and the fake marketplace; the Worker project runs it on D1 too. The SDK accepts only `https` client metadata addresses, so the loopback `http` test-mode addresses are covered by the server's own tests. | 2026-12-17 |
 
 ## What the automated row covers
 
-The OAuth end-to-end suite uses the MCP TypeScript SDK's own client. It discovers the protected resource and the
-authorization server, authorizes through the real consent page (signing in with the fake identity provider), calls
-tools, refreshes its tokens, and is revoked.
+`packages/http-app/test/e2e/oauth-sdk-client.test.ts` uses the MCP TypeScript SDK's own client
+(`StreamableHTTPClientTransport` with an `OAuthClientProvider`, and the `auth()` helper). The SDK does the work a
+client does; the test plays the person (sign in with the fake identity provider, read the consent page, approve) and
+the clock. It checks that:
+
+- an unauthenticated call gets a 401 whose `WWW-Authenticate` points to the protected resource metadata, and the SDK
+  follows it: resource metadata, authorization server metadata, then registration by client metadata document (no
+  `/oauth/register` request) with PKCE `S256` and the `resource` parameter;
+- after approval the SDK exchanges the code, lists tools and calls `whoami` and `search_orders` against the fake
+  marketplace;
+- when the access token has expired (the server clock moves an hour) the SDK refreshes on its own after the 401 and the
+  call goes through;
+- two SDK instances refreshing with the same refresh token at once get the same new pair, and the old refresh token
+  used after the 30 second grace window is refused and revokes the family;
+- revoking the refresh token (RFC 7009) or the device in storage makes the next call fail with `UnauthorizedError`,
+  and the SDK drops its tokens and asks to connect again;
+- with the owner's DCR switch off the SDK cannot register; with it on, a confidential client (`client_secret_basic`)
+  registers, connects and refreshes, a wrong secret is refused, and turning the switch off leaves connected clients
+  working but closes registration.
+
+`apps/worker/test/oauth.test.ts` runs the same core flow on the Worker under workerd with D1: the Worker's own boot
+(`MB_OAUTH`, the OIDC variables, migration 4), sign-in through the fake identity provider, authorize, consent, token,
+an MCP call, refresh with grace, replay and revocation, driven over plain HTTP. The Worker project also runs the SDK
+suite and the OAuth flow and token suites on D1.
+
 It shows that the server follows the specification as that SDK reads it. It does not show that any product behaves
 the same; that is what the other rows are for. The SDK version in the row is the one pinned in the root `package.json`
 (`devDependencies`); change the row when the dependency changes.
@@ -78,6 +100,8 @@ is where its fix belongs.
 ```sh
 pnpm install
 pnpm test                 # unit, in-memory MCP, stdio and OAuth end-to-end suites
+pnpm exec vitest run packages/http-app/test/e2e                 # the SDK client suite alone
+pnpm exec vitest run --project worker apps/worker/test/oauth.test.ts   # the Worker flow under workerd
 ```
 
 The suite is part of the normal test run and needs no network access: the identity provider, the marketplace and the
