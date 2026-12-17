@@ -114,6 +114,24 @@ export {
   type UsagePageProps,
   type UsageTable,
 } from './screens/audit.tsx';
+export {
+  ConsentPage,
+  type ConsentPageProps,
+  consentPage,
+  DECISION_FIELD,
+  OAUTH_ERROR_CODES,
+  OAuthAdminPage,
+  type OAuthAdminProps,
+  type OAuthClientRow,
+  OAuthErrorPage,
+  type OAuthPageError,
+  oauthAdminPage,
+  oauthClientLabel,
+  oauthErrorPage,
+  oauthPages,
+  REQUEST_FIELD,
+  sanitizeClientName,
+} from './screens/oauth.tsx';
 export * from './screens/people.tsx';
 export * as resources from './screens/resources.tsx';
 export {
