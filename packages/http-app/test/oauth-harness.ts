@@ -171,15 +171,24 @@ export async function token(
   return { status: res.status, json, res };
 }
 
-export const exchange = (p: Panel, g: Granted, extra: Record<string, string> = {}) =>
-  token(p, {
-    grant_type: 'authorization_code',
-    client_id: CLIENT_ID,
-    code: g.code,
-    redirect_uri: REDIRECT,
-    code_verifier: g.verifier,
-    ...extra,
-  });
+export const exchange = (
+  p: Panel,
+  g: Granted,
+  extra: Record<string, string> = {},
+  headers: Record<string, string> = {},
+) =>
+  token(
+    p,
+    {
+      grant_type: 'authorization_code',
+      client_id: CLIENT_ID,
+      code: g.code,
+      redirect_uri: REDIRECT,
+      code_verifier: g.verifier,
+      ...extra,
+    },
+    headers,
+  );
 
 export const refresh = (p: Panel, refreshToken: string, extra: Record<string, string> = {}) =>
   token(p, { grant_type: 'refresh_token', client_id: CLIENT_ID, refresh_token: refreshToken, ...extra });

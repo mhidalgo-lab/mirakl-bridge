@@ -26,12 +26,12 @@ export function mountRegister(app: OAuthApp, kit: OAuthKit): void {
     const now = deps.clock.now();
     try {
       const bucket = bucketOf(deps, c.req.raw, c.env);
-      if (bucket !== undefined) {
-        const h = await hit(deps, 'oa-reg', bucket, OAUTH_LIMITS.registerPerHour, WINDOWS.hour, now);
-        if (!h.allowed) {
-          await recordRefusal(deps, 'rate_limited_register', bucket, now, requestId);
-          return rateLimited(h.retryAfterSeconds);
-        }
+      // Without a usable address every caller shares the `none` bucket: registration cannot be flooded through a proxy
+      // the host does not trust (the cost is that those callers then share the 10 an hour).
+      const h = await hit(deps, 'oa-reg', bucket ?? 'none', OAUTH_LIMITS.registerPerHour, WINDOWS.hour, now);
+      if (!h.allowed) {
+        await recordRefusal(deps, 'rate_limited_register', bucket, now, requestId);
+        return rateLimited(h.retryAfterSeconds);
       }
       if (!isJsonType(c.req.header('content-type')))
         return oauthError('invalid_client_metadata', { status: 415, description: 'Send application/json.' });

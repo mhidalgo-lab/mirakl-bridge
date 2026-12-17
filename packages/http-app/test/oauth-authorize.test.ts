@@ -210,12 +210,20 @@ describe('client documents', () => {
   it('limits fetches to 20 a minute per client host, and records one refusal row', async () => {
     const { p, ada, clients } = await scene();
     const { challenge } = await pkce();
+    // Each session may fetch 10 new client ids in 10 minutes, so three sessions are needed to reach the host's 20.
+    const browsers = [ada];
+    for (let k = 0; k < 2; k++) {
+      const b = p.browser();
+      await b.signIn('oidc', ADA);
+      browsers.push(b);
+    }
     let last = 0;
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 22 && last !== 429; i++) {
       const id = `https://client.example.test/c${i}.json`;
       clients.set(id, defaultDoc(id));
-      last = (await ada.fetch(authorizePath(challenge, { clientId: id }))).status;
-      if (last === 429) break;
+      last = (
+        await (browsers[Math.floor(i / 10)] as typeof ada).fetch(authorizePath(challenge, { clientId: id }))
+      ).status;
     }
     expect(last).toBe(429);
     expect(clients.fetched).toHaveLength(20);
@@ -226,10 +234,13 @@ describe('client documents', () => {
   });
 });
 
-describe('after the client is trusted: redirects back with error, state and iss', () => {
-  const expectRedirect = (location: string | null, error: string) => {
-    expect(location).not.toBeNull();
-    const u = new URL(location ?? '');
+describe('after the client is trusted: an error page with a way back, never an automatic redirect', () => {
+  /** The "Return to" link of an error page: its address, with the RFC 6749 error fields. */
+  const returnLink = (r: { status: number; location: string | null; text: string }, error: string) => {
+    expect(r.location).toBeNull();
+    expect(r.text).toContain('Return to app.example.test');
+    const href = /<a class="button" href="([^"]*)"/.exec(r.text)?.[1] ?? '';
+    const u = new URL(href.replace(/&amp;/g, '&'));
     expect(`${u.origin}${u.pathname}`).toBe(REDIRECT);
     expect(u.searchParams.get('error')).toBe(error);
     expect(u.searchParams.get('state')).toBe('st-123');
@@ -241,19 +252,17 @@ describe('after the client is trusted: redirects back with error, state and iss'
     const { challenge } = await pkce();
     for (const responseType of ['token', 'id_token', 'code token']) {
       const r = await ada.fetch(authorizePath(challenge, { responseType }));
-      expect(r.status).toBe(303);
-      expectRedirect(r.location, 'unsupported_response_type');
+      expect(r.status).toBe(400);
+      returnLink(r, 'unsupported_response_type');
     }
-    const none = await ada.fetch(authorizePath(challenge, { responseType: null }));
-    expectRedirect(none.location, 'invalid_request');
+    returnLink(await ada.fetch(authorizePath(challenge, { responseType: null })), 'invalid_request');
   });
 
   it('requires an S256 PKCE challenge', async () => {
     const { ada } = await scene();
     const { challenge } = await pkce();
     for (const o of [{ challenge: null }, { method: 'plain' }, { method: null }, { challenge: 'short' }]) {
-      const r = await ada.fetch(authorizePath(challenge, o));
-      expectRedirect(r.location, 'invalid_request');
+      returnLink(await ada.fetch(authorizePath(challenge, o)), 'invalid_request');
     }
   });
 
@@ -266,8 +275,7 @@ describe('after the client is trusted: redirects back with error, state and iss'
       `${ORIGIN}/w/harbor-lane/mcp/`,
       `${ORIGIN}/admin`,
     ]) {
-      const r = await ada.fetch(authorizePath(challenge, { resource }));
-      expectRedirect(r.location, 'invalid_target');
+      returnLink(await ada.fetch(authorizePath(challenge, { resource })), 'invalid_target');
     }
   });
 
@@ -275,9 +283,36 @@ describe('after the client is trusted: redirects back with error, state and iss'
     const { p, ada } = await scene();
     await p.seed({ slug: 'other-ws', email: 'someone@example.test' });
     const { challenge } = await pkce();
+    const texts: string[] = [];
     for (const slug of ['other-ws', 'no-such-ws']) {
       const r = await ada.fetch(authorizePath(challenge, { resource: `${ORIGIN}/w/${slug}/mcp` }));
-      expectRedirect(r.location, 'access_denied');
+      expect(r.status).toBe(403);
+      returnLink(r, 'access_denied');
+      texts.push(r.text.replace(/csrf[^<]*/g, ''));
+    }
+    expect(texts[0]).toBe(texts[1]);
+  });
+
+  it('does not redirect for any error, whatever the registered address (S2: no open redirect for a CIMD host)', async () => {
+    const { ada, clients } = await scene();
+    const { challenge } = await pkce();
+    for (const [n, uri] of [
+      'https://evil.example.test/steal',
+      'cursor://cb',
+      'com.example.app:/cb',
+    ].entries()) {
+      const cid = `https://evil.example.test/meta${n}.json`;
+      clients.set(cid, defaultDoc(cid, { redirect_uris: [uri] }));
+      for (const o of [
+        { responseType: 'token' },
+        { resource: `${ORIGIN}/w/nonexistent/mcp` },
+        { method: 'plain' },
+      ]) {
+        const r = await ada.fetch(authorizePath(challenge, { clientId: cid, redirectUri: uri, ...o }));
+        expect(r.status).toBeGreaterThanOrEqual(400);
+        expect(r.location, `${uri} ${r.status}`).toBeNull();
+        expect(r.text, `${uri} ${r.status} ${JSON.stringify(o)}`).toContain('Return to');
+      }
     }
   });
 
@@ -296,11 +331,21 @@ describe('after the client is trusted: redirects back with error, state and iss'
     expect(reg.kind).toBe('dcr');
     const { challenge } = await pkce();
     const path = authorizePath(challenge, { clientId: 'dcr_AAAAAAAAAAAAAAAAAAAAAA' });
-    expectRedirect((await ada.fetch(path)).location, 'unauthorized_client');
+    const off = await ada.fetch(path);
+    expect(off.status).toBe(403);
+    returnLink(off, 'unauthorized_client');
     await p.storage.settings.set('oauth.dcr', 'on');
     const page = await ada.fetch(path);
     expect(page.status).toBe(200);
     expect(page.text).toContain('not verified');
+  });
+
+  it('accepts a state with spaces and hands it back', async () => {
+    const { ada } = await scene();
+    const { challenge } = await pkce();
+    const r = await ada.fetch(authorizePath(challenge, { state: 'a b c', responseType: 'token' }));
+    const href = (/<a class="button" href="([^"]*)"/.exec(r.text)?.[1] ?? '').replace(/&amp;/g, '&');
+    expect(new URL(href).searchParams.get('state')).toBe('a b c');
   });
 });
 

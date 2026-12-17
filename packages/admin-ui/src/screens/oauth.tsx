@@ -189,6 +189,7 @@ export type OAuthPageError =
   | 'client_disabled'
   | 'dcr_disabled'
   | 'request_expired'
+  | 'access_denied'
   | 'device_cap'
   | 'oauth_disabled'
   | 'rate_limited';
@@ -200,6 +201,7 @@ export const OAUTH_ERROR_CODES: readonly OAuthPageError[] = Object.freeze([
   'client_disabled',
   'dcr_disabled',
   'request_expired',
+  'access_denied',
   'device_cap',
   'oauth_disabled',
   'rate_limited',
@@ -230,6 +232,10 @@ const ERROR_COPY: Readonly<Record<OAuthPageError, { readonly title: string; read
     title: 'This form expired',
     text: 'The consent form is only valid for a few minutes. Nothing was shared. Start again from the app.',
   },
+  access_denied: {
+    title: 'You do not have access to this workspace',
+    text: 'Nothing was shared. Ask an admin of this server for access, or go back to the app.',
+  },
   device_cap: {
     title: 'You have reached the limit of 10 devices',
     text: 'Nothing was shared. Revoke a device you no longer use, then try again from the app.',
@@ -244,7 +250,17 @@ const ERROR_COPY: Readonly<Record<OAuthPageError, { readonly title: string; read
   },
 };
 
-export function OAuthErrorPage(props: { readonly code: OAuthPageError }): JSX.Element {
+/** Where an error page may send the person back to: the app's registered address, with the RFC 6749 error fields. */
+export interface OAuthReturnLink {
+  readonly href: string;
+  /** What the person sees: the host, "this computer" or the scheme. */
+  readonly label: string;
+}
+
+export function OAuthErrorPage(props: {
+  readonly code: OAuthPageError;
+  readonly returnTo?: OAuthReturnLink | undefined;
+}): JSX.Element {
   // An unknown code (a caller's mistake) falls back to the generic one rather than echoing anything.
   const copy = ERROR_COPY[props.code] ?? ERROR_COPY.invalid_request;
   return (
@@ -260,6 +276,13 @@ export function OAuthErrorPage(props: { readonly code: OAuthPageError }): JSX.El
       ) : (
         <p>
           <a href="/">Back to the start</a>
+        </p>
+      )}
+      {props.returnTo === undefined ? null : (
+        <p>
+          <a class="button" href={props.returnTo.href} rel="noreferrer">
+            Return to {props.returnTo.label}
+          </a>
         </p>
       )}
     </Layout>
@@ -439,7 +462,8 @@ export function OAuthAdminPage(props: OAuthAdminProps): JSX.Element {
 
 export const oauthPages = {
   consent: (p: ConsentPageProps): string => renderPage(<ConsentPage {...p} />),
-  error: (p: { readonly code: OAuthPageError }): string => renderPage(<OAuthErrorPage {...p} />),
+  error: (p: { readonly code: OAuthPageError; readonly returnTo?: OAuthReturnLink | undefined }): string =>
+    renderPage(<OAuthErrorPage {...p} />),
   admin: (p: OAuthAdminProps): string => renderPage(<OAuthAdminPage {...p} />),
 };
 

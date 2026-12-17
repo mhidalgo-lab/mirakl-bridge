@@ -327,22 +327,61 @@ describe('the authentication-failure limit and request limits', () => {
       }
     }
     expect(last).toBe(429);
-    const b = await scene();
-    const first = await exchange(b.p, await grant(b.ada));
-    expect(first.status).toBe(200);
-    let seen = 0;
+  });
+
+  it('charges the per-client limit to the caller address: a stranger cannot lock a public client out (S1)', async () => {
+    const b = await scene({
+      config: {
+        rateLimits: {
+          perUserPerMinute: 1000,
+          perDevicePerMinute: 1000,
+          perAdminPerMinute: 100,
+          authFailuresPerMinute: 1000,
+        },
+      },
+    });
+    const g = await grant(b.ada);
+    let seen = -1;
     for (let i = 0; i < 70; i++) {
-      const viaOtherIp = await token(
+      const junk = await token(
         b.p,
         { grant_type: 'refresh_token', client_id: CLIENT_ID, refresh_token: `mbr_${'y'.repeat(43)}` },
-        { 'x-test-ip': `198.51.100.${(i % 200) + 30}` },
+        { 'x-test-ip': '198.51.100.40' },
       );
-      if (viaOtherIp.status === 429) {
+      if (junk.status === 429) {
         seen = i;
         break;
       }
     }
-    expect(seen).toBeGreaterThan(0);
+    expect(seen).toBe(60);
+    // Junk from many other addresses, then the real exchange from a fresh one.
+    for (let i = 0; i < 100; i++) {
+      const r = await token(
+        b.p,
+        { grant_type: 'refresh_token', client_id: CLIENT_ID, refresh_token: `mbr_${'z'.repeat(43)}` },
+        { 'x-test-ip': `198.51.100.${(i % 50) + 100}` },
+      );
+      expect(r.status).not.toBe(429);
+    }
+    expect((await exchange(b.p, g, {}, { 'x-test-ip': '203.0.113.77' })).status).toBe(200);
+  });
+
+  it('without a usable address all callers of a client share the per-client counter', async () => {
+    const b = await scene({ clientAddress: () => undefined });
+    await grant(b.ada); // stores the client row
+    let seen = -1;
+    for (let i = 0; i < 70; i++) {
+      const r = await token(b.p, {
+        grant_type: 'refresh_token',
+        client_id: CLIENT_ID,
+        refresh_token: `mbr_${'y'.repeat(43)}`,
+      });
+      if (r.status === 429) {
+        seen = i;
+        break;
+      }
+    }
+    expect(seen).toBe(60);
   });
 });
 
