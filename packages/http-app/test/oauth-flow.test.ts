@@ -94,7 +94,7 @@ describe('the authorization-code flow', () => {
     ).toBeUndefined();
     expect((await refresh(p, r2)).json['error']).toBe('invalid_grant');
     // Unknown and malformed tokens are 200 as well (RFC 7009).
-    for (const t of ['mbo_' + 'x'.repeat(43), 'garbage', r1]) {
+    for (const t of [`mbo_${'x'.repeat(43)}`, 'garbage', r1]) {
       const r = await p.request('/oauth/revoke', {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -202,7 +202,7 @@ describe('the authorization-code flow', () => {
     await token(p, {
       grant_type: 'refresh_token',
       client_id: CLIENT_ID,
-      refresh_token: 'mbr_' + 'a'.repeat(43),
+      refresh_token: `mbr_${'a'.repeat(43)}`,
     });
     // What the server keeps: audit rows, device rows, client rows and its log (not what a browser was sent).
     const everything = JSON.stringify([

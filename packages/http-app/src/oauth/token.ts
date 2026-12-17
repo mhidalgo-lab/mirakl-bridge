@@ -3,7 +3,6 @@
 // browsers of ours: no cookie, CORS open, abuse-limited per address and per client, failed credentials counted toward the
 // authentication-failure limit.
 import {
-  type ClientAuthentication,
   type GracePair,
   hashToken,
   newOAuthSecret,
@@ -160,7 +159,7 @@ export function mountToken(app: OAuthApp, kit: OAuthKit): void {
   const { deps } = kit;
   const { storage, logger } = deps;
 
-  async function guarded(c: OAuthCtx, fn: (requestId: string, now: number) => Promise<Response>) {
+  async function guarded(fn: (requestId: string, now: number) => Promise<Response>) {
     const requestId = newRequestId(deps.random);
     try {
       return await fn(requestId, deps.clock.now());
@@ -190,7 +189,7 @@ export function mountToken(app: OAuthApp, kit: OAuthKit): void {
   // ---- /oauth/token -----------------------------------------------------------------------------------------------
 
   app.post('/oauth/token', (c) =>
-    guarded(c, async (requestId, now) => {
+    guarded(async (requestId, now) => {
       const admitted = await admit(kit, c, requestId, now);
       if (!admitted.ok) return admitted.res;
       const { form, bucket } = admitted;
@@ -280,7 +279,7 @@ export function mountToken(app: OAuthApp, kit: OAuthKit): void {
   // ---- /oauth/revoke ----------------------------------------------------------------------------------------------
 
   app.post('/oauth/revoke', (c) =>
-    guarded(c, async (requestId, now) => {
+    guarded(async (requestId, now) => {
       const admitted = await admit(kit, c, requestId, now);
       if (!admitted.ok) return admitted.res;
       const { form, bucket } = admitted;

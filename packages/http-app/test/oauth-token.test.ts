@@ -104,7 +104,7 @@ describe('the authorization code', () => {
 
   it('refuses malformed codes and verifiers', async () => {
     const { p } = await scene();
-    for (const code of ['mbc_short', 'mbo_' + 'a'.repeat(43), 'x']) {
+    for (const code of ['mbc_short', `mbo_${'a'.repeat(43)}`, 'x']) {
       const r = await token(p, {
         grant_type: 'authorization_code',
         client_id: CLIENT_ID,
