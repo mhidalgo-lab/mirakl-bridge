@@ -255,7 +255,13 @@ describe('WWW-Authenticate of the MCP 401', () => {
     await h.storage.tokens.revoke(o.device.id, h.clock.now());
     const path = `/w/${s.slug}/mcp`;
     const seen = new Set<string>();
-    for (const t of [o.access, newOAuthSecret('access'), o.refresh, s.token.replace(/.$/, 'A'), 'mbd_x']) {
+    for (const t of [
+      o.access,
+      newOAuthSecret('access'),
+      o.refresh,
+      `${s.token.slice(0, -1)}${s.token.endsWith('A') ? 'B' : 'A'}`,
+      'mbd_x',
+    ]) {
       const res = await h.mcp(path, t, WHOAMI);
       seen.add(`${res.status}|${challengeOf(res)}|${await res.text()}`);
     }

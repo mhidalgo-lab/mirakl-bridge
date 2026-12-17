@@ -1332,9 +1332,14 @@ describe.each<Era>(['legacy', 'modern'])('pass-through (%s era)', (era) => {
     // And the key without the right token for the workspace: still a refusal, no request.
     expect(
       (
-        await w.h.mcp('/w/ws-pass/mcp', w.tok.u3P.token.replace(/.$/, 'Z'), rpc('tools/list'), {
-          [PASS_HEADER]: KEY_P1,
-        })
+        await w.h.mcp(
+          '/w/ws-pass/mcp',
+          `${w.tok.u3P.token.slice(0, -1)}${w.tok.u3P.token.endsWith('Z') ? 'Y' : 'Z'}`,
+          rpc('tools/list'),
+          {
+            [PASS_HEADER]: KEY_P1,
+          },
+        )
       ).status,
     ).toBe(401);
     expect(w.since(mark)).toEqual([]);
