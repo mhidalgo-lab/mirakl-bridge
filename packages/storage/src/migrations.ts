@@ -235,6 +235,64 @@ export const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX grants_credential ON grants (credential_id)`,
     ],
   },
+  {
+    // ADR-0023: OAuth for MCP clients. Clients first (tokens.oauth_client_id points at them). Every OAuth token and code
+    // belongs to a device, a `tokens` row, so revoking the device ends the family. Codes and tokens are never exported
+    // (ADR-0021 bundles carry the clients and the device rows only). Plain DDL: no pragma, no rebuild, runs on D1 too.
+    version: 4,
+    statements: [
+      `CREATE TABLE oauth_clients (
+        id TEXT PRIMARY KEY NOT NULL,
+        client_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('cimd','dcr')),
+        name TEXT,
+        redirect_uris TEXT NOT NULL,
+        auth_method TEXT NOT NULL CHECK (auth_method IN ('none','client_secret_basic','client_secret_post')),
+        secret_hash TEXT,
+        fetched_at INTEGER,
+        stale_at INTEGER,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER,
+        disabled_at INTEGER
+      )`,
+      `CREATE UNIQUE INDEX oauth_clients_client_id ON oauth_clients (client_id)`,
+      `CREATE INDEX oauth_clients_page ON oauth_clients (created_at, id)`,
+      `CREATE INDEX oauth_clients_kind_page ON oauth_clients (kind, created_at, id)`,
+
+      `CREATE TABLE oauth_codes (
+        hash TEXT PRIMARY KEY NOT NULL,
+        device_id TEXT NOT NULL REFERENCES tokens (id),
+        client_row_id TEXT NOT NULL REFERENCES oauth_clients (id),
+        redirect_uri TEXT NOT NULL,
+        resource TEXT NOT NULL,
+        code_challenge TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used_at INTEGER
+      )`,
+      `CREATE INDEX oauth_codes_device ON oauth_codes (device_id)`,
+      `CREATE INDEX oauth_codes_client ON oauth_codes (client_row_id)`,
+      `CREATE INDEX oauth_codes_expiry ON oauth_codes (expires_at)`,
+
+      `CREATE TABLE oauth_tokens (
+        hash TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('access','refresh')),
+        device_id TEXT NOT NULL REFERENCES tokens (id),
+        client_row_id TEXT NOT NULL REFERENCES oauth_clients (id),
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        rotated_at INTEGER,
+        grace_sealed TEXT,
+        grace_until INTEGER
+      )`,
+      `CREATE INDEX oauth_tokens_device ON oauth_tokens (device_id)`,
+      `CREATE INDEX oauth_tokens_client ON oauth_tokens (client_row_id)`,
+      `CREATE INDEX oauth_tokens_expiry ON oauth_tokens (expires_at)`,
+
+      // The device of an OAuth consent names its client. Existing rows stay NULL (plain device tokens).
+      `ALTER TABLE tokens ADD COLUMN oauth_client_id TEXT REFERENCES oauth_clients (id)`,
+      `CREATE INDEX tokens_oauth_client ON tokens (oauth_client_id)`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

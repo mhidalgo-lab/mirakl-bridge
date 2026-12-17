@@ -9,6 +9,9 @@ import type {
   GrantRecord,
   IdentityRecord,
   InstanceRecord,
+  OAuthClientRecord,
+  OAuthCodeRecord,
+  OAuthTokenRecord,
   SealedSecret,
   SessionRecord,
   SqlRow,
@@ -90,6 +93,42 @@ export const TOKEN_COLS = [
   'expires_at',
   'revoked_at',
   'last_used_at',
+  'oauth_client_id',
+] as const;
+export const OAUTH_CLIENT_COLS = [
+  'id',
+  'client_id',
+  'kind',
+  'name',
+  'redirect_uris',
+  'auth_method',
+  'secret_hash',
+  'fetched_at',
+  'stale_at',
+  'created_at',
+  'last_used_at',
+  'disabled_at',
+] as const;
+export const OAUTH_CODE_COLS = [
+  'hash',
+  'device_id',
+  'client_row_id',
+  'redirect_uri',
+  'resource',
+  'code_challenge',
+  'expires_at',
+  'used_at',
+] as const;
+export const OAUTH_TOKEN_COLS = [
+  'hash',
+  'kind',
+  'device_id',
+  'client_row_id',
+  'created_at',
+  'expires_at',
+  'rotated_at',
+  'grace_sealed',
+  'grace_until',
 ] as const;
 export const AUDIT_COLS = [
   'seq',
@@ -264,6 +303,51 @@ export function mapToken(r: R): TokenRecord {
     expiresAt: optInt(r, 'expires_at'),
     revokedAt: optInt(r, 'revoked_at'),
     lastUsedAt: optInt(r, 'last_used_at'),
+    oauthClientId: optStr(r, 'oauth_client_id'),
+  });
+}
+
+export function mapOAuthClient(r: R): OAuthClientRecord {
+  return compact<OAuthClientRecord>({
+    id: str(r, 'id'),
+    clientId: str(r, 'client_id'),
+    kind: str(r, 'kind') as OAuthClientRecord['kind'],
+    name: optStr(r, 'name'),
+    redirectUris: JSON.parse(str(r, 'redirect_uris')) as string[],
+    authMethod: str(r, 'auth_method') as OAuthClientRecord['authMethod'],
+    secretHash: optStr(r, 'secret_hash'),
+    fetchedAt: optInt(r, 'fetched_at'),
+    staleAt: optInt(r, 'stale_at'),
+    createdAt: int(r, 'created_at'),
+    lastUsedAt: optInt(r, 'last_used_at'),
+    disabledAt: optInt(r, 'disabled_at'),
+  });
+}
+
+export function mapOAuthCode(r: R): OAuthCodeRecord {
+  return compact<OAuthCodeRecord>({
+    hash: str(r, 'hash'),
+    deviceId: str(r, 'device_id'),
+    clientRowId: str(r, 'client_row_id'),
+    redirectUri: str(r, 'redirect_uri'),
+    resource: str(r, 'resource'),
+    codeChallenge: str(r, 'code_challenge'),
+    expiresAt: int(r, 'expires_at'),
+    usedAt: optInt(r, 'used_at'),
+  });
+}
+
+export function mapOAuthToken(r: R): OAuthTokenRecord {
+  return compact<OAuthTokenRecord>({
+    hash: str(r, 'hash'),
+    kind: str(r, 'kind') as OAuthTokenRecord['kind'],
+    deviceId: str(r, 'device_id'),
+    clientRowId: str(r, 'client_row_id'),
+    createdAt: int(r, 'created_at'),
+    expiresAt: int(r, 'expires_at'),
+    rotatedAt: optInt(r, 'rotated_at'),
+    graceSealed: optStr(r, 'grace_sealed'),
+    graceUntil: optInt(r, 'grace_until'),
   });
 }
 

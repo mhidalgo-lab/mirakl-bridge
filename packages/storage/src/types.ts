@@ -536,7 +536,10 @@ export interface OAuthStore {
     now: number,
     opts?: MutationOptions,
   ): Promise<OAuthRedemption>;
-  /** The live code of that hash (for checks before redeeming: PKCE, redirect URI, resource). */
+  /**
+   * The code of that hash in any state (`usedAt`, `expiresAt` tell which), for the checks before redeeming: PKCE,
+   * redirect URI, resource. `redeemCode` decides liveness in SQL; a used code must still reach it so reuse is detected.
+   */
   getCode(codeHash: string): Promise<OAuthCodeRecord | undefined>;
   /**
    * Rotates a refresh token for `clientRowId` in ONE guarded batch: marks it rotated (storing `graceSealed` until

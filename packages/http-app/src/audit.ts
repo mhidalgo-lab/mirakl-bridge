@@ -109,6 +109,7 @@ export async function purgeAudit(
   storage: Pick<Storage, 'audit' | 'limits'> & {
     readonly sessions?: Storage['sessions'];
     readonly tokens?: Pick<Storage['tokens'], 'purgeDead'>;
+    readonly oauth?: Pick<Storage['oauth'], 'purge'>;
   },
   retentionDays: number,
   now: number,
@@ -134,6 +135,12 @@ export async function purgeAudit(
   if (storage.sessions !== undefined)
     for (let pass = 0; pass < 100_000; pass++) {
       if ((await storage.sessions.purge(now, now - sessionIdleMs, batch)) < batch) break;
+    }
+  // Dead OAuth codes and tokens (before the tokens: they reference their device) and DCR clients nobody consented to
+  // within a day (ADR-0023).
+  if (storage.oauth !== undefined)
+    for (let pass = 0; pass < 100_000; pass++) {
+      if ((await storage.oauth.purge(now, before, now - DAY_MS, batch)) < batch) break;
     }
   // Device and admin tokens revoked or expired longer ago than the audit retention: the rows are dead weight.
   if (storage.tokens !== undefined)
