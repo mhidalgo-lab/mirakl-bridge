@@ -543,7 +543,10 @@ export interface OAuthStore {
   getCode(codeHash: string): Promise<OAuthCodeRecord | undefined>;
   /**
    * Rotates a refresh token for `clientRowId` in ONE guarded batch: marks it rotated (storing `graceSealed` until
-   * `graceUntil`) only while unrotated, unexpired and its device live, and stores the new pair. See `OAuthRotation`.
+   * `graceUntil`) only while unrotated, unexpired and its device live, and stores the new pair. Sealed pairs of the same
+   * device whose window is over (or whose device is revoked) are cleared in the same batch. See `OAuthRotation`.
+   * Replay, code reuse, `revokeByToken`, a client's `disable` and a consent that replaces a device clear the sealed
+   * pairs of the devices they revoke.
    * The new refresh token's expiry is capped by the device's.
    */
   rotate(
@@ -575,9 +578,12 @@ export interface OAuthStore {
     page?: PageRequest,
   ): Promise<Page<{ device: TokenRecord; client: OAuthClientRecord }>>;
   /**
-   * Deletes expired or used codes, tokens dead before `before` (expired, rotated past grace, or of a revoked device),
-   * DCR clients never consented to and created before `unusedDcrBefore`; at most `max` rows of each kind. Returns how
-   * many rows went.
+   * Deletes codes expired or used before `before` (so a late second use of a code still finds it and revokes its
+   * device), tokens dead before `before` (expired, rotated past grace, or of a revoked device), DCR clients never
+   * consented to (`last_used_at` unset; consent sets it) and created before `unusedDcrBefore`, and CIMD clients that are
+   * enabled, have no device row and were last used (or created) before `before`; at most `max` rows of each kind.
+   * First it clears every sealed grace pair whose window is over at `now` (not bounded by `before`), so no sealed token
+   * outlives its grace. Returns how many rows were deleted (cleared blobs are not counted).
    */
   purge(now: number, before: number, unusedDcrBefore: number, max: number): Promise<number>;
 }

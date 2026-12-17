@@ -155,7 +155,8 @@ describe('OAuth storage and migration 4 on SQLite', () => {
     await t.migrate();
     const sql = renderImportSql(bundle, { now: Date.now() });
     for (const stmt of sqlStatements(sql)) await dst.run({ sql: stmt });
-    expect(await t.oauth.clients.byClientId(client.clientId)).toEqual(client);
+    // The consent above marked the client as used; the export carries that.
+    expect(await t.oauth.clients.byClientId(client.clientId)).toEqual(await s.oauth.clients.get(client.id));
     expect(await t.tokens.get(device.id)).toEqual(device);
     // Codes and tokens did not travel: the code is gone, the client must consent again.
     expect(await t.oauth.getCode(hex(3))).toBeUndefined();

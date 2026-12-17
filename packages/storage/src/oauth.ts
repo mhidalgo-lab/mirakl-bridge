@@ -224,6 +224,12 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
             sql: 'UPDATE oauth_clients SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL',
             params: [now, cid],
           },
+          // The sealed grace pairs of the revoked devices go with them.
+          {
+            sql: `UPDATE oauth_tokens SET grace_sealed = NULL WHERE grace_sealed IS NOT NULL AND client_row_id = ?
+                  AND EXISTS (SELECT 1 FROM tokens t WHERE t.id = oauth_tokens.device_id AND t.revoked_at IS NOT NULL)`,
+            params: [cid],
+          },
         ],
         {
           audit: opts?.audit ? { ...opts.audit, targetId: opts.audit.targetId ?? cid } : undefined,
@@ -304,8 +310,13 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
         input.deviceExpiresAt,
         clientRowId,
       ];
-      const [, device, code] = await write(
+      const [, , device, code] = await write(
         [
+          // A consent is a use: a DCR client that was consented to is never purged as unused.
+          {
+            sql: `UPDATE oauth_clients SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?) AND ${allowed.sql}`,
+            params: [now, clientRowId, now, ...allowed.params],
+          },
           {
             sql: `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND kind = 'device' AND workspace_id = ? AND oauth_client_id = ?
                   AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?) AND ${allowed.sql}`,
@@ -328,6 +339,12 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
               input.code.expiresAt,
               did,
             ],
+          },
+          // The devices this consent replaced were revoked at `now`: their sealed grace pairs go too.
+          {
+            sql: `UPDATE oauth_tokens SET grace_sealed = NULL WHERE grace_sealed IS NOT NULL AND device_id IN
+                  (SELECT id FROM tokens WHERE user_id = ? AND workspace_id = ? AND oauth_client_id = ? AND revoked_at = ?)`,
+            params: [userId, workspaceId, clientRowId, now],
           },
         ],
         {
@@ -377,6 +394,12 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
                   (SELECT device_id FROM oauth_codes WHERE hash = ? AND client_row_id = ? AND used_at IS NOT NULL)`,
             params: [now, codeHash, clientRowId],
           },
+          {
+            sql: `UPDATE oauth_tokens SET grace_sealed = NULL WHERE grace_sealed IS NOT NULL AND device_id IN
+                  (SELECT device_id FROM oauth_codes WHERE hash = ? AND client_row_id = ? AND used_at IS NOT NULL)
+                  AND EXISTS (SELECT 1 FROM tokens t WHERE t.id = oauth_tokens.device_id AND t.revoked_at IS NOT NULL)`,
+            params: [codeHash, clientRowId],
+          },
           insert(pair.accessHash, 'access', pair.accessExpiresAt),
           insert(pair.refreshHash, 'refresh', pair.refreshExpiresAt),
           // Last: the inserts above evaluated their guard while the code was still unused.
@@ -389,7 +412,7 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
         { audit: opts?.audit, guard, fk: 'create' },
       );
       const code = await getCode(codeHash);
-      if (res[1]?.changes && code) {
+      if (res[2]?.changes && code) {
         return { outcome: 'redeemed', code, device: (await getToken(code.deviceId)) as TokenRecord };
       }
       if (!code || code.clientRowId !== clientRowId) return { outcome: 'invalid' };
@@ -422,6 +445,14 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
             sql: `UPDATE tokens SET revoked_at = ? WHERE id IN (SELECT t.id ${replayFrom}) AND revoked_at IS NULL`,
             params: [now, ...replayParams],
           },
+          // Sealed pairs of this device whose window is over, or of a device the line above just revoked, go now.
+          // Inside a live window (`grace_until > now`, device live) a blob is never touched.
+          {
+            sql: `UPDATE oauth_tokens SET grace_sealed = NULL WHERE grace_sealed IS NOT NULL
+                  AND device_id IN (SELECT device_id FROM oauth_tokens WHERE hash = ? AND client_row_id = ?)
+                  AND (grace_until <= ? OR EXISTS (SELECT 1 FROM tokens t WHERE t.id = oauth_tokens.device_id AND t.revoked_at IS NOT NULL))`,
+            params: [refreshHash, clientRowId, now],
+          },
           insert(pair.accessHash, 'access', pair.accessExpiresAt),
           insert(pair.refreshHash, 'refresh', pair.refreshExpiresAt),
           {
@@ -435,7 +466,7 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
       );
       const old = await getOAuthToken(refreshHash);
       if (old?.kind !== 'refresh' || old.clientRowId !== clientRowId) return { outcome: 'invalid' };
-      if (res[1]?.changes) {
+      if (res[2]?.changes) {
         return { outcome: 'rotated', device: (await getToken(old.deviceId)) as TokenRecord };
       }
       if (res[0]?.changes) return { outcome: 'replay', deviceId: old.deviceId };
@@ -474,6 +505,12 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
             sql: `UPDATE tokens SET revoked_at = ? WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
                   AND id IN (SELECT device_id FROM oauth_tokens WHERE hash = ? AND client_row_id = ?)`,
             params: [now, now, tokenHash, clientRowId],
+          },
+          {
+            sql: `UPDATE oauth_tokens SET grace_sealed = NULL WHERE grace_sealed IS NOT NULL
+                  AND device_id IN (SELECT device_id FROM oauth_tokens WHERE hash = ? AND client_row_id = ?)
+                  AND EXISTS (SELECT 1 FROM tokens t WHERE t.id = oauth_tokens.device_id AND t.revoked_at IS NOT NULL)`,
+            params: [tokenHash, clientRowId],
           },
         ],
         { audit: opts?.audit, guard },
@@ -536,8 +573,15 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
       need(isInt(max) && max > 0, 'oauth.purge max');
       const res = await driver.batch([
         {
+          // Sealed grace pairs live only as long as their window, whatever `before` is.
+          sql: `UPDATE oauth_tokens SET grace_sealed = NULL WHERE hash IN
+                  (SELECT hash FROM oauth_tokens WHERE grace_sealed IS NOT NULL AND grace_until <= ? LIMIT ?)`,
+          params: [now, max],
+        },
+        {
+          // Codes stay until dead for the retention, so a late second use still finds the used code and revokes.
           sql: `DELETE FROM oauth_codes WHERE hash IN (SELECT hash FROM oauth_codes WHERE expires_at < ? OR used_at < ? LIMIT ?)`,
-          params: [now, before, max],
+          params: [before, before, max],
         },
         {
           // A rotated token stays until its grace has been over for the retention, so a replay still finds it.
@@ -548,13 +592,24 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
           params: [before, before, before, max],
         },
         {
+          // Only DCR clients nobody ever consented to (consent sets `last_used_at`).
           sql: `DELETE FROM oauth_clients WHERE id IN (SELECT c.id FROM oauth_clients c
-                  WHERE c.kind = 'dcr' AND c.created_at < ? AND NOT EXISTS (SELECT 1 FROM tokens t WHERE t.oauth_client_id = c.id)
+                  WHERE c.kind = 'dcr' AND c.last_used_at IS NULL AND c.created_at < ?
+                    AND NOT EXISTS (SELECT 1 FROM tokens t WHERE t.oauth_client_id = c.id)
                   LIMIT ?)`,
           params: [unusedDcrBefore, max],
         },
+        {
+          // CIMD rows are cheap to create (any client-id URL): drop the idle ones without a device. A disabled row stays.
+          sql: `DELETE FROM oauth_clients WHERE id IN (SELECT c.id FROM oauth_clients c
+                  WHERE c.kind = 'cimd' AND c.disabled_at IS NULL AND COALESCE(c.last_used_at, c.created_at) < ?
+                    AND NOT EXISTS (SELECT 1 FROM tokens t WHERE t.oauth_client_id = c.id)
+                  LIMIT ?)`,
+          params: [before, max],
+        },
       ]);
-      return res.reduce((n, r) => n + r.changes, 0);
+      // The first statement clears blobs: it deletes nothing, so it is not counted.
+      return res.slice(1).reduce((n, r) => n + r.changes, 0);
     },
   };
 }
