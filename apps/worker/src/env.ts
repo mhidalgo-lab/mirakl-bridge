@@ -6,6 +6,7 @@ import {
   IDENTITY_ENV_KEYS,
   type IdentityConfig,
   IdentityConfigError,
+  parseClientHostPatterns,
   parseIdentityConfig,
 } from '@mirakl-bridge/auth';
 import {
@@ -16,7 +17,7 @@ import {
   type Limits,
   MAX_CONCURRENCY,
 } from '@mirakl-bridge/core';
-import type { AppConfig } from '@mirakl-bridge/http-app';
+import type { AppConfig, OAuthConfig } from '@mirakl-bridge/http-app';
 import type { D1DatabaseLike } from '@mirakl-bridge/storage-d1';
 import { budgetReason, isPlanName, PLANS, type PlanPreset } from './plans.ts';
 
@@ -51,6 +52,9 @@ export const WORKER_ENV_KEYS = [
   'MB_LOG_LEVEL',
   // Sign-in (ADR-0022). The client secrets are Worker secrets (`wrangler secret put`), never `vars`.
   ...IDENTITY_ENV_KEYS,
+  // OAuth for MCP clients (ADR-0023).
+  'MB_OAUTH',
+  'MB_OAUTH_CLIENT_HOSTS',
 ] as const;
 
 /** `serve` settings that have no meaning on Workers, with the reason given to the operator. */
@@ -212,6 +216,20 @@ function identityFrom(env: WorkerEnv, testMode: boolean): IdentityConfig {
   }
 }
 
+/** OAuth for MCP clients (ADR-0023): on by default, served only when sign-in is configured too. */
+function oauthFrom(env: WorkerEnv): OAuthConfig {
+  const value = text(env, 'MB_OAUTH');
+  try {
+    return {
+      enabled: value === undefined ? true : flag('MB_OAUTH', value),
+      clientHosts: parseClientHostPatterns(text(env, 'MB_OAUTH_CLIENT_HOSTS')),
+    };
+  } catch (error) {
+    if (error instanceof IdentityConfigError) throw new WorkerConfigError(error.message);
+    throw error;
+  }
+}
+
 /** Reads and validates the Worker's settings. Throws `WorkerConfigError`; messages name settings, never values. */
 export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
   const names = Object.keys(env).filter((k) => k.startsWith('MB_'));
@@ -262,6 +280,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     rateLimits: RATE_LIMITS,
     auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', text(env, 'MB_AUDIT_RETENTION_DAYS'), 90, 3650),
     identity: identityFrom(env, testMode),
+    oauth: oauthFrom(env),
   };
   return {
     app,
