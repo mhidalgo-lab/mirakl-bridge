@@ -70,12 +70,18 @@ export function setCookie(name: string, value: string, o: CookieOptions): string
 export const clearCookie = (name: string, secure: boolean): string =>
   setCookie(name, '', { secure, maxAge: 0 });
 
+const AUTHORIZE_PATH = '/oauth/authorize';
+const AUTHORIZE_QUERY_MAX = 2048;
+
 /**
  * A same-origin relative path inside the panel (`/account...`, `/admin...` but neither the admin API nor the bootstrap
- * page), or `fallback`. Everything else, an absolute URL, `//host`, a backslash, a control character, is refused.
+ * page), or `/oauth/authorize` with a query of at most 2048 characters, or `fallback`. Everything else, an absolute URL, `//host`, a backslash, a control character, is refused.
  */
 export function safeReturn(value: string | null | undefined, fallback = '/account'): string {
-  if (value === null || value === undefined || value.length === 0 || value.length > 300) return fallback;
+  if (value === null || value === undefined || value.length === 0) return fallback;
+  // The one longer path: the authorization URL an OAuth client sent a signed-out person to (ADR-0023), query up to 2048.
+  const authorize = value === AUTHORIZE_PATH || value.startsWith(`${AUTHORIZE_PATH}?`);
+  if (value.length > (authorize ? AUTHORIZE_PATH.length + AUTHORIZE_QUERY_MAX : 300)) return fallback;
   if (!value.startsWith('/') || value.startsWith('//') || /[\\\p{Cc}]/u.test(value)) return fallback;
   let url: URL;
   try {
@@ -85,6 +91,8 @@ export function safeReturn(value: string | null | undefined, fallback = '/accoun
   }
   if (url.origin !== 'https://panel.invalid') return fallback;
   const path = url.pathname;
+  if (path === AUTHORIZE_PATH)
+    return url.search.length > AUTHORIZE_QUERY_MAX ? fallback : `${path}${url.search}`;
   const inArea = /^\/(account|admin)(\/|$)/.test(path);
   if (!inArea || /^\/admin\/(api|bootstrap)(\/|$)/.test(path)) return fallback;
   return `${path}${url.search}`;
