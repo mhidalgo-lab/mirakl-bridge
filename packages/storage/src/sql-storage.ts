@@ -6,6 +6,7 @@ import { decodeCursor, encodeCursor, pageLimit } from './cursor.ts';
 import { newId, secureRandom } from './ids.ts';
 import { createLimitStore } from './limits.ts';
 import { MIGRATIONS, MIGRATIONS_TABLE, migrationBatch } from './migrations.ts';
+import { createOAuthStore } from './oauth.ts';
 import {
   ACCESS_SELECT,
   AUDIT_COLS,
@@ -1232,11 +1233,27 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     },
     async purgeDead(before, max) {
       need(isInt(max) && max > 0, 'tokens.purgeDead max');
-      const res = await driver.run({
-        sql: `DELETE FROM tokens WHERE id IN (SELECT id FROM tokens WHERE (revoked_at IS NOT NULL AND revoked_at < ?) OR (expires_at IS NOT NULL AND expires_at < ?) LIMIT ?)`,
-        params: [before, before, max],
-      });
-      return res.changes;
+      // OAuth codes and tokens reference their device: they go first, in the same batch, for the same devices. The
+      // last statement also skips a device that still has one (it goes in a later pass), so a foreign key never fails.
+      const dead = `SELECT id FROM tokens WHERE ((revoked_at IS NOT NULL AND revoked_at < ?) OR (expires_at IS NOT NULL AND expires_at < ?))`;
+      const params = [before, before];
+      const res = await driver.batch([
+        {
+          sql: `DELETE FROM oauth_codes WHERE device_id IN (${dead} ORDER BY id LIMIT ?)`,
+          params: [...params, max],
+        },
+        {
+          sql: `DELETE FROM oauth_tokens WHERE device_id IN (${dead} ORDER BY id LIMIT ?)`,
+          params: [...params, max],
+        },
+        {
+          sql: `DELETE FROM tokens WHERE id IN (${dead} ORDER BY id LIMIT ?)
+                AND NOT EXISTS (SELECT 1 FROM oauth_codes WHERE device_id = tokens.id)
+                AND NOT EXISTS (SELECT 1 FROM oauth_tokens WHERE device_id = tokens.id)`,
+          params: [...params, max],
+        },
+      ]);
+      return res[2]?.changes ?? 0;
     },
     async touch(tid, now) {
       try {
@@ -1522,12 +1539,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     },
     account,
     personalKeys,
-    // ADR-0023: implemented with migration 4 (P5-01).
-    oauth: new Proxy({} as Storage['oauth'], {
-      get() {
-        throw new Error('OAuth storage is not implemented yet.');
-      },
-    }),
+    oauth: createOAuthStore({ driver, id, write, one }),
     limits: createLimitStore(driver, id),
     settings: {
       async get(key) {

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Housekeeping on a Cron Trigger: the audit retention purge, expired limit rows, expired sessions and an expired bootstrap code (the
+// Housekeeping on a Cron Trigger: the audit retention purge, expired limit rows, expired sessions, dead OAuth codes and tokens and an expired bootstrap code (the
 // `serve` command does the same on a timer), and a step of master-key rotation (rotation.ts). Each run deletes in small
 // batches and stops after a bounded number of them, so one run stays within the per-invocation limits of the Free plan
-// (at most 20 purge queries, 3 for expired sessions, 2 for dead tokens, 1 for the bootstrap code, and 2n + 3 = 19 for a
-// rotation step of 8 credentials: 45 in all); what is left waits for the next run.
+// (at most 20 purge queries, 3 for expired sessions, 2 for OAuth codes, tokens and unused DCR clients, 2 for dead tokens,
+// 1 for the bootstrap code, and 2n + 3 = 19 for a rotation step of 8 credentials: 47 in all; a batch of statements is
+// one query, so `limits.purge`, `oauth.purge` and `tokens.purgeDead` are one each per pass); what is left waits for the
+// next run.
 import type { WorkerRuntime } from './boot.ts';
 import { purgesOn } from './crons.ts';
 import { rotateOnce } from './rotation.ts';
@@ -15,6 +17,10 @@ export const PURGE_MAX_BATCHES = 10;
 export const SESSION_PURGE_MAX_BATCHES = 3;
 /** DELETEs of dead tokens (revoked or expired before the audit retention) per run: one query each (ADR-0021 budget). */
 export const TOKEN_PURGE_MAX_BATCHES = 2;
+/** Passes of `oauth.purge` (codes, tokens, unused DCR clients in one batch) per run: one query each (ADR-0021 budget). */
+export const OAUTH_PURGE_MAX_BATCHES = 2;
+/** A DCR client nobody consented to within this long is deleted (ADR-0023). */
+const UNUSED_DCR_MS = 86_400_000;
 const DEFAULT_SESSION_IDLE_MS = 30 * 60_000;
 
 const DAY_MS = 86_400_000;
@@ -24,6 +30,7 @@ export interface PurgeReport {
   readonly limitRowsDeleted: number;
   readonly sessionsDeleted: number;
   readonly tokensDeleted: number;
+  readonly oauthDeleted: number;
   readonly bootstrapCodePurged: boolean;
   /** A batch came back full on the last allowed pass: more rows wait for the next run. */
   readonly more: boolean;
@@ -83,6 +90,16 @@ export async function purgeOnce(
   } catch (error) {
     failure ??= error;
   }
+  let oauth: [number, boolean] = [0, false];
+  try {
+    // Before the dead tokens: OAuth codes and tokens reference their device.
+    oauth = await drain((max) => storage.oauth.purge(now, before, now - UNUSED_DCR_MS, max), {
+      batch: bounds.batch,
+      maxBatches: Math.min(bounds.maxBatches, OAUTH_PURGE_MAX_BATCHES),
+    });
+  } catch (error) {
+    failure ??= error;
+  }
   let tokens: [number, boolean] = [0, false];
   try {
     tokens = await drain((max) => storage.tokens.purgeDead(before, max), {
@@ -104,8 +121,9 @@ export async function purgeOnce(
     limitRowsDeleted: limits[0],
     sessionsDeleted: sessions[0],
     tokensDeleted: tokens[0],
+    oauthDeleted: oauth[0],
     bootstrapCodePurged,
-    more: audit[1] || limits[1] || sessions[1] || tokens[1],
+    more: audit[1] || limits[1] || sessions[1] || oauth[1] || tokens[1],
   };
 }
 
@@ -127,6 +145,7 @@ export async function runScheduled(
         limitRowsDeleted: report.limitRowsDeleted,
         sessionsDeleted: report.sessionsDeleted,
         tokensDeleted: report.tokensDeleted,
+        oauthDeleted: report.oauthDeleted,
         bootstrapCodePurged: report.bootstrapCodePurged,
         more: report.more,
       });

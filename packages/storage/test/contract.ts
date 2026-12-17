@@ -18,6 +18,7 @@ import {
 } from '../src/index.ts';
 import { describeAuditSearchContract } from './audit-search-contract.ts';
 import { describeIdentityContract } from './identity-contract.ts';
+import { describeOAuthContract } from './oauth-contract.ts';
 
 export interface StorageHandle {
   readonly storage: Storage;
@@ -1188,4 +1189,5 @@ export function describeStorageContract(name: string, make: () => Promise<Storag
   });
   describeIdentityContract(name, make);
   describeAuditSearchContract(name, make);
+  describeOAuthContract(name, make);
 }
