@@ -11,6 +11,7 @@ import { HttpCode } from './codes.ts';
 import type { AppDeps } from './deps.ts';
 import { errorResponse } from './http.ts';
 import { type AppVariables, buildCatalogue, mcpRoute } from './mcp.ts';
+import { mountOAuth, originExempt } from './oauth/index.ts';
 import { mountPanel } from './panel/index.ts';
 import { checkHostAndOrigin, parsePublicUrl, withSecurityHeaders } from './security.ts';
 import { createSharedServices } from './services.ts';
@@ -43,7 +44,8 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
       const refusal = checkHostAndOrigin(
         pub,
         c.req.header('host') ?? new URL(c.req.url).host,
-        c.req.header('origin') ?? null,
+        // The OAuth endpoints browser-based clients call from their own origin skip the Origin check (ADR-0023).
+        originExempt(deps, c.req.path) ? null : (c.req.header('origin') ?? null),
       );
       if (refusal !== undefined) return refusal;
     }
@@ -98,7 +100,8 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
   );
   app.route('/admin/api/v1', adminApi(deps, services));
 
-  mountPanel(app, deps, services);
+  const panel = mountPanel(app, deps, services);
+  mountOAuth(app, deps, panel);
 
   app.notFound(() => errorResponse(404, 'MB_NOT_FOUND', 'Not found.'));
   app.onError((error) => {
