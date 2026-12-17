@@ -1,5 +1,49 @@
 # mirakl-bridge
 
+## 0.5.0
+
+### Minor Changes
+
+- d99d7e0: Team server admin API and CLI, behaviour change: a device token for another person (`POST /admin/api/v1/tokens`,
+  `mirakl-bridge admin token create --user`) can now be created only by an owner, and on a `personal` workspace (bring your
+  own key) nobody can create one for another person; admins create device tokens for themselves only. A refused attempt
+  answers 403 and leaves a `refused` audit row. Scripts that used an admin token to hand out device tokens need an owner's
+  token. Also: at most 20 device tokens per person per hour (429 above), at most 10 personal-key checks per person per 10
+  minutes, token labels refuse bidi and other format characters, demoting an admin to member revokes their admin tokens,
+  revoked or expired tokens (and expired sessions) are purged after the audit retention, and the generic credential routes
+  (`/credentials`) list and act on shared credentials only (a personal key answers 404 there).
+- e3b0ce2: Team server panel: admins and owners can read the audit log in the browser (filters for kind, action, outcome, person,
+  workspace, error code and period), export it as a CSV file (recorded as `audit.export`) and see tool-call and
+  upstream-request totals per workspace, tool and person for the last 24 hours, 7 or 30 days.
+- ecfe555: Team server web panel: the Users and Tokens screens (list and search users by email prefix, roles, disable and enable,
+  erase, end a person's sessions, device tokens). New `POST /admin/api/v1/users/<id>/unbind` and
+  `mirakl-bridge admin user unbind --user EMAIL` remove a person's sign-in identity and end their sessions; for admins and
+  owners it needs an owner.
+- 6427bc7: Team server: owners and admins can manage instances, credentials, workspaces and grants from the web panel
+  (`/admin/instances`, `/admin/credentials`, `/admin/workspaces`), under the same rules as the admin API. Adding or replacing a
+  key checks it against the instance first and never shows the secret again; turning on the customer-data or accounting
+  switch still needs an owner and a recent sign-in. Operator workspaces get a shop allowlist picker fed by the instance's
+  shop list. Workspaces can now also be created in `personal` mode (each person adds their own key).
+- b98364e: Team server (`serve` and the Cloudflare Worker): people can sign in to a new web panel with Google, GitHub, a generic
+  OpenID Connect provider or Cloudflare Access. New settings: `MB_GOOGLE_CLIENT_ID`, `MB_GOOGLE_CLIENT_SECRET`,
+  `MB_GOOGLE_HOSTED_DOMAIN`, `MB_GITHUB_CLIENT_ID`, `MB_GITHUB_CLIENT_SECRET`, `MB_OIDC_ISSUER`, `MB_OIDC_CLIENT_ID`,
+  `MB_OIDC_CLIENT_SECRET`, `MB_OIDC_LABEL`, `MB_OIDC_SCOPES`, `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD`,
+  `MB_LOGIN_ALLOW_DOMAINS` (verified sign-ins from these email domains become members) and `MB_SESSION_IDLE_MINUTES` /
+  `MB_SESSION_MAX_HOURS`. A person signs in only if an admin created them (invitation, bound by verified email) or their
+  email domain is allowed; nobody becomes an admin or owner by signing in. A new command, `mirakl-bridge admin
+  setup-code`, prints a one-time code that makes the first owner after they sign in (on Workers, the code of the setup
+  link works the same way). Sessions are stored on the server, requests are protected against cross-site forgery, sensitive
+  actions ask for a recent sign-in again (Google and generic OpenID Connect need a fresh `auth_time`; Cloudflare Access
+  accepts a re-verified assertion), and panel requests and successful sign-ins are limited per person. A database
+  migration adds the `identities` and `sessions` tables. Without a provider configured nothing changes; stdio and device
+  tokens are unaffected. See the new admin panel guide.
+- dad6d3a: Team server: a new workspace mode, `personal` (bring your own key). Each person with a grant stores their own Mirakl key
+  at `/account/keys` (or an admin does it with `PUT /admin/api/v1/workspaces/<id>/grants/<user>/key`); it is checked
+  against the instance when saved, sealed like any credential, and used only for that person's calls. A person without a
+  key gets `MB_WORKSPACE_UNAVAILABLE` with a hint to store one. The panel's account area also gets a connect page per
+  workspace with settings for Claude Code, Claude Desktop, VS Code, Cursor and Windsurf and a one-time device token,
+  a list of your own device tokens to revoke, and your own sessions.
+
 ## 0.4.0
 
 ### Minor Changes
