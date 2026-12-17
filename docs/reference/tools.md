@@ -168,7 +168,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 
 ## list_offers
 
-**List or export offers in bulk.** List offers in bulk, as an export: for an operator every offer changed since a date (updated_from required, at most 30 days back; optional shop_ids filter), for a seller the shop's own offers. One row per offer with price, stock, state and shop; deleted and inactive offers show in the delta. Use get_product_offers to compare sellers of given products, get_offer for one offer id. Paged: pass nextCursor back as cursor. The delta shows up to limit rows and says how many rows it read, which limit does not reduce.
+**List or export offers in bulk.** List offers in bulk, as an export: for an operator every offer changed since a date (updated_from required, at most 30 days back; optional shop_ids filter), for a seller the shop's own offers. One row per offer with price, stock, state and shop; deleted and inactive offers show in the delta. Use get_product_offers to compare sellers of given products, get_offer for one offer id. Paged: pass nextCursor back as cursor. The delta shows up to limit rows and, for an operator without a shop restriction, says how many rows it read, which limit does not reduce.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|

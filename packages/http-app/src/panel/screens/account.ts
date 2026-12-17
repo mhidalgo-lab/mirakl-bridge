@@ -18,18 +18,20 @@ import {
   TOKEN_PLACEHOLDER,
 } from '@mirakl-bridge/admin-ui';
 import {
+  cimdHost,
   DEFAULT_DEVICE_TOKEN_TTL_MS,
   hashToken,
   MAX_LIVE_DEVICE_TOKENS_PER_USER,
   newToken,
 } from '@mirakl-bridge/auth';
 import { newRequestId } from '@mirakl-bridge/core';
-import type { NewAuditRecord, WorkspaceRecord } from '@mirakl-bridge/storage';
+import type { NewAuditRecord, OAuthClientRecord, WorkspaceRecord } from '@mirakl-bridge/storage';
 import type { Context, Hono } from 'hono';
 import { ApiError, isStorageError } from '../../admin/errors.ts';
 import { deletePersonalKey, storePersonalKey } from '../../admin/personal-keys.ts';
 import { isSafeTokenName, takeDeviceTokenSlot } from '../../admin/tokens.ts';
 import type { AppVariables } from '../../mcp.ts';
+import { oauthServed } from '../../oauth/settings.ts';
 import { parsePublicUrl } from '../../security.ts';
 import { htmlResponse, redirectResponse } from '../http.ts';
 import type { PanelGuards, PanelKit } from '../middleware.ts';
@@ -157,6 +159,7 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
         ...view(c),
         view: v,
         snippets: clientSnippets({ name: serverName(v.slug), url: v.mcpUrl, token: TOKEN_PLACEHOLDER }),
+        oauthEnabled: oauthServed(deps.config),
       }),
     );
   });
@@ -214,6 +217,7 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
         view: v,
         snippets: clientSnippets({ name: serverName(v.slug), url: v.mcpUrl, token: text }),
         created: { token: text, name, expiresAt },
+        oauthEnabled: oauthServed(deps.config),
       }),
     );
   });
@@ -234,7 +238,28 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
       if (t.workspaceId === undefined || names.has(t.workspaceId)) continue;
       names.set(t.workspaceId, (await storage.workspaces.get(t.workspaceId))?.name ?? '(deleted workspace)');
     }
+    // The apps behind OAuth devices: one read per distinct app on this page (at most one page of devices), not per row.
+    const clients = new Map<string, OAuthClientRecord | undefined>();
+    const clientIds = [
+      ...new Set(page.items.flatMap((t) => (t.oauthClientId === undefined ? [] : [t.oauthClientId]))),
+    ];
+    await Promise.all(
+      clientIds.map(async (id) => {
+        clients.set(id, await storage.oauth.clients.get(id));
+      }),
+    );
+    const oauthOf = (t: (typeof page.items)[number]): DeviceItem['oauth'] => {
+      if (t.oauthClientId === undefined) return undefined;
+      const client = clients.get(t.oauthClientId);
+      const verifiedHost = client?.kind === 'cimd' ? cimdHost(client.clientId) : undefined;
+      return {
+        ...(client?.name === undefined ? {} : { clientName: client.name }),
+        ...(verifiedHost === undefined ? {} : { verifiedHost }),
+        kind: client?.kind ?? 'dcr',
+      };
+    };
     const items: DeviceItem[] = page.items.map((t) => ({
+      ...(t.oauthClientId === undefined ? {} : { oauth: oauthOf(t) as NonNullable<DeviceItem['oauth']> }),
       id: t.id,
       name: t.name,
       workspaceName: (t.workspaceId === undefined ? undefined : names.get(t.workspaceId)) ?? '',

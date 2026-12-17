@@ -3,6 +3,8 @@
 | Suite | Command | Needs |
 |---|---|---|
 | Unit, in-memory MCP, stdio e2e | `pnpm test` | nothing |
+| OAuth end-to-end (SDK client) | `pnpm exec vitest run packages/http-app/test/e2e` (also in `pnpm test`) | nothing |
+| OAuth on the Worker (workerd + D1) | `pnpm exec vitest run --project worker apps/worker/test/oauth.test.ts` | nothing |
 | Smoke test of the built CLI | `pnpm build && pnpm smoke:stdio` | nothing |
 | Router eval (deterministic) | `pnpm eval:router` | nothing |
 | Browser suite for the panel (Playwright, Chromium) | `pnpm build && pnpm e2e` | `pnpm exec playwright install chromium` once; Docker only for the DAST scan |
@@ -52,6 +54,18 @@ an owner session cookie to `<file>`; `node e2e/zap.ts <file>` then runs the OWAS
 pinned by digest) signed out and as the owner. `.github/workflows/dast.yml` does both weekly, on release and on demand;
 `.zap/rules.tsv` lists the justified ignores, and any other alert fails the run. On Docker Desktop add
 `--scan-host host.docker.internal` to `stack.ts` (a relay makes the host's loopback reachable); CI on Linux needs nothing.
+
+## OAuth end-to-end (`packages/http-app/test/e2e/`)
+
+`oauth-sdk-client.test.ts` runs the MCP TypeScript SDK's own client against the app: an `OAuthClientProvider` kept in
+memory, the Streamable HTTP transport with `authProvider`, and the SDK's `auth()`. The transport's `fetch` is the app's
+`request`, so no port is opened and the server clock (`p.clock`) can be moved to expire an access token or pass the
+refresh grace window. The person is played by a `Browser` of the panel harness signed in through the fake identity
+provider; the client metadata document comes from `FakeClients`. It covers CIMD, DCR with a confidential client, refresh,
+concurrent refresh, replay and revocation. The SDK only accepts `https` client metadata addresses, so it uses
+`https://client.example.test/meta.json`; the `http://127.0.0.1` test-mode addresses are tested in `oauth-authorize.test.ts`.
+The file is also in the Worker project's shared suites, so it runs on D1 under workerd. `apps/worker/test/oauth.test.ts`
+boots the Worker runtime with `MB_OAUTH` and `MB_OIDC_*` set and drives the flow over HTTP.
 
 ## Live suite
 

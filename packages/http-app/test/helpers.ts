@@ -81,6 +81,7 @@ export async function harness(
     storage?: Storage;
     fetch?: FetchLike;
     identityFetch?: FetchLike;
+    clientMetadataFetch?: FetchLike;
     pages?: AppDeps['pages'];
     apiBase?: string;
   } = {},
@@ -126,6 +127,9 @@ export async function harness(
     logger: createLogger({ level: 'debug', sink: (line) => void logs.push(line), now: () => now }),
     ...(options.clientAddress === undefined ? {} : { clientAddress: options.clientAddress }),
     ...(options.identityFetch === undefined ? {} : { identityFetch: options.identityFetch }),
+    ...(options.clientMetadataFetch === undefined
+      ? {}
+      : { clientMetadataFetch: options.clientMetadataFetch }),
     ...(options.pages === undefined ? {} : { pages: options.pages }),
   };
   const app = createApp(deps);

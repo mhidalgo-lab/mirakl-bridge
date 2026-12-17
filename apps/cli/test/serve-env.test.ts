@@ -21,6 +21,17 @@ const fails = (env: Record<string, string>, mode: 'serve' | 'admin' = 'serve'): 
 };
 
 describe('serve environment', () => {
+  it('keeps OAuth for MCP clients off unless MB_OAUTH=true (owner decision 5)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.oauth).toEqual({ enabled: false, clientHosts: [] });
+    const on = parseServeEnv(
+      { ...BASE, MB_OAUTH: 'true', MB_OAUTH_CLIENT_HOSTS: 'Example.com, *.example.org' },
+      { mode: 'serve' },
+    );
+    expect(on.app.oauth).toEqual({ enabled: true, clientHosts: ['example.com', '*.example.org'] });
+    expect(fails({ ...BASE, MB_OAUTH: 'maybe' })).toMatch(/MB_OAUTH/);
+    expect(fails({ ...BASE, MB_OAUTH_CLIENT_HOSTS: '*.com' })).toMatch(/MB_OAUTH_CLIENT_HOSTS/);
+  });
+
   it('reads the ADR-0018 settings with their defaults', () => {
     const c = parseServeEnv(BASE, { mode: 'serve' });
     expect(c.database).toBe('/var/lib/bridge.db');

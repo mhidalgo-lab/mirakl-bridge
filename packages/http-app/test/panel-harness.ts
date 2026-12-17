@@ -60,6 +60,8 @@ export async function panel(
       : never;
     /** The fake instance's options (hostile upstream text, errors). */
     fake?: NonNullable<Parameters<typeof harness>[0]>['fake'];
+    /** The fetch that reaches Client ID Metadata Documents. */
+    clientMetadataFetch?: NonNullable<Parameters<typeof harness>[0]>['clientMetadataFetch'];
     /** A storage to use instead of a fresh in-memory one (to count queries). */
     storage?: NonNullable<Parameters<typeof harness>[0]>['storage'];
   } = {},
@@ -73,6 +75,9 @@ export async function panel(
     ...(options.pages === undefined ? {} : { pages: options.pages }),
     ...(options.clientAddress === undefined ? {} : { clientAddress: options.clientAddress }),
     ...(options.fake === undefined ? {} : { fake: options.fake }),
+    ...(options.clientMetadataFetch === undefined
+      ? {}
+      : { clientMetadataFetch: options.clientMetadataFetch }),
     ...(options.storage === undefined ? {} : { storage: options.storage }),
   });
   const seen: string[] = [];

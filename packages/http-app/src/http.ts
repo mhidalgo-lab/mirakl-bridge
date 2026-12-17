@@ -29,11 +29,15 @@ export function errorResponse(
   );
 }
 
-/** The one response of every authentication refusal, whatever the reason (ADR-0018). Constant on purpose. */
-export function unauthorized(): Response {
+/**
+ * The one response of every authentication refusal, whatever the reason (ADR-0018). Constant on purpose. `challenge`
+ * replaces the plain `Bearer` challenge (the MCP endpoints, while OAuth is served: ADR-0023); it must depend only on
+ * the request's shape, never on why the credential failed.
+ */
+export function unauthorized(challenge = 'Bearer'): Response {
   return errorResponse(401, HttpCode.Unauthenticated, 'Authentication failed.', {
     hint: 'Send a device token for this workspace as "Authorization: Bearer mbd_…". Workspaces in pass-through mode also need your own Mirakl key in "X-Mirakl-Authorization".',
-    headers: { 'www-authenticate': 'Bearer' },
+    headers: { 'www-authenticate': challenge },
   });
 }
 

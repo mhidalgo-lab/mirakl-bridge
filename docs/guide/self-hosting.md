@@ -385,6 +385,10 @@ business, not this server's.
 Then ask the assistant to run `whoami`: it names the workspace, the role and what the grant offers (including the shop
 list, when there is one).
 
+Clients that cannot take a header (claude.ai on the web, the Claude mobile apps, most IDEs) connect with OAuth instead:
+the person adds the workspace address, signs in and approves on a consent page, and no token is pasted. It is on by
+default once a sign-in provider is configured. See [Connecting with OAuth](oauth.md).
+
 The Claude Code plugin in this repository starts the local stdio server, not a remote one.
 
 ## 10. Remote admin
@@ -430,6 +434,10 @@ text. Never expose the plain-HTTP listener to the internet.
 The panel lives on the same listener. Expose `/auth/`, `/account/` and `/assets/` to everyone who signs in, and `/admin/`
 (the admin screens and the admin API) only to the people who administer; the paths are listed in the
 [admin panel guide](admin-panel.md#10-reverse-proxies-and-which-paths-to-expose).
+
+OAuth for MCP clients adds two more public prefixes, `/.well-known/` (the metadata documents) and `/oauth/` (the consent
+page, the token and revocation endpoints). Pass them unchanged, keep them out of any sign-in gateway, and do not add CORS
+headers for them: the server answers CORS itself. See [Connecting with OAuth](oauth.md#8-behind-a-reverse-proxy).
 
 A reverse proxy needs: TLS with a certificate you renew, forwarding to the listener with `Host` preserved, response
 buffering off for `/w/*/mcp` (answers can be server-sent event streams), a request timeout of at least 120 s (the
@@ -635,7 +643,7 @@ errors arrive as `{"error":{"code","message","hint"}}`.
 
 | Status and code | Meaning | What to do |
 |---|---|---|
-| 401 `MB_UNAUTHENTICATED` | The same answer for every authentication failure: no or malformed `Authorization` header, an unknown, revoked or expired token, a token for another workspace, a disabled user, no grant, or (pass-through) a missing or malformed key. The response never says which. | Check the token and the workspace in the URL. `admin token list` shows expiry and revocation; `admin grant list` shows grants; `admin user show` shows whether the user is disabled. Make a new token. For the admin API the token must be an admin token (`mba_…`) of an owner or admin. |
+| 401 `MB_UNAUTHENTICATED` | The same answer for every authentication failure (an OAuth access token that is expired, revoked or for another workspace included; while OAuth is served the response also carries a `WWW-Authenticate` header that tells a client where to start): no or malformed `Authorization` header, an unknown, revoked or expired token, a token for another workspace, a disabled user, no grant, or (pass-through) a missing or malformed key. The response never says which. | Check the token and the workspace in the URL. `admin token list` shows expiry and revocation; `admin grant list` shows grants; `admin user show` shows whether the user is disabled. Make a new token. For the admin API the token must be an admin token (`mba_…`) of an owner or admin. |
 | 403 `MB_FORBIDDEN` | Admin API: your role does not allow this (owners only: instances, credentials, admins, device tokens for other people, the two data switches, audit purge). | Ask an owner. |
 | 403 `MB_ORIGIN_REFUSED` | The request carried an `Origin` header that is not `MB_PUBLIC_URL`. | Call from a client that sends none, not from a web page. |
 | 409 `MB_CONFLICT` | Admin API: a duplicate name, a record still in use, the last owner, or the limit of 10 live tokens. | Read the hint; revoke an old token. |
@@ -645,7 +653,7 @@ errors arrive as `{"error":{"code","message","hint"}}`.
 | 429 `MB_RATE_LIMITED` | Over a limit of this server (`limit`: `device`, `person`, `authentication`, or an admin token). | Wait `Retry-After` seconds ([section 12](#12-limits-and-what-a-429-means)). |
 | 400 `MB_PASS_THROUGH_NOT_ALLOWED` | `X-Mirakl-Authorization` was sent to a workspace that stores its credential. | Remove the header. |
 | 400 `MB_INPUT_INVALID` / 422 | Admin API: a field is missing or wrong; the message names it. | Fix the field. |
-| 404 `MB_NOT_FOUND` | Unknown path, or (admin API) no record with that id. Besides `/healthz`, `/w/<slug>/mcp` and `/admin/api/v1/…`, only the panel's paths exist (`/`, `/auth/…`, `/account/…`, `/admin/…`, `/assets/…`). | Check the URL. |
+| 404 `MB_NOT_FOUND` | Unknown path, or (admin API) no record with that id. Besides `/healthz`, `/w/<slug>/mcp` and `/admin/api/v1/…`, only the panel's paths exist (`/`, `/auth/…`, `/account/…`, `/admin/…`, `/assets/…`) and, while OAuth is served, `/.well-known/oauth-…` and `/oauth/…`. | Check the URL. If it is an OAuth path, OAuth is off or no sign-in provider is enabled ([Connecting with OAuth](oauth.md#11-troubleshooting)). |
 | 500 `MB_INTERNAL` | A bug or a database fault; the admin API gives a reference to find in the log. | Read the log; report it. |
 | 502 `MB_RESPONSE_TOO_LARGE` | The answer was larger than `MB_LIMITS_RESPONSE_BYTES`; nothing was sent. | Ask a narrower question. |
 | 503 `MB_WORKSPACE_UNAVAILABLE` | The workspace cannot be served: pass-through is off (`MB_PASS_THROUGH`), its instance is outside the policy, its secret cannot be opened (wrong master key), or the grant is inconsistent. | The log line "workspace cannot be served" names the reason code. |
@@ -747,8 +755,11 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD` | Cloudflare Access sign-in | off |
 | `MB_LOGIN_ALLOW_DOMAINS` | email domains whose verified sign-ins become members automatically | none |
 | `MB_SESSION_IDLE_MINUTES`, `MB_SESSION_MAX_HOURS` | panel session limits | `30`, `12` |
+| `MB_OAUTH` | `true` turns OAuth for MCP clients on (served only with at least one sign-in provider) | `false` |
+| `MB_OAUTH_CLIENT_HOSTS` | host names whose apps may identify themselves by address (`*.example.com` allowed); others are refused | any public host |
 
-The sign-in settings are explained in the [admin panel guide](admin-panel.md#settings-reference).
+The sign-in settings are explained in the [admin panel guide](admin-panel.md#settings-reference), the OAuth settings in
+[Connecting with OAuth](oauth.md#settings).
 
 The limit and log settings of the local mode (`MB_CALL_BUDGET`, `MB_CONCURRENCY`, `MB_LIMITS_*`, `MB_LOG_LEVEL`) apply
 too. An unknown `MB_*` name stops the command with the list of valid names. `MB_TEST_MODE` and `MB_TEST_ENDPOINT` exist

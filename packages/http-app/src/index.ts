@@ -3,7 +3,7 @@ export { adminApi, BOOTSTRAP_CODE_PATTERN, bootstrapOwner } from './admin/index.
 export { createApp } from './app.ts';
 export { purgeAudit } from './audit.ts';
 export { checkInstances } from './boot.ts';
-export type { AppConfig, AppDeps, RateLimits } from './deps.ts';
+export type { AppConfig, AppDeps, OAuthConfig, RateLimits } from './deps.ts';
 export {
   type AuthPages,
   defaultPages,

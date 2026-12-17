@@ -6,10 +6,11 @@ import {
   IDENTITY_ENV_KEYS,
   type IdentityConfig,
   IdentityConfigError,
+  parseClientHostPatterns,
   parseIdentityConfig,
 } from '@mirakl-bridge/auth';
 import { DEFAULT_CONCURRENCY, MAX_CONCURRENCY } from '@mirakl-bridge/core';
-import type { AppConfig } from '@mirakl-bridge/http-app';
+import type { AppConfig, OAuthConfig } from '@mirakl-bridge/http-app';
 import {
   ConfigError,
   checkKnownEnv,
@@ -46,6 +47,9 @@ export const SERVE_ENV_KEYS = [
   'MB_LIMITS_TIMEOUT_MS',
   'MB_LOG_LEVEL',
   ...IDENTITY_ENV_KEYS,
+  // OAuth for MCP clients (ADR-0023).
+  'MB_OAUTH',
+  'MB_OAUTH_CLIENT_HOSTS',
 ] as const;
 
 /** Names the `admin` commands read: serve's (local mode opens the same database) and the remote target. */
@@ -135,6 +139,19 @@ function identityFrom(env: Env, testMode: boolean): IdentityConfig {
   }
 }
 
+/** OAuth for MCP clients (ADR-0023): off unless MB_OAUTH=true, and served only when sign-in is configured too. */
+function oauthFrom(env: Env): OAuthConfig {
+  try {
+    return {
+      enabled: flag('MB_OAUTH', env['MB_OAUTH']),
+      clientHosts: parseClientHostPatterns(env['MB_OAUTH_CLIENT_HOSTS']),
+    };
+  } catch (error) {
+    if (error instanceof IdentityConfigError) throw new ConfigError(error.message);
+    throw error;
+  }
+}
+
 /** Reads and validates the environment. Messages name settings, never values. */
 export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
   checkKnownEnv(env, options.knownKeys ?? (options.mode === 'serve' ? SERVE_ENV_KEYS : ADMIN_ENV_KEYS));
@@ -162,6 +179,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
       );
   const limits = limitsFrom(env);
   const identity = options.mode === 'serve' ? identityFrom(env, testMode) : undefined;
+  const oauth = options.mode === 'serve' ? oauthFrom(env) : undefined;
   const app: AppConfig = {
     publicUrl,
     passThrough: flag('MB_PASS_THROUGH', env['MB_PASS_THROUGH']),
@@ -175,6 +193,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     rateLimits: DEFAULT_RATE_LIMITS,
     auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', env['MB_AUDIT_RETENTION_DAYS'], 90, 3650),
     ...(identity === undefined ? {} : { identity }),
+    ...(oauth === undefined ? {} : { oauth }),
   };
   return {
     database: (env['MB_DATABASE'] as string).trim(),

@@ -7,11 +7,13 @@ import {
   bearerToken,
   hashToken,
   isLive,
+  oauthSecretKind,
   passThroughSecret,
   ResolveError,
   resolveAccess,
   timingSafeEqualHex,
   tokenKind,
+  wwwAuthenticate,
 } from '@mirakl-bridge/auth';
 import {
   buildMcpServer,
@@ -31,6 +33,7 @@ import { instancePolicyProblems } from './boot.ts';
 import { HttpCode } from './codes.ts';
 import type { AppDeps } from './deps.ts';
 import { errorResponse, retryAfterSeconds, unauthorized } from './http.ts';
+import { oauthServed } from './oauth/settings.ts';
 import type { PanelSession } from './panel/context.ts';
 import { capResponse, clientBucket } from './security.ts';
 import { toolContext } from './services.ts';
@@ -92,6 +95,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     reason: string,
     address: string | undefined,
     slug: string,
+    challenge: string | undefined,
     row?: AccessRow,
   ): Promise<Response> => {
     // The reason is for the operator's log, never for the client: every refusal answers the same way.
@@ -129,7 +133,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     } catch (error) {
       logger.error('could not record a refusal', { error });
     }
-    return unauthorized();
+    return challenge === undefined ? unauthorized() : unauthorized(challenge);
   };
 
   return async (c: Context<{ Variables: AppVariables }>): Promise<Response> => {
@@ -156,26 +160,35 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     }
 
     const token = bearerToken(req.headers.get('authorization'));
-    if (token === undefined || tokenKind(token) !== 'device' || !SLUG_RE.test(slug))
-      return refuse('malformed credentials or workspace name', address, slug.slice(0, 40));
+    // While OAuth is served every 401 names where to start (RFC 9728); `error` only says a token was presented.
+    const served = oauthServed(config);
+    const challenge = served
+      ? wwwAuthenticate(new URL(config.publicUrl).origin, slug, { invalidToken: token !== undefined })
+      : undefined;
+    const isOAuthAccess = served && token !== undefined && oauthSecretKind(token) === 'access';
+    if (token === undefined || (tokenKind(token) !== 'device' && !isOAuthAccess) || !SLUG_RE.test(slug))
+      return refuse('malformed credentials or workspace name', address, slug.slice(0, 40), challenge);
     const hash = await hashToken(token);
     let row: AccessRow | undefined;
     try {
-      row = await storage.access(hash, slug, now);
+      row = isOAuthAccess
+        ? await storage.oauth.access(hash, slug, now)
+        : await storage.access(hash, slug, now);
     } catch (error) {
       logger.error('access lookup failed', { error });
       return busy();
     }
     if (row === undefined)
-      return refuse('no live token, enabled user and grant for this workspace', address, slug);
+      return refuse('no live token, enabled user and grant for this workspace', address, slug, challenge);
+    // An OAuth access token is found through `oauth_tokens`; the device row's own hash is one nobody holds.
     if (
       row.token.kind !== 'device' ||
       !isLive(row.token, now) ||
-      !timingSafeEqualHex(row.token.hash, hash) ||
+      (isOAuthAccess ? row.token.oauthClientId === undefined : !timingSafeEqualHex(row.token.hash, hash)) ||
       row.workspace.slug !== slug ||
       row.user.disabledAt !== undefined
     )
-      return refuse('inconsistent access row', address, slug, row);
+      return refuse('inconsistent access row', address, slug, challenge, row);
 
     // Authenticated from here on. Pass-through (P2-14).
     const passThrough = row.workspace.mode === 'pass-through';
@@ -191,7 +204,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       );
     if (passThrough && !config.passThrough) return unavailable();
     if (passThrough && (keyHeader === null || !PASS_THROUGH_RE.test(keyHeader)))
-      return refuse('missing or malformed pass-through key', address, slug, row);
+      return refuse('missing or malformed pass-through key', address, slug, challenge, row);
 
     // Per-device then per-user limits, before anything is built (P2-07).
     const userId = row.user.id;

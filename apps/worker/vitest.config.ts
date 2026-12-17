@@ -37,6 +37,9 @@ export const SHARED_SUITES = [
   'packages/http-app/test/panel-audit.test.ts',
   'packages/http-app/test/personal-workspace.test.ts',
   'packages/http-app/test/panel-account.test.ts',
+  'packages/http-app/test/oauth-flow.test.ts',
+  'packages/http-app/test/oauth-token.test.ts',
+  'packages/http-app/test/e2e/oauth-sdk-client.test.ts',
 ];
 
 /**

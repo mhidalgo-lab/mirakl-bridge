@@ -47,6 +47,19 @@ export interface AppConfig {
    * limits. Absent, or with no provider: the panel answers "no sign-in is configured" and nobody can sign in.
    */
   readonly identity?: IdentityConfig;
+  /**
+   * OAuth for MCP clients (ADR-0023). Served only when this is enabled AND `identity` has at least one provider.
+   * Absent: off.
+   */
+  readonly oauth?: OAuthConfig;
+}
+
+/** `MB_OAUTH` and `MB_OAUTH_CLIENT_HOSTS` (ADR-0023). */
+export interface OAuthConfig {
+  /** `MB_OAUTH` (default true). */
+  readonly enabled: boolean;
+  /** `MB_OAUTH_CLIENT_HOSTS`: CIMD host patterns (`example.com`, `*.example.com`); empty allows any public host. */
+  readonly clientHosts: readonly string[];
 }
 
 export interface AppDeps {
@@ -100,6 +113,11 @@ export interface AppDeps {
    * redirects, 10 seconds, 1 MiB), so this hook never has to enforce those.
    */
   readonly identityFetch?: FetchLike;
+  /**
+   * Host hook: the fetch that reaches Client ID Metadata Documents (ADR-0023). Default: the platform's `fetch`. It is
+   * wrapped by the client-metadata fetch (https only, allowed hosts only, no redirects, 5 seconds, 16 KiB, JSON only).
+   */
+  readonly clientMetadataFetch?: FetchLike;
   /** Renderer of the sign-in, setup, error and placeholder pages (`packages/admin-ui`); default: plain built-in pages. */
   readonly pages?: AuthPages;
 }

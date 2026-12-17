@@ -26,3 +26,4 @@ See ADR-0001 for when an ADR is needed.
 | [0020](0020-worker-limits.md) | Worker limits: plan presets, edge throttle and the exact limiter (Phase 3) |
 | [0021](0021-worker-operations.md) | Worker operations: setup script, first-owner link, scheduled rotation, migration from `serve` |
 | [0022](0022-identity-and-admin-panel.md) | Identity providers, sessions, the admin panel and personal workspaces (Phase 4) |
+| [0023](0023-oauth-for-mcp-clients.md) | OAuth 2.1 for MCP clients: authorization server, CIMD and DCR, consent, devices and tokens (Phase 5) |

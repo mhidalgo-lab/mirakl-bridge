@@ -578,3 +578,41 @@ dd > .badge:first-child {
 .confirm-check {
   margin: 0.5rem 0;
 }
+
+/* OAuth consent (ADR-0023): the verified host is the prominent line, the client's own name stays plain and smaller. */
+.consent-client {
+  margin-bottom: 1rem;
+}
+
+.consent-host {
+  margin: 0 0 0.25rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.consent-name {
+  margin: 0 0 0.5rem;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.consent-name-dcr {
+  font-size: 1.125rem;
+}
+
+.consent-warning {
+  margin: 0.5rem 0;
+}
+
+.visually-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

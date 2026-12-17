@@ -35,6 +35,9 @@ describe('migrations', () => {
         'limit_backoff',
         'limit_leases',
         'limit_windows',
+        'oauth_clients',
+        'oauth_codes',
+        'oauth_tokens',
         'schema_migrations',
         'sessions',
         'settings',
@@ -137,7 +140,12 @@ describe('migrations', () => {
       before.grants.map((g) => ({ ...g, credential_id: undefined })),
     );
     expect(grants.map((g) => g['credential_id'])).toEqual([null, null]);
-    expect(await d.all({ sql: 'SELECT * FROM tokens ORDER BY id' })).toEqual(before.tokens);
+    // tokens gained a column in step 4 (oauth_client_id, NULL): the old columns are unchanged.
+    const tokens = await d.all({ sql: 'SELECT * FROM tokens ORDER BY id ASC' });
+    expect(tokens.map((t) => ({ ...t, oauth_client_id: undefined }))).toEqual(
+      before.tokens.map((t) => ({ ...t, oauth_client_id: undefined })),
+    );
+    expect(tokens.map((t) => t['oauth_client_id'])).toEqual([null]);
     expect(await d.all({ sql: 'PRAGMA foreign_key_check' })).toEqual([]);
     // The references still point at the rebuilt table: a grant cannot name a workspace that does not exist,
     // and a workspace in use cannot be deleted.

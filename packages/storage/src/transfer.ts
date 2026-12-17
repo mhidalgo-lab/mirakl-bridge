@@ -10,13 +10,15 @@
 // "Stale" is decided in three places, the last of them by the target database itself:
 //   - the bundle's schema version must equal the code's SCHEMA_VERSION (checked at export, at rendering, and in the SQL);
 //   - the bundle must be younger than a limit (checked at rendering, and in the SQL against the database's own clock);
-//   - the target must be empty (no users, identities, instances, credentials, workspaces, grants or tokens), checked in the SQL.
+//   - the target must be empty (no users, identities, instances, credentials, workspaces, grants, OAuth clients or tokens), checked in the SQL.
 // A guard that fails aborts the whole import: D1 runs a SQL file as one transaction.
 import { SCHEMA_VERSION } from './migrations.ts';
 import type { SqlDriver, SqlRow, SqlValue } from './types.ts';
 
 export const EXPORT_FORMAT = 'mirakl-bridge-export';
-export const EXPORT_VERSION = 1;
+// 2: the bundle carries `oauth_clients` (ADR-0023; schema 4). Never `oauth_codes` or `oauth_tokens`: after a move,
+// OAuth clients refresh their tokens, fail, and the person consents again. The device rows travel in `tokens`.
+export const EXPORT_VERSION = 2;
 /** Default longest age of an export when it is applied. */
 export const DEFAULT_MAX_AGE_MS: number = 24 * 60 * 60 * 1000;
 
@@ -28,6 +30,7 @@ export type TransferTable =
   | 'credentials'
   | 'workspaces'
   | 'grants'
+  | 'oauth_clients'
   | 'tokens'
   | 'audit'
   | 'settings';
@@ -38,6 +41,7 @@ export const TRANSFER_TABLES: readonly TransferTable[] = [
   'credentials',
   'workspaces',
   'grants',
+  'oauth_clients',
   'tokens',
   'audit',
   'settings',
@@ -50,6 +54,7 @@ const KEYSET: Readonly<Record<TransferTable, string>> = {
   credentials: 'id',
   workspaces: 'id',
   grants: 'id',
+  oauth_clients: 'id',
   tokens: 'id',
   audit: 'seq',
   settings: 'key',
@@ -243,7 +248,7 @@ export function renderImportSql(bundle: ExportBundle, options: RenderOptions): s
   const lines: string[] = [
     '-- mirakl-bridge import. Sensitive: token hashes, sealed secrets, audit. Keep private, delete after use.',
     'CREATE TABLE _mb_import_check (schema_version_matches INTEGER NOT NULL, target_is_empty INTEGER NOT NULL, export_is_fresh INTEGER NOT NULL);',
-    `INSERT INTO _mb_import_check SELECT CASE WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) = ${bundle.schemaVersion} THEN 1 END, CASE WHEN (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM identities) + (SELECT COUNT(*) FROM instances) + (SELECT COUNT(*) FROM credentials) + (SELECT COUNT(*) FROM workspaces) + (SELECT COUNT(*) FROM grants) + (SELECT COUNT(*) FROM tokens) = 0 THEN 1 END, CASE WHEN CAST(strftime('%s', 'now') AS INTEGER) * 1000 <= ${bundle.createdAt + maxAge} THEN 1 END;`,
+    `INSERT INTO _mb_import_check SELECT CASE WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) = ${bundle.schemaVersion} THEN 1 END, CASE WHEN (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM identities) + (SELECT COUNT(*) FROM instances) + (SELECT COUNT(*) FROM credentials) + (SELECT COUNT(*) FROM workspaces) + (SELECT COUNT(*) FROM grants) + (SELECT COUNT(*) FROM oauth_clients) + (SELECT COUNT(*) FROM tokens) = 0 THEN 1 END, CASE WHEN CAST(strftime('%s', 'now') AS INTEGER) * 1000 <= ${bundle.createdAt + maxAge} THEN 1 END;`,
   ];
   for (const table of TRANSFER_TABLES) {
     const t = bundle.tables[table];

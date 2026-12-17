@@ -157,6 +157,8 @@ export const TokenCreate = z.strictObject({
   expiresInDays: z.number().int().min(1).max(365).optional(),
 });
 
+export const OAuthSettingsPatch = z.strictObject({ dcr: z.boolean() });
+
 export const AuditPurge = z.strictObject({
   /** Epoch milliseconds; rows older than this go. Default: now minus the retention setting. */
   before: z.number().int().min(0).optional(),

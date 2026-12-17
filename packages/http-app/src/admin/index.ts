@@ -9,6 +9,7 @@ import { bootstrapRoute } from './bootstrap-link.ts';
 import { credentialRoutes } from './credentials.ts';
 import { ApiError } from './errors.ts';
 import { instanceRoutes } from './instances.ts';
+import { oauthRoutes } from './oauth.ts';
 import { personalKeyRoutes } from './personal-keys.ts';
 import { tokenRoutes } from './tokens.ts';
 import { userRoutes } from './users.ts';
@@ -27,6 +28,7 @@ export function adminApi(deps: AppDeps, services: SharedServices): Hono {
   workspaceRoutes(router);
   personalKeyRoutes(router);
   tokenRoutes(router);
+  oauthRoutes(router);
 
   app.notFound((c) => {
     const err = new ApiError(404, 'MB_NOT_FOUND', 'There is no such admin API route.');

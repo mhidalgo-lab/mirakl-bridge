@@ -31,6 +31,12 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 Set exactly one credential: `MB_API_KEY`, `MB_TOKEN`, or the OAuth pair. `MB_TEST_ENDPOINT` exists for this project's
 tests and only accepts a loopback URL.
 
+**Two other `MB_OAUTH*` names belong to the team server, not to this mode.** `MB_OAUTH` and `MB_OAUTH_CLIENT_HOSTS`
+control OAuth for MCP clients (people connecting claude.ai, the mobile apps and IDEs to a team server). They are
+unrelated to the `MB_OAUTH_CLIENT_ID`, `MB_OAUTH_CLIENT_SECRET` and `MB_OAUTH_TOKEN_URL` above, which are the
+operator's client credentials for Mirakl itself. The local stdio server rejects the two team-server names. See
+[Connecting with OAuth](oauth.md#settings).
+
 ## Several connections (YAML)
 
 ```yaml

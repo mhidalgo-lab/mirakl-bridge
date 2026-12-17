@@ -55,15 +55,15 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P4-08: Browser E2E and DAST baseline](phase-4/P4-08-browser-e2e-and-dast-baseline.md) | done |
 | [P4-09: Admin security review](phase-4/P4-09-admin-security-review.md) | done |
 | [P4-10: Admin documentation and Phase 4 review](phase-4/P4-10-admin-documentation-and-phase-4-review.md) | done |
-| [P5-01: OAuth 2.1 authorization server](phase-5/P5-01-oauth-2-1-authorization-server.md) | todo |
-| [P5-02: Protected resource metadata per workspace](phase-5/P5-02-protected-resource-metadata-per-workspace.md) | todo |
-| [P5-03: Client registration: CIMD and DCR](phase-5/P5-03-client-registration-cimd-and-dcr.md) | todo |
-| [P5-04: Consent screen and device handling](phase-5/P5-04-consent-screen-and-device-handling.md) | todo |
-| [P5-05: Token lifecycle and refresh concurrency](phase-5/P5-05-token-lifecycle-and-refresh-concurrency.md) | todo |
-| [P5-06: Abuse controls for unauthenticated endpoints](phase-5/P5-06-abuse-controls-for-unauthenticated-endpoints.md) | todo |
-| [P5-07: Admin: connected apps and devices](phase-5/P5-07-admin-connected-apps-and-devices.md) | todo |
-| [P5-08: Real-client compatibility matrix](phase-5/P5-08-real-client-compatibility-matrix.md) | todo |
-| [P5-09: OAuth documentation and Phase 5 review](phase-5/P5-09-oauth-documentation-and-phase-5-review.md) | todo |
+| [P5-01: OAuth 2.1 authorization server](phase-5/P5-01-oauth-2-1-authorization-server.md) | done |
+| [P5-02: Protected resource metadata per workspace](phase-5/P5-02-protected-resource-metadata-per-workspace.md) | done |
+| [P5-03: Client registration: CIMD and DCR](phase-5/P5-03-client-registration-cimd-and-dcr.md) | done |
+| [P5-04: Consent screen and device handling](phase-5/P5-04-consent-screen-and-device-handling.md) | done |
+| [P5-05: Token lifecycle and refresh concurrency](phase-5/P5-05-token-lifecycle-and-refresh-concurrency.md) | done |
+| [P5-06: Abuse controls for unauthenticated endpoints](phase-5/P5-06-abuse-controls-for-unauthenticated-endpoints.md) | done |
+| [P5-07: Admin: connected apps and devices](phase-5/P5-07-admin-connected-apps-and-devices.md) | done |
+| [P5-08: Real-client compatibility matrix](phase-5/P5-08-real-client-compatibility-matrix.md) | doing |
+| [P5-09: OAuth documentation and Phase 5 review](phase-5/P5-09-oauth-documentation-and-phase-5-review.md) | doing |
 | [P6-01: Research and operation catalogue for the Phase 6 APIs](phase-6/P6-01-research-and-operation-catalogue-for-the-phase.md) | done |
 | [P6-02: Messages: list_threads, get_thread](phase-6/P6-02-messages-list-threads-get-thread.md) | done |
 | [P6-03: Incidents, refunds and cancellations in orders](phase-6/P6-03-incidents-refunds-and-cancellations-in-orders.md) | done |

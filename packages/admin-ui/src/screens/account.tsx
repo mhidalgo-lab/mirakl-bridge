@@ -23,6 +23,7 @@ import {
 } from '../components.tsx';
 import type { FlashMessage } from '../flash.ts';
 import type { ClientSnippet } from '../snippets.ts';
+import { oauthClientLabel } from './oauth.tsx';
 
 interface Common {
   readonly user: LayoutUser;
@@ -142,6 +143,8 @@ export function ConnectPage(
     readonly snippets: readonly ClientSnippet[];
     /** Set only in the response to the POST that made the token. */
     readonly created?: CreatedDevice;
+    /** OAuth is served: clients that support it can connect with just the address. */
+    readonly oauthEnabled?: boolean;
   },
 ): JSX.Element {
   const { view, created } = props;
@@ -163,6 +166,12 @@ export function ConnectPage(
           ['Key', MODE_TEXT[view.mode]],
         ]}
       />
+      {view.needsKey || props.oauthEnabled !== true ? null : (
+        <p>
+          Clients that support OAuth can connect with just this address: <code>{view.mcpUrl}</code>. They open
+          a page here where you approve them.
+        </p>
+      )}
       {view.needsKey ? (
         <EmptyState>
           This workspace uses your own Mirakl key and you have not stored one yet.{' '}
@@ -229,6 +238,12 @@ export interface DeviceItem {
   readonly expiresAt?: number | undefined;
   readonly revoked: boolean;
   readonly expired: boolean;
+  /** Set when the device was made by an OAuth consent: the app it belongs to. */
+  readonly oauth?: {
+    readonly clientName?: string | undefined;
+    readonly verifiedHost?: string | undefined;
+    readonly kind: 'cimd' | 'dcr';
+  };
 }
 
 export function DevicesPage(
@@ -249,7 +264,17 @@ export function DevicesPage(
         next={props.next ?? null}
         empty="You have no device tokens. Make one on the connect page of a workspace."
         columns={[
-          { header: 'Name', cell: (d: DeviceItem) => cap(d.name, 100) },
+          {
+            header: 'Name',
+            cell: (d: DeviceItem) =>
+              d.oauth === undefined
+                ? cap(d.name, 100)
+                : `Connected app: ${oauthClientLabel({
+                    ...(d.oauth.clientName === undefined ? {} : { name: d.oauth.clientName }),
+                    ...(d.oauth.verifiedHost === undefined ? {} : { verifiedHost: d.oauth.verifiedHost }),
+                    kind: d.oauth.kind,
+                  })}`,
+          },
           { header: 'Workspace', cell: (d) => cap(d.workspaceName) },
           { header: 'Created', cell: (d) => <Time at={d.createdAt} /> },
           {
