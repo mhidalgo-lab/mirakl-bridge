@@ -268,3 +268,21 @@ found the sign-out form (on every page, with a valid CSRF token) and submitted i
 the authenticated scan looked clean. Exclude the sign-out path and turn off form submission in the spider, and check in
 the run that the session is still alive at the end. *Applied:* `e2e/zap.ts` (`spider.postform=false`, excluded URL),
 `docs/dev/testing.md`.
+
+**L-228 Strict refresh-token rotation needs a short grace, and the grace must not mint a second pair.** Rotating a
+refresh token on every use and treating any reuse as theft is the safe rule, and real clients break it: they send the
+same refresh token twice at once (two tabs, a retry after a timeout), and the second request looks exactly like a
+replay. Revoking the family for that locks honest people out. Re-minting a pair for the second request would avoid the
+lock-out but leave two live pairs from one rotation, which is what rotation exists to prevent. So the first request
+stores its answer, sealed, on the old row for 30 seconds, and a second use by the same client in that window gets the
+same pair back. Only a use after the window is a replay. The residual (a thief who is quicker than the owner inside the
+window) is written down in the threat model. *Applied:* `rotate` in `packages/storage/src/oauth.ts`, `sealGrace` in
+`packages/auth/src/oauth/sealed.ts`, ADR-0023, THREAT_MODEL T42.
+
+**L-229 Reuse the one revocation unit you already have, and make its row useless as a credential.** OAuth needed
+per-connection revocation, the cap on live connections, revoke-on-grant-delete and per-device limits, all of which
+device tokens already had. Instead of a parallel set, every consent makes an ordinary device row and every OAuth token
+points at it, so ending the device ends the whole family and every existing rule applies without new code. The row's own
+hash is the hash of random bytes nobody keeps, so the same row can never be presented as a bearer token even though it
+sits in the table the MCP endpoint reads. *Applied:* `newDeviceHash` in `packages/auth/src/oauth/tokens.ts`,
+`storage.oauth.access` (the lookup goes through `oauth_tokens`), ADR-0023.

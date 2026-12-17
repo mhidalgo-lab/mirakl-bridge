@@ -20,7 +20,7 @@
 | **2** | Access model + self-hosted HTTP | `mirakl-bridge serve` on Node/Docker with SQLite: per-workspace URLs, per-device tokens, credentials encrypted at rest, operator grants narrowed to shops, pass-through keys, shared upstream rate limits, audit log, admin API and CLI | 0.3.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.3.0; P2-18 (live verification) open |
 | **3** | Cloudflare Worker | The same server on Workers + D1 within Free-plan limits, reachable from every device | 0.4.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.4.0; P3-12 (live verification) and P3-14 open |
 | **4** | Identity + admin panel | Google / GitHub / Cloudflare Access / OIDC sign-in; manage everything in the browser; members bring their own shop keys | 0.5.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.5.0; live checks with a real identity provider are open |
-| **5** | OAuth 2.1 for MCP clients | claude.ai web, Claude mobile and IDEs connect with OAuth; per-device sessions | the minor after Phase 4 | planned |
+| **5** | OAuth 2.1 for MCP clients | claude.ai web, Claude mobile and IDEs connect with OAuth; per-device sessions | the minor after Phase 4 | in progress |
 | **6** | Tool breadth | Messages, incidents, returns, refunds, order documents, offer and sync imports, offer exports, shop details and name resolution; composite reports (shop health, orders at risk, import triage, what changed); prompts, resources, LLM evals | shipped in 0.2.0 (the next minor after 0.1.0) | built; LLM evals (P6-18) and live verification (P6-20) open |
 | **7** | Opt-in writes | Accept/refuse lines, tracking, shipment confirmation, message replies, incidents, one offer's price or stock: previewed, approved by a person, audited, limited | v0.7 | planned |
 | **8** | Power features | Cache, back-office deep links, MCP Apps views, fuller `doctor`, config import/export, more clients, self-monitoring, keychain, quotas, MCP Tasks | v0.8–0.9 | planned |
@@ -125,13 +125,13 @@ The server is the OAuth authorization server for MCP clients. It is unrelated to
 
 | ID | Task | Priority | Depends on | Status |
 |---|---|---|---|---|
-| P5-01 | [OAuth 2.1 authorization server](tasks/phase-5/P5-01-oauth-2-1-authorization-server.md) | high | P4-10 | todo |
-| P5-02 | [Protected resource metadata per workspace](tasks/phase-5/P5-02-protected-resource-metadata-per-workspace.md) | high | P5-01 | todo |
-| P5-03 | [Client registration: CIMD and DCR](tasks/phase-5/P5-03-client-registration-cimd-and-dcr.md) | high | P5-01 | todo |
-| P5-04 | [Consent screen and device handling](tasks/phase-5/P5-04-consent-screen-and-device-handling.md) | high | P5-01 | todo |
-| P5-05 | [Token lifecycle and refresh concurrency](tasks/phase-5/P5-05-token-lifecycle-and-refresh-concurrency.md) | high | P5-01 | todo |
-| P5-06 | [Abuse controls for unauthenticated endpoints](tasks/phase-5/P5-06-abuse-controls-for-unauthenticated-endpoints.md) | high | P5-03 | todo |
-| P5-07 | [Admin: connected apps and devices](tasks/phase-5/P5-07-admin-connected-apps-and-devices.md) | medium | P5-04 | todo |
+| P5-01 | [OAuth 2.1 authorization server](tasks/phase-5/P5-01-oauth-2-1-authorization-server.md) | high | P4-10 | doing |
+| P5-02 | [Protected resource metadata per workspace](tasks/phase-5/P5-02-protected-resource-metadata-per-workspace.md) | high | P5-01 | doing |
+| P5-03 | [Client registration: CIMD and DCR](tasks/phase-5/P5-03-client-registration-cimd-and-dcr.md) | high | P5-01 | doing |
+| P5-04 | [Consent screen and device handling](tasks/phase-5/P5-04-consent-screen-and-device-handling.md) | high | P5-01 | doing |
+| P5-05 | [Token lifecycle and refresh concurrency](tasks/phase-5/P5-05-token-lifecycle-and-refresh-concurrency.md) | high | P5-01 | doing |
+| P5-06 | [Abuse controls for unauthenticated endpoints](tasks/phase-5/P5-06-abuse-controls-for-unauthenticated-endpoints.md) | high | P5-03 | doing |
+| P5-07 | [Admin: connected apps and devices](tasks/phase-5/P5-07-admin-connected-apps-and-devices.md) | medium | P5-04 | doing |
 | P5-08 | [Real-client compatibility matrix](tasks/phase-5/P5-08-real-client-compatibility-matrix.md) | high | P5-05 | todo |
 | P5-09 | [OAuth documentation and Phase 5 review](tasks/phase-5/P5-09-oauth-documentation-and-phase-5-review.md) | medium | P5-08 | todo |
 

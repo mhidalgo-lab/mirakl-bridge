@@ -99,7 +99,10 @@ SQLite) that keeps the Mirakl credentials **encrypted** and gives each person a 
   workspaces where each person stores their own key (kept encrypted, used only for their calls);
 - a **web panel** (sign in with Google, GitHub, OpenID Connect or Cloudflare Access) where owners and admins manage
   instances, credentials, workspaces, grants, people, tokens and the audit log, and everyone connects their assistant
-  with ready settings for Claude Code, Claude Desktop, VS Code, Cursor and Windsurf.
+  with ready settings for Claude Code, Claude Desktop, VS Code, Cursor and Windsurf;
+- **OAuth 2.1** for MCP clients that cannot take a pasted header (claude.ai on the web, the Claude mobile apps, IDEs): add
+  the workspace address, sign in, approve on a consent page; each connection is a device a person can see and revoke
+  ([guide](docs/guide/oauth.md), [compatibility](docs/reference/compatibility.md)).
 
 It is read-only like the local mode, listens on loopback and expects a TLS reverse proxy in front. The same server also
 runs on a Cloudflare Worker. Start with the [self-hosting guide](docs/guide/self-hosting.md) (or the
@@ -109,8 +112,8 @@ runs on a Cloudflare Worker. Start with the [self-hosting guide](docs/guide/self
 ## Status and roadmap
 
 The local stdio server and the team server (self-hosted and on Cloudflare Workers) are on npm and as a container image
-(0.4.0). Sign-in and the admin panel are built and ready for 0.5.0. Next come OAuth for web and mobile clients and,
-last, opt-in, human-approved writes. See [docs/ROADMAP.md](docs/ROADMAP.md).
+(0.4.0). Sign-in and the admin panel are built and ready for 0.5.0. OAuth for web and mobile clients (Phase 5) is in
+progress; last come opt-in, human-approved writes. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing and security
 

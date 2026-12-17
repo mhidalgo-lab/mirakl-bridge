@@ -126,6 +126,40 @@ Revoked and expired tokens stay as history for `MB_AUDIT_RETENTION_DAYS` after t
 purge deletes the rows (deleting a workspace keeps its tokens revoked until then, on purpose). A device token made for
 a person on a `personal` workspace runs on that person's own key, so only that person can make it.
 
+A device made by an OAuth consent is the same row with the new column `oauth_client_id` (the app it belongs to); its
+name is the app's name, and its `hash` is the hash of random bytes nobody holds. See the next three tables.
+
+### `oauth_clients` (apps that connect with OAuth)
+
+| Field | Content | Sensitivity | Readers |
+|---|---|---|---|
+| `client_id`, `kind` | the address of the app's description (`cimd`) or a generated `dcr_…` id | low; not a secret | owners, admins (Connected apps), the person (their devices) |
+| `name`, `redirect_uris` | what the app said about itself, validated: a name and up to 10 return addresses | low; text written by a third party, shown only escaped and cut | as above (hosts only) |
+| `auth_method`, `secret_hash` | how the app authenticates; the SHA-256 of a self-registered app's secret (never the secret) | proof of a secret | the host operator, backup holders |
+| `fetched_at`, `stale_at`, `created_at`, `last_used_at`, `disabled_at` | lifecycle | activity data about an app, not a person | owners, admins |
+
+No logo, icon or other URL of an app's document is stored or fetched. Addresses of apps are not personal data, but the
+rows show which software the team uses. Self-registered apps that no person approved are deleted after 24 hours; the
+other rows stay until the database is changed by hand (an app can be disabled, not deleted).
+
+### `oauth_codes`, `oauth_tokens` (OAuth credentials)
+
+| Field | Content | Sensitivity | Readers |
+|---|---|---|---|
+| `hash` | SHA-256 of an authorization code, access token or refresh token (never the value) | low alone; with the token, proof of it | the host operator, backup holders (never the API) |
+| `device_id`, `client_row_id` | the device (so the person and workspace) and the app | links a credential to a person | as above |
+| `redirect_uri`, `resource`, `code_challenge` (codes) | what the code was issued for; the PKCE challenge | low | as above |
+| `kind`, `created_at`, `expires_at`, `rotated_at` | lifecycle | activity data | as above |
+| `grace_sealed`, `grace_until` | for 30 seconds after a refresh, the new token pair sealed under a key derived from the master key | the pair, encrypted | as above; useless without the master key |
+
+Codes live 5 minutes, access tokens 1 hour and refresh tokens 30 days. Expired rows, used codes, rotated refresh tokens
+and the tokens of revoked devices are deleted by the purge once they are older than `MB_AUDIT_RETENTION_DAYS` (a replay
+of an old refresh token is still recognised until then), at start and every six hours, and by the Worker's daily run.
+Revoking a device, disabling the person or deleting the grant or workspace ends the tokens at once and leaves the rows to
+the purge. Erasing a person revokes their devices, which ends their OAuth tokens. **Never exported:** the export
+bundle (ADR-0021) carries `oauth_clients` and the device rows in `tokens`, not codes or tokens, so after a move apps
+refresh, fail and ask the person to approve again.
+
 ### `audit`
 
 See [logging](logging.md) for the columns. In data-protection terms: **user id, token id, workspace id, the tool name, the
@@ -138,7 +172,8 @@ automatically; owners can purge earlier.
 
 Counters and pauses for rate limiting. Their `key` column holds token ids, user ids, credential ids, operation codes,
 **client addresses** (`af:<address>`, written for every failed sign-in; none for a shared loopback or private address, see
-`MB_TRUSTED_PROXIES`) and, for pass-through workspaces, `pt:<workspace id>:<user id>` (limits are per person, so no part
+`MB_TRUSTED_PROXIES`; the counters of the unauthenticated OAuth endpoints hold a keyed hash of the address instead,
+`<namespace>:<32 hex characters of an HMAC>`, so they hold no address) and, for pass-through workspaces, `pt:<workspace id>:<user id>` (limits are per person, so no part
 of the caller's Mirakl key, not even a fingerprint, is in a key). Readers: the host operator and backup holders only (no
 API exposes them). **Retention: expired rows are purged** together with the audit purge (at start and every six hours),
 so addresses and user ids do not persist beyond their limit window. Erasing a person also removes their per-person
@@ -161,6 +196,9 @@ applied schema versions and times.
 | **Accounting documents** (invoices and credit notes: amounts, shop billing identity, payment state) | as above | **No**, and only offered when the connection, workspace **and** grant all allow it (ADR-0017). Documents cannot be downloaded. |
 | **The caller's Mirakl key** (pass-through workspaces) | `X-Mirakl-Authorization` header → used for one request → discarded | **No.** Nothing derived from it is kept: limits count per person (2). |
 | **Device and admin tokens** | shown once, held by the person | Only the hash is stored. |
+| **OAuth codes, access and refresh tokens, client secrets** | sent to the app that asked; shown once | Only the hash is stored. The new pair is also held encrypted for 30 seconds after a refresh. |
+| **Client metadata documents** | fetched from the app's address for a signed-in person's authorization | Only the validated name and return addresses are kept; the document, its logo and other fields are discarded. |
+| **The consent form** | sealed in a hidden field of the page, ten minutes | **No.** The server stores nothing for a request nobody answers. |
 | **The master key** | environment | Never in the database. |
 
 A customer-data or accounting answer **leaves the server**: it goes to the person's assistant, and from there to the
@@ -175,7 +213,7 @@ impact assessment is needed. The customer-data tools are `get_order`, `search_or
 
 | Person | Data about them held by the server | Where |
 |---|---|---|
-| Team members (users) | name, email, role, grants, tokens (label, lifecycle), the bound sign-in identity (provider, subject, email, last sign-in), live sessions, their own Mirakl keys (sealed), their tool use | `users`, `grants`, `tokens`, `identities`, `sessions`, `credentials`, `audit` |
+| Team members (users) | name, email, role, grants, tokens (label, lifecycle), the apps they approved with OAuth (as devices, with the hashes of their tokens), the bound sign-in identity (provider, subject, email, last sign-in), live sessions, their own Mirakl keys (sealed), their tool use | `users`, `grants`, `tokens`, `oauth_tokens`, `identities`, `sessions`, `credentials`, `audit` |
 | Customers of the marketplace | **nothing stored**; passed through when opted in | memory only |
 | Sellers (shops) | shop ids in grants and validation results; nothing else stored | `grants`, `credentials` |
 | Someone sending bad requests | their network address (process log; limiter tables) | stderr, `limit_*` |
@@ -206,7 +244,9 @@ credentials are useless without the master key.
 | Identities | while bound | unbind, erasure |
 | Sessions | until sign-out, expiry or idle limit (12 hours and 30 minutes by default) | sign-out, disabling, demotion, unbinding, erasure, the purge (start and every six hours; the Worker's daily run) |
 | Personal Mirakl keys | until deleted | the person, an admin, deleting the grant or workspace, erasure |
-| Tokens (rows) | live, then as history until `MB_AUDIT_RETENTION_DAYS` after they were revoked or expired | automatic purge (start and every six hours; the Worker's daily run) |
+| Tokens (rows), including the devices made by OAuth | live, then as history until `MB_AUDIT_RETENTION_DAYS` after they were revoked or expired | automatic purge (start and every six hours; the Worker's daily run) |
+| OAuth codes and tokens | their lifetime (5 minutes, 1 hour, 30 days; at most the device's 90 days), then until `MB_AUDIT_RETENTION_DAYS` after they expired, were replaced or their device was revoked | the same purge |
+| OAuth apps | self-registered and never approved: 24 hours; others until changed by hand | the purge; disabling stops an app but keeps its row |
 | Grants, workspaces, credentials, instances | until removed | the matching `remove` command |
 | Limiter counters, client addresses, user ids in limiter keys | until their window ends, purged with the audit purge (start and every six hours) | clearing the tables by hand |
 | Process log | host's policy | the host (journald, container log driver) |
@@ -219,7 +259,7 @@ Who can be asked what, and what this software can do:
 
 - **A team member** asks what is held about them. Everything is in `users` (name, email, role), `identities`, `sessions`, `grants`, `tokens`, `audit` and, for
   personal workspaces, their own `credentials` rows (metadata only). An owner or admin can produce it: `admin user show EMAIL`, `admin grant list --user EMAIL`, `admin token list
-  --user EMAIL --all`, `admin audit list --user EMAIL --json`. The process log (host-held) may also contain their
+  --user EMAIL --all` (OAuth connections are devices in that list), `admin audit list --user EMAIL --json`. The process log (host-held) may also contain their
   address if they sent refused requests, and the proxy log their address and the path they called.
 - **Correction** of name and email: `admin user update` changes the name. The email is not changeable through the API in
   this version (create a new user, move grants and tokens, disable the old one); unbinding the identity makes the next
@@ -258,3 +298,5 @@ section). Agreements with the assistant provider and with the host are yours to 
 - Shorten `MB_AUDIT_RETENTION_DAYS` to what you need.
 - Keep the log level at `warn` if you do not want client addresses at `info`.
 - Revoke tokens when a device is lost or a person leaves; disable the user.
+- Restrict `MB_OAUTH_CLIENT_HOSTS` to the clients you use, leave self-registration off and turn `MB_OAUTH` off if nobody
+  needs it.

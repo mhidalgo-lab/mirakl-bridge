@@ -1,7 +1,7 @@
 ---
 id: P5-01
 title: OAuth 2.1 authorization server
-status: todo
+status: doing
 priority: high
 depends: [P4-10]
 adr: [0023]

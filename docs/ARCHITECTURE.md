@@ -105,13 +105,50 @@ joins the caller's own credential row (owner, instance and role must agree), so 
 answers `MB_WORKSPACE_UNAVAILABLE`. Keys are stored and deleted by one operation (`admin/personal-keys.ts`) shared by the
 admin API and the panel.
 
+### OAuth for MCP clients (Phase 5)
+
+The same app is also an OAuth 2.1 authorization server and the protected resource of every workspace endpoint, built on
+the panel's sessions and CSRF. Contracts: [ADR-0023](adr/0023-oauth-for-mcp-clients.md); operation:
+[OAuth guide](guide/oauth.md). It is served when a sign-in provider is enabled and `MB_OAUTH` is not `false`; otherwise
+its paths answer 404.
+
+```
+client ─ POST /w/<slug>/mcp (no token) ─▶ 401 + WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/w/<slug>/mcp"
+       ─ GET  /.well-known/oauth-protected-resource/w/<slug>/mcp ─▶ { resource, authorization_servers: [origin], scopes: [mirakl:read] }
+       ─ GET  /.well-known/oauth-authorization-server            ─▶ endpoints, S256 only, CIMD supported, DCR endpoint only while on
+       ─ browser ─▶ GET /oauth/authorize?client_id&redirect_uri&resource&code_challenge&state
+                                │ syntax only → no session? sign in (panel) and return here
+                                │ client_id is an https address → client-metadata fetch (signed-in person only, allow-list,
+                                │ no redirects, 5 s, 16 KiB, private-address check) → oauth_clients row, reused until stale
+                                │ redirect_uri must equal a registered one; any failure so far is an error page, never a redirect
+                                ▼
+                            consent page: verified host (or "not verified" for DCR), return host, workspace, role, groups,
+                            data switches, who is signed in; the request sealed in a hidden field (session-bound, 10 min)
+       ─ POST /oauth/authorize (Approve, CSRF) ─▶ one guarded batch: new device (tokens row, 90 days, oauth_client_id),
+                                revoke the person's earlier device of this app and workspace, store the code (hash, 5 min)
+                                ▶ 302 redirect_uri?code&state&iss
+       ─ POST /oauth/token (code + verifier) ─▶ mbo_ access token (1 h) + mbr_ refresh token (30 days), both hashed
+       ─ POST /w/<slug>/mcp  Authorization: Bearer mbo_… ─▶ hash → oauth_tokens → device (live, enabled person) → grant on
+                                this workspace → the same access path as a device token
+       ─ POST /oauth/token (refresh) ─▶ rotate in one guarded write; replay of a rotated token revokes the device
+       ─ POST /oauth/revoke ─▶ revokes the device: the whole family ends
+```
+
+Every OAuth token belongs to one **device**, an ordinary `tokens` row of kind `device`, so the cap of 10, revocation,
+grant deletion, rate limits and `last_used_at` work as for a pasted token. A rotated refresh token keeps its successor
+pair sealed on its row for 30 seconds (HKDF `mirakl-bridge oauth-grace v1`), so that a client sending the same refresh
+token twice at once gets one pair; any later use is a replay. The unauthenticated endpoints are limited with counters
+keyed by an HMAC of the address bucket. Code: `packages/auth/src/oauth/` (parsing, PKCE, sealed blobs, the metadata
+fetch), `packages/storage/src/oauth.ts` (the guarded writes, migration 4), `packages/http-app/src/mcp.ts` (the bearer),
+`packages/http-app/src/admin/oauth.ts` and the panel's Connected apps screen.
+
 ## Team-server modules
 
 | Module | Responsibility |
 |---|---|
 | `packages/storage` | Records (`types.ts`), the schema and forward-only migrations (`migrations.ts`), every query written once over a small async `SqlDriver` (`sql-storage.ts`), keyset paging, ids, SQL-backed shared limits (`limits.ts`). Web runtime. |
 | `packages/storage-sqlite` | The `node:sqlite` driver: file mode 0600, WAL, busy timeout, one writer. Node only. |
-| `packages/auth` | Envelope encryption (`seal.ts`), master keys (`keyring.ts`), rotation (`rotate.ts`), device and admin tokens (`tokens.ts`), the effective-permission resolver (`resolver.ts`), identity providers, the sign-in policy and sessions (`identity/`). Web runtime. |
+| `packages/auth` | Envelope encryption (`seal.ts`), master keys (`keyring.ts`), rotation (`rotate.ts`), device and admin tokens (`tokens.ts`), the effective-permission resolver (`resolver.ts`), identity providers, the sign-in policy and sessions (`identity/`), OAuth for MCP clients: request parsing, redirect and client-id rules, PKCE, token formats, sealed blobs, limit keys, the client-metadata fetch (`oauth/`). Web runtime. |
 | `packages/admin-ui` | The panel's server-rendered pages, components, client snippets, embedded hashed assets and headers (`PANEL_CSP`). Renders only. Web runtime. |
 | `packages/http-app` | The Hono app: routes, Host/Origin and security headers (`security.ts`), token authentication, limits and per-request MCP (`mcp.ts`), audit (`audit.ts`), pass-through, stored-instance policy check (`boot.ts`), the admin API and the shared operations (`admin/`), the panel's routes, session guards and screens (`panel/`), the error codes (`codes.ts`). Web runtime; the host supplies `AppDeps`. |
 | `apps/cli/src/serve` | `serve`: environment (`env.ts`), opening storage and verifying secrets and instances at boot (`boot.ts`), the HTTP adapter (`node-http.ts`), the audit purge timer and shutdown (`index.ts`). |
@@ -160,5 +197,5 @@ Mirakl uses two styles. Offset paging (`max`, `offset`, `total_count`; orders, s
 `serve` is the first host that provides its own `contextFor` (one connection per request from storage, per-team budgets
 and shared limits), an HTTP transport and auth and storage packages, and it did so without changing what a tool is. The
 Cloudflare Worker (Phase 3) hosts the same `http-app` with a D1 driver; identity providers and an admin panel (Phase 4, built) add sign-in on top of the same access model, and OAuth for MCP
-clients (Phase 5) will build its consent screen on it. Writes arrive as a new tool kind behind an
+clients (Phase 5, built) puts its consent screen on it. Writes arrive as a new tool kind behind an
 approval pipeline (ADR-0010).

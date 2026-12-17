@@ -1,7 +1,7 @@
 ---
 id: P5-05
 title: Token lifecycle and refresh concurrency
-status: todo
+status: doing
 priority: high
 depends: [P5-01]
 adr: [0023]

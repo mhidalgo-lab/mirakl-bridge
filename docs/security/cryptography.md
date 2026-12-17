@@ -25,6 +25,11 @@ See also: [logging](logging.md), [data protection](data-protection.md), [threat 
 | Sealed sign-in state | AES-256-GCM under a key derived with HKDF-SHA256 from the current master key (info `mirakl-bridge signin-state v1`), purpose as associated data, expiry inside the ciphertext, 10 minutes | `packages/auth/src/identity/signin-state.ts` | state, nonce and PKCE verifier between redirect and callback |
 | ID-token verification | `jose` (pinned): asymmetric algorithms only, keys from the issuer's JWKS; exact `iss`, `aud`, `exp`, `iat`, `nonce` | `packages/auth/src/identity/jwt.ts` | who a person is, as the provider says |
 | PKCE | S256 challenge of a 32-byte verifier | `packages/auth/src/identity` | an intercepted authorization code |
+| OAuth codes, access and refresh tokens, DCR client secrets | 32 random bytes (43 base64url characters) with the prefixes `mbc_`, `mbo_`, `mbr_`, `mbs_`; stored as lower-case hex SHA-256 only | `packages/auth/src/oauth/tokens.ts` | MCP clients' access (section 12) |
+| OAuth PKCE check | SHA-256 of the verifier, base64url, compared in constant time; `S256` only | `packages/auth/src/oauth/pkce.ts` | an intercepted authorization code |
+| Sealed authorization request | AES-256-GCM under a key derived with HKDF-SHA256 from the current master key (info `mirakl-bridge oauth-request v1`), bound to the session id, 10 minutes | `packages/auth/src/oauth/sealed.ts` | the consent form's hidden field |
+| Sealed refresh grace | AES-256-GCM under HKDF info `mirakl-bridge oauth-grace v1`, the old token's hash as associated data, 30 seconds | `sealed.ts` | the answer to a concurrent retry of a refresh token |
+| Limit keys | HMAC-SHA256, key derived with HKDF info `mirakl-bridge limit-keys v1`, first 32 hex characters | `packages/auth/src/oauth/limit-keys.ts` | counters of the unauthenticated endpoints hold no address |
 | Record and request ids | random, not secret | `packages/storage/src/ids.ts`, core `newRequestId` | uniqueness only |
 | Transport | TLS, terminated by the reverse proxy (inbound) and by the platform `fetch` (outbound) | deployment; `packages/core/src/outbound.ts` | everything in transit |
 
@@ -152,6 +157,14 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
   Mirakl's known `https` authentication servers (`KNOWN_TOKEN_URLS`, `serverTokenUrlProblems`). There is no option to
   disable certificate verification and none must be added (Node's `NODE_TLS_REJECT_UNAUTHORIZED=0` in the environment would
   defeat it: do not set it).
+- **Outbound to identity providers and to OAuth clients' metadata hosts.** The server makes exactly four kinds of
+  outbound request: to Mirakl (above), to the Mirakl authentication server, to the identity providers an operator
+  enabled (sign-in, ADR-0022) and, since Phase 5, to the host named by an OAuth client id that is an `https` address
+  (ADR-0023). The last is made only while a signed-in person starts an authorization, only to a host allowed by
+  `MB_OAUTH_CLIENT_HOSTS` when that is set, and never follows a redirect; it takes at most 5 s and reads at most 16 KiB
+  before parsing, accepts JSON only, and on `serve` refuses private addresses unless `MB_ALLOW_PRIVATE_ADDRESSES`
+  (`packages/auth/src/oauth/client-fetch.ts`). It sends no cookie, no token and no information about the person. Nothing
+  is fetched on the token endpoint.
 - **Remote admin CLI.** `MB_ADMIN_URL` must be `https` (loopback `http` allowed), so the admin token never travels in
   clear text across a network (`remoteSettings` in `transport.ts`).
 - **Local database.** No encryption of the SQLite file as a whole: file permissions (mode 0600 on creation, set by
@@ -215,3 +228,38 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
 - **Migration files.** The export bundle and the import SQL hold token hashes, sealed secrets, emails and the audit
   trail but no plaintext secret and no master key: data keys are re-wrapped in memory between two wrappings. Both are
   created with mode 0600, never printed, and meant to be deleted after use.
+
+## 12. OAuth for MCP clients (ADR-0023)
+
+- **Secrets.** Authorization codes (`mbc_`), access tokens (`mbo_`), refresh tokens (`mbr_`) and the client secrets of
+  self-registered apps (`mbs_`) are each the prefix and 32 bytes from the platform generator, 43 base64url characters,
+  exactly 47 characters in all. `oauthSecretKind` accepts only that exact shape before anything is hashed or looked up.
+  Only `SHA-256` as 64 lower-case hex characters is stored (`oauth_codes.hash`, `oauth_tokens.hash`,
+  `oauth_clients.secret_hash`); the reasoning of section 3 applies (256 bits of randomness, no dictionary). A client
+  secret is shown once at registration and compared by hash in constant time. A self-registered client id is `dcr_` and
+  22 base64url characters (16 random bytes); it is not a secret.
+- **Devices.** Each consent makes a `tokens` row of kind `device`. Its `hash` is the SHA-256 of 32 random bytes that are
+  not kept, so the row cannot be presented as a bearer token; OAuth tokens reach it through their `device` column.
+  Revoking the device makes every token of the family useless.
+- **Lifetimes.** Code 5 minutes, single use (a second use revokes the device); access token 1 hour; refresh token 30 days,
+  replaced on every use; device 90 days. A rotated refresh token stays on its row until its grace has been over for the
+  retention period, so a replay is still recognised.
+- **Derived keys.** HKDF-SHA256 over the current master key with a 32-byte zero salt and one `info` per purpose:
+  `mirakl-bridge signin-state v1` (section 11), `mirakl-bridge oauth-request v1`, `mirakl-bridge oauth-grace v1` and
+  `mirakl-bridge limit-keys v1`. The first three give AES-256-GCM keys, the last an HMAC key; the derived keys are
+  non-extractable and cached per keyring (`packages/auth/src/oauth/derive.ts`). A sealed value is `v<key version>.<iv>.<ciphertext>`, with the
+  expiry inside the ciphertext and `<info>:<context>` (the session id, or the old token's hash) as associated data. A
+  master-key rotation that drops the old key cancels only requests and graces in progress (ten minutes and thirty
+  seconds at most); limit keys follow the current key, so a rotation resets those counters.
+- **Sealed authorization request.** The checked parameters of an authorization request, the session id and the expiry,
+  in the form's hidden field. Opened only with the same session id; a request from another session fails to open.
+  Nothing is stored server side for it.
+- **Sealed refresh grace.** The new access and refresh token of a rotation, kept on the old row for 30 seconds so that a
+  concurrent retry by the same client gets the same pair instead of looking like a replay. The old token's hash is the
+  associated data, so the blob cannot be moved to another row. Storing the sealed successor (rather than minting again)
+  keeps the retry from creating a second live pair.
+- **PKCE.** `S256` only, `code_challenge` required, verifier 43 to 128 unreserved characters, compared in constant
+  time.
+- **Client-metadata fetch.** TLS verification as everywhere (section 7); no redirects, 5 s, 16 KiB, JSON only. It
+  authenticates nothing: the document is trusted to the extent that it is served from the host in the client id.
+- **Not used:** no JWTs for MCP clients (tokens are opaque), no signing keys, no client assertions.
