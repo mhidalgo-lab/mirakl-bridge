@@ -54,7 +54,7 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P4-07: Member self-service: bring your own Mirakl key](phase-4/P4-07-member-self-service-bring-your-own-mirakl.md) | done |
 | [P4-08: Browser E2E and DAST baseline](phase-4/P4-08-browser-e2e-and-dast-baseline.md) | done |
 | [P4-09: Admin security review](phase-4/P4-09-admin-security-review.md) | done |
-| [P4-10: Admin documentation and Phase 4 review](phase-4/P4-10-admin-documentation-and-phase-4-review.md) | doing |
+| [P4-10: Admin documentation and Phase 4 review](phase-4/P4-10-admin-documentation-and-phase-4-review.md) | done |
 | [P5-01: OAuth 2.1 authorization server](phase-5/P5-01-oauth-2-1-authorization-server.md) | todo |
 | [P5-02: Protected resource metadata per workspace](phase-5/P5-02-protected-resource-metadata-per-workspace.md) | todo |
 | [P5-03: Client registration: CIMD and DCR](phase-5/P5-03-client-registration-cimd-and-dcr.md) | todo |
