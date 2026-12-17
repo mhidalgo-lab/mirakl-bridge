@@ -4,7 +4,7 @@ title: Real-client compatibility matrix
 status: todo
 priority: high
 depends: [P5-05]
-adr: []
+adr: [0023]
 ---
 
 ## Scope

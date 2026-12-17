@@ -4,7 +4,7 @@ title: OAuth 2.1 authorization server
 status: todo
 priority: high
 depends: [P4-10]
-adr: []
+adr: [0023]
 ---
 
 ## Scope

@@ -4,7 +4,7 @@ title: Abuse controls for unauthenticated endpoints
 status: todo
 priority: high
 depends: [P5-03]
-adr: []
+adr: [0023]
 ---
 
 ## Scope

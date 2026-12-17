@@ -4,7 +4,7 @@ title: Client registration: CIMD and DCR
 status: todo
 priority: high
 depends: [P5-01]
-adr: []
+adr: [0023]
 ---
 
 ## Scope

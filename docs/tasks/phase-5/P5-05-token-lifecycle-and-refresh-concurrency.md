@@ -4,7 +4,7 @@ title: Token lifecycle and refresh concurrency
 status: todo
 priority: high
 depends: [P5-01]
-adr: []
+adr: [0023]
 ---
 
 ## Scope

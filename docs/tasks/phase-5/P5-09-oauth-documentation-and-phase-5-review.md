@@ -4,7 +4,7 @@ title: OAuth documentation and Phase 5 review
 status: todo
 priority: medium
 depends: [P5-08]
-adr: []
+adr: [0023]
 ---
 
 ## Scope

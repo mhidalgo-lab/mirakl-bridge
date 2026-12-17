@@ -220,6 +220,11 @@ export interface TokenRecord {
   readonly expiresAt?: number;
   readonly revokedAt?: number;
   readonly lastUsedAt?: number;
+  /**
+   * OAuth devices only (ADR-0023): the `oauth_clients` row id of the client whose consent made this device. Such a row
+   * is a `device` token whose `hash` nobody holds; its OAuth access and refresh tokens live in `oauth_tokens`.
+   */
+  readonly oauthClientId?: string;
 }
 
 /** One audit row (P2-08). Names and numbers only: no argument values, no upstream text, no secret. */
@@ -355,6 +360,223 @@ export interface LimitStore {
   /** Deletes windows whose reset has passed, expired leases and past back-offs, at most `max` of each per call;
    * returns how many rows went. Nothing live is touched: an expired row decides nothing any more. */
   purge(now: number, max: number): Promise<number>;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// OAuth for MCP clients (ADR-0023, Phase 5)
+
+export type OAuthClientKind = 'cimd' | 'dcr';
+export type OAuthClientAuthMethod = 'none' | 'client_secret_basic' | 'client_secret_post';
+
+/** A client of the authorization server: a fetched Client ID Metadata Document, or a dynamically registered client. */
+export interface OAuthClientRecord {
+  /** Our row id (`ocl_…`). Audit rows and devices point at this, never at `clientId`. */
+  readonly id: string;
+  /** The OAuth `client_id`: the document URL for CIMD, `dcr_…` for DCR. Unique. */
+  readonly clientId: string;
+  readonly kind: OAuthClientKind;
+  /** Sanitised display name (at most 60 characters), or absent. */
+  readonly name?: string;
+  /** Validated redirect URIs, 1 to 10. */
+  readonly redirectUris: readonly string[];
+  readonly authMethod: OAuthClientAuthMethod;
+  /** DCR confidential clients: lower-case hex SHA-256 of the client secret. */
+  readonly secretHash?: string;
+  /** CIMD: when the document was last fetched and validated. */
+  readonly fetchedAt?: number;
+  /** CIMD: when the stored fields must be fetched again (fetchedAt + bounded max-age). */
+  readonly staleAt?: number;
+  readonly createdAt: number;
+  /** Last consent or token use, at most once a minute (best effort). */
+  readonly lastUsedAt?: number;
+  readonly disabledAt?: number;
+}
+
+/** A client row with what the admin screen shows next to it. */
+export interface OAuthClientView extends OAuthClientRecord {
+  /** Live OAuth devices of this client. */
+  readonly liveDevices: number;
+}
+
+/** One authorization code (single use). Only the hash of the code is stored. */
+export interface OAuthCodeRecord {
+  readonly hash: string;
+  /** The device (`tokens` row) the consent made. */
+  readonly deviceId: string;
+  /** `oauth_clients.id`. */
+  readonly clientRowId: string;
+  readonly redirectUri: string;
+  readonly resource: string;
+  /** S256 code challenge (base64url, 43 characters). */
+  readonly codeChallenge: string;
+  readonly expiresAt: number;
+  readonly usedAt?: number;
+}
+
+export type OAuthTokenKind = 'access' | 'refresh';
+
+/** An OAuth access or refresh token. Only the hash is stored. */
+export interface OAuthTokenRecord {
+  readonly hash: string;
+  readonly kind: OAuthTokenKind;
+  readonly deviceId: string;
+  readonly clientRowId: string;
+  readonly createdAt: number;
+  readonly expiresAt: number;
+  /** Refresh tokens: when it was exchanged for a new pair. */
+  readonly rotatedAt?: number;
+  /** Refresh tokens, for 30 seconds after rotation: the successor pair, sealed (ADR-0023, P5-05). */
+  readonly graceSealed?: string;
+  readonly graceUntil?: number;
+}
+
+/** A new access and refresh token pair, hashes only, written together. */
+export interface OAuthTokenPair {
+  readonly accessHash: string;
+  readonly accessExpiresAt: number;
+  readonly refreshHash: string;
+  readonly refreshExpiresAt: number;
+}
+
+/** Outcome of a refresh-token rotation (`oauth.rotate`). */
+export type OAuthRotation =
+  /** The old token was live and unrotated: it is rotated now and the new pair is stored. */
+  | { readonly outcome: 'rotated'; readonly device: TokenRecord }
+  /** Already rotated, within its grace window: the sealed successor pair, to answer the same again. */
+  | { readonly outcome: 'grace'; readonly graceSealed: string; readonly device: TokenRecord }
+  /** Already rotated, past the grace window: the device (whole family) has been revoked in this call. */
+  | { readonly outcome: 'replay'; readonly deviceId: string }
+  /** Unknown, expired, of another client, or its device is not live. Nothing was written. */
+  | { readonly outcome: 'invalid' };
+
+/** Outcome of redeeming an authorization code (`oauth.redeemCode`). */
+export type OAuthRedemption =
+  /** The code was live and unused: it is used now and the pair is stored. */
+  | { readonly outcome: 'redeemed'; readonly code: OAuthCodeRecord; readonly device: TokenRecord }
+  /** The code had been used before: the device it made has been revoked in this call (RFC 6749 §4.1.2). */
+  | { readonly outcome: 'reused'; readonly deviceId: string }
+  /** Unknown, expired, of another client, or its device is not live. Nothing was written. */
+  | { readonly outcome: 'invalid' };
+
+/** The OAuth store (ADR-0023). Every write that must not race is one guarded batch (no interactive transactions). */
+export interface OAuthStore {
+  readonly clients: {
+    get(id: string): Promise<OAuthClientRecord | undefined>;
+    byClientId(clientId: string): Promise<OAuthClientRecord | undefined>;
+    /**
+     * Inserts or refreshes a CIMD client from a validated document: on `clientId` conflict the name, redirect URIs,
+     * auth method, `fetchedAt` and `staleAt` are replaced (never `disabledAt`, `createdAt` or `id`). Returns the row.
+     */
+    upsertCimd(
+      input: {
+        clientId: string;
+        name?: string;
+        redirectUris: readonly string[];
+        authMethod: 'none';
+        fetchedAt: number;
+        staleAt: number;
+      },
+      now: number,
+    ): Promise<OAuthClientRecord>;
+    /**
+     * Registers a DCR client while fewer than `maxClients` DCR clients exist (counted in the same statement);
+     * otherwise `StorageError('conflict')`. With `opts.audit` the row is written in the same batch.
+     */
+    registerDcr(
+      input: {
+        clientId: string;
+        name?: string;
+        redirectUris: readonly string[];
+        authMethod: OAuthClientAuthMethod;
+        secretHash?: string;
+      },
+      now: number,
+      opts?: MutationOptions & { maxClients: number },
+    ): Promise<OAuthClientRecord>;
+    /** Keyset paged, newest first, with the number of live devices of each. */
+    list(page?: PageRequest & { kind?: OAuthClientKind }, now?: number): Promise<Page<OAuthClientView>>;
+    /** Disables a client and revokes all its live devices in one batch. Returns whether it was enabled. */
+    disable(id: string, now: number, opts?: MutationOptions): Promise<boolean>;
+    /** Returns whether it was disabled. */
+    enable(id: string, opts?: MutationOptions): Promise<boolean>;
+    /** Sets `last_used_at` when the stored value is a minute or more behind; best effort, never throws. */
+    touch(id: string, now: number): Promise<void>;
+  };
+  /**
+   * Consent (ADR-0023), ONE guarded batch: while the user is enabled, holds a grant on `workspaceId` and has fewer than
+   * `maxLiveDevices` live device tokens (the device it replaces does not count), and the client is enabled: revokes the
+   * user's live OAuth devices of the same client and workspace, inserts the device (`tokens` row: kind `device`,
+   * `oauth_client_id`, a hash nobody holds) and the code. With `opts.audit` the audit row is written in the same batch
+   * and only when it applies. `StorageError('conflict')` with message `device-cap` at the cap, `conflict` with
+   * `not-allowed` when another guard fails; nothing written.
+   */
+  consent(
+    input: {
+      userId: string;
+      workspaceId: string;
+      clientRowId: string;
+      deviceName: string;
+      /** SHA-256 hex of 32 random bytes that were thrown away. */
+      deviceHash: string;
+      deviceExpiresAt: number;
+      maxLiveDevices: number;
+      code: Omit<OAuthCodeRecord, 'deviceId' | 'clientRowId' | 'usedAt'>;
+    },
+    now: number,
+    opts?: MutationOptions,
+  ): Promise<{ device: TokenRecord }>;
+  /**
+   * Redeems a code for `clientRowId` in ONE guarded batch: marks it used only while unused and live and its device is
+   * live, and stores the pair for that device. A used code revokes its device. See `OAuthRedemption`.
+   */
+  redeemCode(
+    codeHash: string,
+    clientRowId: string,
+    pair: OAuthTokenPair,
+    now: number,
+    opts?: MutationOptions,
+  ): Promise<OAuthRedemption>;
+  /** The live code of that hash (for checks before redeeming: PKCE, redirect URI, resource). */
+  getCode(codeHash: string): Promise<OAuthCodeRecord | undefined>;
+  /**
+   * Rotates a refresh token for `clientRowId` in ONE guarded batch: marks it rotated (storing `graceSealed` until
+   * `graceUntil`) only while unrotated, unexpired and its device live, and stores the new pair. See `OAuthRotation`.
+   * The new refresh token's expiry is capped by the device's.
+   */
+  rotate(
+    refreshHash: string,
+    clientRowId: string,
+    pair: OAuthTokenPair,
+    grace: { sealed: string; until: number },
+    now: number,
+    opts?: { replayAudit?: NewAuditRecord },
+  ): Promise<OAuthRotation>;
+  /** A token of that hash (any state), for the revocation endpoint and checks. */
+  getToken(hash: string): Promise<OAuthTokenRecord | undefined>;
+  /** Revokes the device (family) of a token issued to `clientRowId`. Returns whether a live device was revoked. */
+  revokeByToken(
+    tokenHash: string,
+    clientRowId: string,
+    now: number,
+    opts?: MutationOptions,
+  ): Promise<boolean>;
+  /**
+   * The MCP access row of a live OAuth access token for a workspace slug: the same joins as `Storage.access` (a live
+   * device of an enabled user with a grant on that workspace), reached through the access token. `token` is the device.
+   */
+  access(accessHash: string, workspaceSlug: string, now: number): Promise<AccessRow | undefined>;
+  /** A person's live OAuth devices with their client, newest first (the account screen). */
+  devicesForUser(
+    userId: string,
+    now: number,
+    page?: PageRequest,
+  ): Promise<Page<{ device: TokenRecord; client: OAuthClientRecord }>>;
+  /**
+   * Deletes expired or used codes, tokens dead before `before` (expired, rotated past grace, or of a revoked device),
+   * DCR clients never consented to and created before `unusedDcrBefore`; at most `max` rows of each kind. Returns how
+   * many rows went.
+   */
+  purge(now: number, before: number, unusedDcrBefore: number, max: number): Promise<number>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -661,6 +883,8 @@ export interface Storage {
    * an enabled user, a grant of that user on that workspace. Undefined when any part is missing. Expiry and
    * revocation are checked by the caller against `now` too (defence in depth). */
   access(tokenHash: string, workspaceSlug: string, now: number): Promise<AccessRow | undefined>;
+  /** OAuth for MCP clients (ADR-0023). */
+  readonly oauth: OAuthStore;
   readonly limits: LimitStore;
   /** Key-value settings of the server (audit retention days, owner bootstrapped). */
   readonly settings: {

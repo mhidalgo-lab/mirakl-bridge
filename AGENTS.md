@@ -21,7 +21,7 @@ Rules for anyone changing this repository, human or coding agent. They hold unle
 | `scripts/` | Repository checks, release, evals, smoke tests, `check:guide`. |
 | `docs/` | Roadmap, architecture, ADRs, research, threat model, security inventories, guides, task files. |
 
-Planned (docs/ROADMAP.md): OAuth 2.1 for MCP clients (Phase 5).
+In progress (docs/ROADMAP.md): OAuth 2.1 for MCP clients (Phase 5, ADR-0023).
 
 ## Commands
 
@@ -53,8 +53,9 @@ pnpm docs:tools    # regenerate docs/reference/tools.md after changing a tool
    or report text in a summary, note or error message outside an `<untrusted-data>` block. The hostile tests check
    every tool.
 7. **Outbound requests only through `outbound.ts`**, only to the configured instance and the Mirakl authentication
-   server (or a loopback test endpoint). No redirects followed; responses capped before parsing. Sign-in is the one
-   other outbound path (ADR-0022): the identity fetch in `packages/auth`, only to the enabled identity providers.
+   server (or a loopback test endpoint). No redirects followed; responses capped before parsing. There are two other
+   outbound paths, both in `packages/auth`: the identity fetch of sign-in, only to the enabled identity providers
+   (ADR-0022), and the client-metadata fetch of OAuth, only for a signed-in person, https only (ADR-0023).
 8. **Declared cost is a ceiling** (ADR-0009). A tool's `cost` is the most upstream requests one call can make
    (retries and OAuth token exchanges spend the budget but are not counted in it); tests assert it.
 9. **Read-only in v1** (ADR-0010). The `writes` group is reserved; the registry refuses write kinds.

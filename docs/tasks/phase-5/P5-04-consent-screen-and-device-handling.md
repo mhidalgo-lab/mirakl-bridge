@@ -4,7 +4,7 @@ title: Consent screen and device handling
 status: todo
 priority: high
 depends: [P5-01]
-adr: []
+adr: [0023]
 ---
 
 ## Scope

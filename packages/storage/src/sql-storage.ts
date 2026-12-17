@@ -1522,6 +1522,12 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     },
     account,
     personalKeys,
+    // ADR-0023: implemented with migration 4 (P5-01).
+    oauth: new Proxy({} as Storage['oauth'], {
+      get() {
+        throw new Error('OAuth storage is not implemented yet.');
+      },
+    }),
     limits: createLimitStore(driver, id),
     settings: {
       async get(key) {

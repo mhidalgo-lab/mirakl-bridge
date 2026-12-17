@@ -4,7 +4,7 @@ title: Admin: connected apps and devices
 status: todo
 priority: medium
 depends: [P5-04]
-adr: []
+adr: [0023]
 ---
 
 ## Scope
