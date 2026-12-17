@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+// Client ID Metadata Document identifiers (ADR-0023, draft-ietf-oauth-client-id-metadata-document) and the
+// `MB_OAUTH_CLIENT_HOSTS` allow-list. The identifier is checked as raw text, before any URL normalisation, because the
+// document must name it byte for byte.
+import { IdentityConfigError } from '../identity/errors.ts';
+
+export const MAX_CLIENT_ID_LENGTH = 256;
+export const CLIENT_HOSTS_VARIABLE = 'MB_OAUTH_CLIENT_HOSTS';
+
+const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
+const HTTPS_HOST =
+  /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
+const TEST_LOOPBACK = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})(\/.*)$/;
+
+function pathIsClean(path: string): boolean {
+  if (path === '' || path === '/') return false;
+  for (const segment of path.split('/')) {
+    const s = segment.toLowerCase().replace(/%2e/g, '.');
+    if (s === '.' || s === '..') return false;
+  }
+  return true;
+}
+
+/** The host name (lower-case) of a CIMD identifier that passed `isCimdClientId`, else undefined. */
+export function cimdHost(text: string): string | undefined {
+  const m = /^(?:https:\/\/([^/?#]+)|http:\/\/(127\.0\.0\.1):[0-9]+)/.exec(text);
+  const host = m?.[1] ?? m?.[2];
+  return host?.toLowerCase();
+}
+
+export function isCimdClientId(text: string, options: { readonly testMode?: boolean } = {}): boolean {
+  if (typeof text !== 'string' || text.length > MAX_CLIENT_ID_LENGTH || !PRINTABLE_ASCII.test(text))
+    return false;
+  if (text.includes('\\') || text.includes('#') || text.includes('@')) return false;
+  const lb = TEST_LOOPBACK.exec(text);
+  if (lb !== null) {
+    if (options.testMode !== true || Number(lb[1]) > 65535) return false;
+    const path = (lb[2] as string).split('?')[0] as string;
+    return pathIsClean(path);
+  }
+  const m = /^https:\/\/([^/?#]+)([^?#]*)(\?[^#]*)?$/.exec(text);
+  if (!m) return false;
+  const host = m[1] as string;
+  // No port (the default one only), no IPv4/IPv6 literal, at least two labels, last label not numeric.
+  if (!HTTPS_HOST.test(host) || /^[0-9]+$/.test(host.slice(host.lastIndexOf('.') + 1))) return false;
+  return pathIsClean(m[2] as string);
+}
+
+const LABEL = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?';
+const PATTERN = new RegExp(`^(\\*\\.)?${LABEL}(?:\\.${LABEL})+$`);
+
+/** The host patterns of `MB_OAUTH_CLIENT_HOSTS`, lower-cased and de-duplicated; no text means no restriction. */
+export function parseClientHostPatterns(text?: string): readonly string[] {
+  if (text === undefined || text.trim() === '') return [];
+  const out: string[] = [];
+  for (const raw of text.split(',')) {
+    const entry = raw.trim().toLowerCase();
+    if (!PATTERN.test(entry) || entry.length > 253) {
+      throw new IdentityConfigError(
+        CLIENT_HOSTS_VARIABLE,
+        `${CLIENT_HOSTS_VARIABLE} has an entry that is not a host name (use example.com or *.example.com, comma-separated).`,
+      );
+    }
+    if (!out.includes(entry)) out.push(entry);
+    if (out.length > 100) {
+      throw new IdentityConfigError(
+        CLIENT_HOSTS_VARIABLE,
+        `${CLIENT_HOSTS_VARIABLE} has more than 100 entries.`,
+      );
+    }
+  }
+  return out;
+}
+
+/** Whether `host` (a host name, or `host:port`) matches a pattern; no patterns allow any host. */
+export function clientHostAllowed(host: string, patterns: readonly string[]): boolean {
+  if (patterns.length === 0) return true;
+  const h = host.toLowerCase().replace(/:[0-9]+$/, '');
+  for (const p of patterns) {
+    if (p.startsWith('*.')) {
+      const base = p.slice(2);
+      if (h === base || h.endsWith(`.${base}`)) return true;
+    } else if (h === p) {
+      return true;
+    }
+  }
+  return false;
+}
