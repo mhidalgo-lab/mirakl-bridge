@@ -1,7 +1,7 @@
 ---
 id: P4-10
 title: Admin documentation and Phase 4 review
-status: doing
+status: done
 priority: medium
 depends: [P4-08, P4-09]
 adr: [0022]
@@ -15,7 +15,7 @@ Admin guide; phase review.
 
 - [x] Admin guide `docs/guide/admin-panel.md`, reference documents and threat model updated
 - [x] Phase review: task statuses, roadmap, lessons L-223 to L-227
-- [ ] Release 0.5.0 (the changesets are written; the release is the maintainer's step)
+- [x] Release 0.5.0: npm, GitHub Release `v0.5.0`, MCP Registry, and image `ghcr.io/mhidalgo-lab/mirakl-bridge:0.5.0`
 
 ## Done
 
