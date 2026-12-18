@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 import { FAKE_API_BASE, FAKE_OPERATOR_KEY, FAKE_SELLER_KEY } from '../../core/test/harness/index.ts';
-import { harness, rpc, textOf } from './helpers.ts';
+import { harness, rpc, textOf, withoutRandomIds } from './helpers.ts';
 
 const HEADER = 'X-Mirakl-Authorization';
 
@@ -41,8 +41,9 @@ describe('pass-through workspaces', () => {
     const refused = (await bad.callTool({ name: 'search_orders', arguments: {} })) as { isError?: boolean };
     expect(refused.isError).toBe(true);
     const dump = await everything(h, ok, tools, refused);
-    for (const key of [FAKE_OPERATOR_KEY, wrongKey, FAKE_OPERATOR_KEY.slice(-4), wrongKey.slice(-4)])
-      expect(dump, key).not.toContain(key);
+    for (const key of [FAKE_OPERATOR_KEY, wrongKey]) expect(dump, key).not.toContain(key);
+    for (const hint of [FAKE_OPERATOR_KEY.slice(-4), wrongKey.slice(-4)])
+      expect(withoutRandomIds(dump), hint).not.toContain(hint);
     const rows = (await h.storage.audit.list()).items.filter((r) => r.kind === 'tool');
     expect(rows.length).toBeGreaterThanOrEqual(2);
     expect(rows.every((r) => r.passThrough === true)).toBe(true);

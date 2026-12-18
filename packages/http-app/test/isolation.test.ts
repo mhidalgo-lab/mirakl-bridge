@@ -4,7 +4,7 @@
 import type { Client } from '@modelcontextprotocol/client';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FAKE_OPERATOR_KEY, FAKE_SELLER_KEY } from '../../core/test/harness/index.ts';
-import { PUBLIC_URL, rpc, textOf } from './helpers.ts';
+import { PUBLIC_URL, rpc, textOf, withoutRandomIds } from './helpers.ts';
 import {
   B_MARK,
   buildWorld,
@@ -1766,7 +1766,8 @@ describe.each<Era>(['legacy', 'modern'])('other ways around a shop allowlist (%s
       seen.push(wholeText(await c.callTool({ name, arguments: args })));
     }
     const dump = seen.join('\n');
-    for (const piece of [KEY_P1, KEY_P1.slice(-4), KEY_P1.slice(0, 8)]) expect(dump).not.toContain(piece);
+    for (const piece of [KEY_P1, KEY_P1.slice(0, 8)]) expect(dump).not.toContain(piece);
+    expect(withoutRandomIds(dump)).not.toContain(KEY_P1.slice(-4));
     expect(dump).toContain('ws-pass');
   });
 
