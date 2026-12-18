@@ -6,14 +6,11 @@
 import type { ToolContext } from './context.ts';
 import { cleanText } from './output/text.ts';
 import { shopAllowlist } from './tools/common.ts';
-import { normalizeName } from './tools/shops/resolve-shop.ts';
+import { normalizeName, shopNamesCacheKeys } from './tools/shops/resolve-shop.ts';
 
 /** Most values offered, and the longest one. */
 export const COMPLETION_MAX_VALUES = 20;
 export const COMPLETION_MAX_LENGTH = 100;
-
-/** Where `resolve-shop.ts` keeps the shop list per credential (same key; its tests pin the shape). */
-const shopCacheKey = (credentialId: string): string => `shop-names|${credentialId}`;
 
 const tidy = (v: string): string => cleanText(v).replace(/\s+/g, ' ').trim().slice(0, COMPLETION_MAX_LENGTH);
 
@@ -61,9 +58,12 @@ export function completeShop(ctx: ToolContext, typed: string, connection: string
     return [];
   }
   if (conn.role !== 'operator') return [];
-  const hit = ctx.services.metadataCache.get(shopCacheKey(conn.credentialId)) as
-    | { shops?: ReadonlyArray<{ shop_id?: unknown; shop_name?: unknown }> }
-    | undefined;
+  // The keys `resolve-shop.ts` keeps the shop list under: the grant's own list first, then the credential's.
+  let hit: { shops?: ReadonlyArray<{ shop_id?: unknown; shop_name?: unknown }> } | undefined;
+  for (const key of shopNamesCacheKeys(conn)) {
+    hit = ctx.services.metadataCache.get(key) as typeof hit;
+    if (hit !== undefined) break;
+  }
   if (!Array.isArray(hit?.shops)) return [];
   const t = normalizeName(typed);
   const granted = shopAllowlist(conn);

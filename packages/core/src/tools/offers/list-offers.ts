@@ -235,15 +235,10 @@ export const listOffers: ToolDefinition = defineTool({
       });
     }
 
-    // The delta export (OF51): one request, not paged upstream.
-    if (cursor !== undefined)
-      throw new MbError(
-        ErrorCode.CursorInvalid,
-        'The delta export is not paged: there is no cursor to use.',
-        {
-          hint: 'Leave cursor out, or narrow updated_from and shop_ids.',
-        },
-      );
+    // The delta export (OF51): one request per page, not paged upstream. The delta is read again and sliced in memory
+    // at the offset the cursor carries.
+    const deltaPage = cursor === undefined ? undefined : decodeCursor(cursor, binding);
+    const offset = typeof deltaPage?.page === 'number' ? deltaPage.page : 0;
     const since = Date.parse(args.updated_from);
     if (!Number.isFinite(since))
       throw new MbError(ErrorCode.InputInvalid, 'updated_from is not a valid date.', {
@@ -297,7 +292,10 @@ export const listOffers: ToolDefinition = defineTool({
       ids === undefined
         ? all
         : all.filter((r) => typeof r['shop_id'] === 'number' && ids.includes(r['shop_id']));
-    const rows = matched.slice(0, limit);
+    const rows = matched.slice(offset, offset + limit);
+    const nextOffset = offset + rows.length;
+    const nextCursor =
+      rows.length > 0 && nextOffset < matched.length ? encodeCursor(nextOffset, limit, binding) : undefined;
     // A grant limited to some shops learns only what matched: the export holds every shop's changes, and its size,
     // like its truncation, is marketplace-wide information (review core #1).
     const narrowed = shopAllowlist(conn) !== undefined;
@@ -307,9 +305,9 @@ export const listOffers: ToolDefinition = defineTool({
           ? "shop_ids was applied to the export: Mirakl sends every shop's changes, only the shops you may see are counted."
           : `shop_ids was applied to the ${all.length} row(s) read from the export: Mirakl sends every shop's changes.`,
       );
-    if (matched.length > rows.length)
+    if (nextCursor !== undefined)
       notes.push(
-        `Showing ${rows.length} of ${matched.length} changed offer(s). Raise limit (up to 100), narrow updated_from, or filter with shop_ids.`,
+        `Showing ${rows.length} of ${matched.length} changed offer(s). Pass nextCursor back as cursor for the next page (the export is read again for each page, so rows may shift if offers change meanwhile).`,
       );
     if (read.truncated)
       notes.push(
@@ -321,9 +319,10 @@ export const listOffers: ToolDefinition = defineTool({
       notes.push(
         `${read.unparsedPrices} row(s) have a price this tool could not read as a plain number (shown empty). Prices accept a dot decimal mark, or a comma in a ;-delimited file, with no thousands separator.`,
       );
-    if (rows.length === 0) notes.push('No offers changed since that date.');
+    if (rows.length === 0)
+      notes.push(offset > 0 ? 'No more changed offers on this page.' : 'No offers changed since that date.');
     return shapeResult(ctx, {
-      summary: `${rows.length} of ${matched.length} offer(s) changed since ${args.updated_from} on ${where(conn)}${narrowed ? '' : `; ${all.length} row(s) read`}.`,
+      summary: `${rows.length} of ${matched.length} offer(s) changed since ${args.updated_from} on ${where(conn)}${narrowed ? '' : `; ${all.length} row(s) read`}${nextCursor === undefined ? '' : '; more pages exist'}.`,
       notes,
       format,
       blocks: [{ source: 'offers', rows, columns: COLUMNS }],
@@ -333,6 +332,7 @@ export const listOffers: ToolDefinition = defineTool({
         ...(narrowed ? {} : { rowsRead: all.length }),
         rowsMatched: matched.length,
         rowsShown: rows.length,
+        ...(nextCursor === undefined ? {} : { nextCursor }),
         ...(narrowed ? {} : { exportTruncated: read.truncated }),
         unparsedPrices: read.unparsedPrices,
       },

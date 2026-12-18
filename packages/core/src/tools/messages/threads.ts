@@ -282,6 +282,7 @@ export const getThread: ToolDefinition = defineTool({
       name: string | undefined;
       size: number | undefined;
     }> = [];
+    let hiddenAttachments = 0;
     const messages = arr(t['messages']).map((m) => {
       const r = obj(m);
       const from = party(r['from'], conn);
@@ -289,6 +290,11 @@ export const getThread: ToolDefinition = defineTool({
       const rawBody = str(r['body']);
       if (!from.visible) hiddenAny = true;
       for (const a of arr(r['attachments'])) {
+        // File names are chosen by their sender: a customer's are hidden like the rest of what they wrote.
+        if (!from.visible) {
+          hiddenAttachments++;
+          continue;
+        }
         const att = obj(a);
         attachments.push({ message_id: id, name: str(att['name']), size: num(att['size']) });
       }
@@ -315,6 +321,10 @@ export const getThread: ToolDefinition = defineTool({
       notes.push(`Mirakl returned ${messages.length} of ${total} messages.`);
     if (attachments.length > 0)
       notes.push('Attachments are listed by name and size; this tool never downloads them.');
+    if (hiddenAttachments > 0) {
+      hiddenAny = true;
+      notes.push(`${hiddenAttachments} attachment name(s) are hidden: customer data is off.`);
+    }
     const topic = topicFor(t, conn);
     if (topic.hidden) hiddenAny = true;
     if (hiddenAny) notes.push(CUSTOMER_TEXT_NOTE);
@@ -329,7 +339,7 @@ export const getThread: ToolDefinition = defineTool({
       { field: 'reply_needed_since', value: str(meta['shop_reply_needed_since']) },
     ].filter((r) => r.value !== undefined);
     return shapeResult(ctx, {
-      summary: `Thread ${args.thread_id} on ${where(conn)}: ${messages.length} message(s), ${attachments.length} attachment(s).`,
+      summary: `Thread ${args.thread_id} on ${where(conn)}: ${messages.length} message(s), ${attachments.length + hiddenAttachments} attachment(s).`,
       notes,
       blocks: [
         { source: 'thread', rows: details, columns: ['field', 'value'] },

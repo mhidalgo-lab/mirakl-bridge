@@ -91,10 +91,21 @@ export const orderStatesArg: z.ZodOptional<
   .optional()
   .describe('Order states, e.g. ["WAITING_ACCEPTANCE", "SHIPPING"].');
 
+const ZONE_LESS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?$/;
+
+/**
+ * A date-time without a zone means UTC, on every host (never the machine's local time): it gets a `Z` before it is
+ * parsed or sent upstream. Date-only values and values with an offset are unchanged.
+ */
+export function normaliseDateTime(value: string): string {
+  return ZONE_LESS_RE.test(value) ? `${value}Z` : value;
+}
+
 export const dateTimeArg = (what: string): z.ZodOptional<z.ZodString> =>
   z
     .string()
     .regex(DATETIME_RE, 'an ISO 8601 date or date-time, e.g. 2026-01-31T00:00:00Z')
+    .overwrite(normaliseDateTime)
     .optional()
     .describe(`${what}, ISO 8601, e.g. 2026-01-31.`);
 
@@ -103,6 +114,7 @@ export const requiredDateTimeArg = (what: string): z.ZodString =>
   z
     .string()
     .regex(DATETIME_RE, 'an ISO 8601 date or date-time, e.g. 2026-01-31T00:00:00Z')
+    .overwrite(normaliseDateTime)
     .describe(`${what}, ISO 8601, e.g. 2026-01-31.`);
 
 export const codeArg = (what: string): z.ZodOptional<z.ZodString> =>
@@ -371,3 +383,7 @@ export function refuseWhenShopScoped(conn: Connection, tool: string): void {
     { hint: 'Use a tool that takes shop ids (search_orders, list_offers, list_product_imports ...).' },
   );
 }
+
+/** The note of a composite that re-reads upstream on every page: later pages may repeat or skip rows. */
+export const PAGE_SHIFT_NOTE =
+  'This report is read again for every page, so rows may shift between pages (a row can repeat or be missed). Re-run without a cursor for a consistent view.';

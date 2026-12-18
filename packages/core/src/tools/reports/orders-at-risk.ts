@@ -5,7 +5,6 @@
 // are ours.
 import { z } from 'zod';
 import type { ToolContext } from '../../context.ts';
-import { ErrorCode, isMbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import type { Connection } from '../../mirakl/connection.ts';
 import { arr, num, ORDER_STATES, obj, orderRow } from '../../mirakl/normalize.ts';
@@ -23,11 +22,18 @@ import {
   mayRead,
   narrowShops,
   operatorOnly,
+  PAGE_SHIFT_NOTE,
   resolveConnection,
   shopIdsArg,
   where,
 } from '../common.ts';
-import { type CoverageRow, coverageGapNote, nothingRead } from './read-part.ts';
+import {
+  type CoverageRow,
+  type CoverageStatus,
+  coverageGapNote,
+  degradedOutcome,
+  nothingRead,
+} from './read-part.ts';
 
 const HOUR_MS = 3_600_000;
 /** Hours since creation after which an order still waiting for acceptance is reported. Acceptance delays are configured per marketplace. */
@@ -186,14 +192,6 @@ const input = z.object({
   format: formatArg,
 });
 
-/** A refusal from an optional API is "unavailable"; a spent budget is "skipped (budget)". */
-function degrade(error: unknown): 'unavailable' | 'skipped (budget)' | undefined {
-  if (!isMbError(error)) return undefined;
-  if (error.code === ErrorCode.NotFound || error.code === ErrorCode.UpstreamForbidden) return 'unavailable';
-  if (error.code === ErrorCode.BudgetExhausted) return 'skipped (budget)';
-  return undefined;
-}
-
 async function readPart(
   ctx: ToolContext,
   conn: Connection,
@@ -201,9 +199,11 @@ async function readPart(
   shopIds: readonly number[] | undefined,
   now: number,
 ): Promise<
-  { orders: unknown[]; total: number | undefined; dropped: number } | 'unavailable' | 'skipped (budget)'
+  | { orders: unknown[]; total: number | undefined; dropped: number }
+  | { status: CoverageStatus; detail: string }
 > {
-  if (!ctx.budget.canSpend(1)) return 'skipped (budget)';
+  if (!ctx.budget.canSpend(1))
+    return { status: 'skipped (budget)', detail: 'The call budget was spent before this part.' };
   try {
     const { data } = await callMirakl(ctx, conn, ORDERS, {
       query: { ...p.query(now), shop_ids: shopIds, max: READ_MAX, offset: 0 },
@@ -213,7 +213,7 @@ async function readPart(
     const granted = keepGrantedRows(conn, arr(body['orders']), (o) => orderRow(o).shop_id);
     return { orders: granted.rows, total: num(body['total_count']), dropped: granted.dropped };
   } catch (error) {
-    const d = degrade(error);
+    const d = degradedOutcome(error);
     if (d === undefined) throw error;
     return d;
   }
@@ -254,16 +254,8 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
         continue;
       }
       const read = await readPart(ctx, conn, p, shopIds, now);
-      if (typeof read === 'string') {
-        coverage.push({
-          part: p.part,
-          tool: 'search_orders',
-          status: read,
-          detail:
-            read === 'unavailable'
-              ? 'Mirakl refused the read (403 or 404).'
-              : 'The call budget was spent before this part.',
-        });
+      if ('status' in read) {
+        coverage.push({ part: p.part, tool: 'search_orders', status: read.status, detail: read.detail });
         continue;
       }
       droppedRows += read.dropped;
@@ -340,6 +332,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
     notes.push(
       'The headline number counts distinct orders among the rows read; an order with two reasons appears once there and under each reason in the counts.',
     );
+    if (cursor !== undefined) notes.push(PAGE_SHIFT_NOTE);
     if (all.length === 0 && gapNote === undefined) notes.push('No order is at risk on these rules.');
 
     const text = countRows.map((c) => `${c.reason} ${c.orders}`).join(', ');

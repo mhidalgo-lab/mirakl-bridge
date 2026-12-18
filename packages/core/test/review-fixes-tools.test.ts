@@ -95,7 +95,7 @@ describe('1. customer free text follows the customer-data switch', () => {
     expect(r.text).not.toContain(OFF);
   });
 
-  it('hides customer message bodies and names in get_thread but keeps shop and operator words and attachments', async () => {
+  it('hides customer message bodies and names in get_thread but keeps shop and operator words', async () => {
     const t = await connect();
     const r = await t.call('get_thread', { thread_id: T2 });
     const messages = r.structured?.['messages'] as Array<{
@@ -110,9 +110,10 @@ describe('1. customer free text follows the customer-data switch', () => {
     expect(r.text).not.toContain('Does the lamp come with its shade');
     expect(r.text).toContain('MB_CUSTOMER_DATA=true');
     const one = await t.call('get_thread', { thread_id: T1 });
-    expect(one.structured?.['attachments']).toEqual([
-      { message_id: 'msg-0001', name: 'rainfly-tear.jpg', size: 482113 },
-    ]);
+    // The customer's attachment names are hidden too, and counted.
+    expect(one.structured?.['attachments']).toEqual([]);
+    expect(one.text).not.toContain('rainfly-tear.jpg');
+    expect(one.text).toContain('1 attachment name(s) are hidden');
     const staff = await t.call('get_thread', { thread_id: T3 });
     expect(staff.text).toContain('Please upload your company registration document.');
     expect(staff.text).not.toContain(OFF);
@@ -168,8 +169,11 @@ describe('1. customer free text follows the customer-data switch', () => {
       include_documents: true,
     });
     expect(o.text).not.toContain('Ordered too many stakes');
-    expect(o.text).toContain('invoice-ORD-1001-A.pdf');
+    expect(o.text).not.toContain('invoice-ORD-1001-A.pdf');
     const shown = await connect(undefined, on());
+    expect(
+      (await shown.call('get_order', { commercial_id: 'ORD-1001', include_documents: true })).text,
+    ).toContain('invoice-ORD-1001-A.pdf');
     expect((await shown.call('list_returns')).text).toContain('Ordered too many stakes');
     expect(
       (await shown.call('get_order', { commercial_id: 'ORD-1001', include_returns: true })).text,

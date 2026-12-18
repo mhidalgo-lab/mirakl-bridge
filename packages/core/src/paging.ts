@@ -55,8 +55,19 @@ const invalid = (why: string) =>
     hint: 'Pass back nextCursor exactly as returned, with the same arguments as the call that returned it. Or start again without a cursor.',
   });
 
-/** Decodes and checks a cursor against the current call's binding. */
-export function decodeCursor(cursor: string, binding: string): { page: number | string; size: number } {
+/** Largest page size a cursor may carry: the maximum of every tool's `limit` (Mirakl's own page size limit). */
+export const MAX_CURSOR_PAGE_SIZE = 100;
+
+/**
+ * Decodes and checks a cursor against the current call's binding. The page size it carries is never trusted: it is
+ * clamped to `maxSize` (default: the largest `limit` any tool accepts), so a hand-made cursor cannot ask for more rows
+ * than the tool's own argument allows.
+ */
+export function decodeCursor(
+  cursor: string,
+  binding: string,
+  maxSize: number = MAX_CURSOR_PAGE_SIZE,
+): { page: number | string; size: number } {
   if (cursor.length > MAX_CURSOR_CHARS || !/^[A-Za-z0-9_-]+$/.test(cursor)) throw invalid('malformed');
   let body: unknown;
   try {
@@ -74,5 +85,5 @@ export function decodeCursor(cursor: string, binding: string): { page: number | 
   } else if (typeof c.p !== 'string' || c.p.length === 0 || c.p.length > 512 || !/^[\x21-\x7e]+$/.test(c.p)) {
     throw invalid('malformed');
   }
-  return { page: c.p, size: c.s };
+  return { page: c.p, size: Math.min(c.s, maxSize) };
 }
