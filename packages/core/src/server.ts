@@ -9,11 +9,13 @@ import { z } from 'zod';
 import { freezeContext, type ToolContext } from './context.ts';
 import { ERROR_META_KEY, ErrorCode, MbError, toProtocolError, toToolErrorResult } from './errors.ts';
 import { compositesOf, type ToolGrants } from './grants.ts';
+import type { Role } from './mirakl/connection.ts';
 import { envelopeRenderer, newEnvelopeId } from './output/envelope.ts';
 import { completeConnection, completeShop } from './prompt-completion.ts';
 import { availablePrompts } from './prompts.ts';
-import { RESOURCES } from './resources.ts';
+import { resourcesFor } from './resources.ts';
 import { annotationsFor, type ToolDefinition, type ToolOutput } from './tool.ts';
+import { CORE_TOOLS } from './tools/index.ts';
 import { VERSION } from './version.ts';
 
 export interface ServerInfo {
@@ -42,16 +44,34 @@ export interface ToolCallEvent {
   readonly argNames: readonly string[];
 }
 
+/**
+ * One finished prompt request (`prompts/get`) or argument completion (`completion/complete`). Names only: the prompt
+ * id, the names of the arguments given (or the one being completed), never a typed value or a completion (audit).
+ */
+export interface ProtocolCallEvent {
+  readonly method: 'prompts/get' | 'completion/complete';
+  /** The prompt id. */
+  readonly prompt: string;
+  /** `prompts/get`: the declared argument names given, sorted. `completion/complete`: the argument completed. */
+  readonly argNames: readonly string[];
+  readonly status: 'ok' | 'error';
+  readonly errorCode: string | null;
+}
+
 export interface BuildServerOptions {
   readonly tools: readonly ToolDefinition[];
   /** A fresh context per call (ADR-0005): the budget and request id are per call. */
   readonly contextFor: () => ToolContext;
   readonly info?: ServerInfo;
   readonly onToolCall?: (event: ToolCallEvent) => void;
+  /** Hears of every prompt request and argument completion this server answers. */
+  readonly onProtocolCall?: (event: ProtocolCallEvent) => void;
   /** Granted tools the call budget hides, named by `whoami` (registry.hiddenByBudget). */
   readonly hiddenByBudget?: readonly string[];
   /** Host text that says why the budget is what it is (ToolGrants.budgetReason). */
   readonly budgetReason?: string;
+  /** Host text for `whoami`: how to be served tools that composites read through (ToolGrants.toolsAdvice). */
+  readonly toolsAdvice?: string;
   /**
    * The one JSON-RPC request this server will answer (HTTP, stateless: one message per request). Only what that
    * method can reach is registered, which saves the CPU of building the rest (P3-13). Absent: everything.
@@ -206,8 +226,10 @@ export function buildMcpServer({
   contextFor,
   info = DEFAULT_SERVER_INFO,
   onToolCall,
+  onProtocolCall,
   hiddenByBudget = [],
   budgetReason,
+  toolsAdvice,
   scope,
 }: BuildServerOptions): McpServer {
   const parts = partsFor(scope);
@@ -217,9 +239,10 @@ export function buildMcpServer({
   );
   const granted = tools.map((t) => t.name);
   const grants: ToolGrants = Object.freeze({
-    composites: compositesOf(tools),
+    composites: compositesOf(tools, CORE_TOOLS),
     hiddenByBudget: [...hiddenByBudget].sort(),
     ...(budgetReason === undefined ? {} : { budgetReason }),
+    ...(toolsAdvice === undefined ? {} : { toolsAdvice }),
   });
   const registered =
     parts.tools === 'all' ? tools : parts.tools === 'one' ? tools.filter((t) => t.name === scope?.tool) : [];
@@ -291,7 +314,17 @@ export function buildMcpServer({
       },
     );
   }
-  const withCompletion = (schema: z.ZodObject<z.ZodRawShape>): z.ZodObject<z.ZodRawShape> => {
+  const observeProtocol = (event: ProtocolCallEvent): void => {
+    try {
+      onProtocolCall?.(event);
+    } catch {
+      // An observer never changes an answer.
+    }
+  };
+  const withCompletion = (
+    promptId: string,
+    schema: z.ZodObject<z.ZodRawShape>,
+  ): z.ZodObject<z.ZodRawShape> => {
     const shape = { ...schema.shape } as Record<string, z.ZodType>;
     const completers: Record<
       string,
@@ -303,11 +336,34 @@ export function buildMcpServer({
     for (const [name, complete] of Object.entries(completers)) {
       const field = shape[name];
       if (field === undefined) continue;
+      const audited = (typed: string, context?: { arguments?: Record<string, string> }): string[] => {
+        const event = { method: 'completion/complete', prompt: promptId, argNames: [name] } as const;
+        try {
+          const values = complete(typed, context);
+          observeProtocol({ ...event, status: 'ok', errorCode: null });
+          return values;
+        } catch (error) {
+          observeProtocol({
+            ...event,
+            status: 'error',
+            errorCode: error instanceof MbError ? error.code : ErrorCode.Internal,
+          });
+          throw error;
+        }
+      };
       shape[name] = z
-        .optional(completable(z.string().max(100), complete))
+        .optional(completable(z.string().max(100), audited))
         .describe((field as { description?: string }).description ?? name);
     }
     return z.object(shape);
+  };
+  // The role of the connection a prompt will run on: the one it names, else the default (undefined when unknown).
+  const roleOf = (name: string | undefined): Role | undefined => {
+    try {
+      return contextFor().connections.get(name || undefined).role;
+    } catch {
+      return undefined;
+    }
   };
   for (const prompt of parts.prompts ? availablePrompts(granted) : []) {
     server.registerPrompt(
@@ -315,26 +371,42 @@ export function buildMcpServer({
       {
         title: prompt.title,
         description: prompt.description,
-        argsSchema: withCompletion(prompt.arguments) as never,
+        argsSchema: withCompletion(prompt.id, prompt.arguments) as never,
       },
       ((args: Record<string, string | undefined>) => {
+        const declared = new Set(Object.keys(prompt.arguments.shape));
+        const argNames = Object.entries(args ?? {})
+          .filter(([, v]) => v !== undefined)
+          .map(([k]) => (declared.has(k) ? k : '(unknown)'))
+          .sort();
+        const event = { method: 'prompts/get', prompt: prompt.id, argNames } as const;
         try {
-          return {
+          const result = {
             description: prompt.title,
             messages: [
               {
                 role: 'user' as const,
-                content: { type: 'text' as const, text: prompt.build(args, granted) },
+                content: {
+                  type: 'text' as const,
+                  text: prompt.build(args, granted, roleOf(args['connection'])),
+                },
               },
             ],
           };
+          observeProtocol({ ...event, status: 'ok', errorCode: null });
+          return result;
         } catch (error) {
+          observeProtocol({
+            ...event,
+            status: 'error',
+            errorCode: error instanceof MbError ? error.code : ErrorCode.Internal,
+          });
           throw toProtocolError(error);
         }
       }) as never,
     );
   }
-  for (const res of parts.resources ? RESOURCES : []) {
+  for (const res of parts.resources ? resourcesFor(tools) : []) {
     server.registerResource(
       res.id,
       res.uri,

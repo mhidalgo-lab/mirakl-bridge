@@ -67,10 +67,10 @@ export const whoami: ToolDefinition = defineTool({
       }
     }
     const grants = ctx.grants ?? NO_GRANTS;
-    const gaps = compositeGaps(grants.composites, ctx.grantedTools);
+    const gaps = compositeGaps(grants.composites, ctx.grantedTools, conn.role);
     for (const gap of gaps) {
       notes.push(
-        `${gap.tool} reads through ${gap.missing.join(', ')}, which this server does not serve to you: those parts will be skipped and marked "not granted" in its answer. Add the tools (MB_TOOLS, MB_GROUPS) to get them.`,
+        `${gap.tool} reads through ${gap.missing.join(', ')}, which this server does not serve to you: those parts will be skipped and marked "not granted" in its answer. ${grants.toolsAdvice ?? 'Ask whoever runs this server to serve them to you.'}`,
       );
     }
     if (grants.hiddenByBudget.length > 0) {

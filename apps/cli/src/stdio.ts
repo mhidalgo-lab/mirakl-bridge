@@ -2,6 +2,7 @@
 // stdio mode: one MCP connection per process, one fresh context per tool call. stdout carries only MCP frames:
 // logs go to stderr through the redacting logger.
 import {
+  budgetCeiling,
   buildMcpServer,
   CORE_TOOLS,
   ConnectionSet,
@@ -56,7 +57,11 @@ export function selectTools(config: ServerConfig): ToolDefinition[] {
 }
 
 /** The tools served, and the granted tools the call budget hides (named by `whoami`). */
-export function selectToolsAndHidden(config: ServerConfig): { tools: ToolDefinition[]; hidden: string[] } {
+export function selectToolsAndHidden(config: ServerConfig): {
+  tools: ToolDefinition[];
+  hidden: string[];
+  budgetReason?: string;
+} {
   const registry = new ToolRegistry();
   for (const tool of CORE_TOOLS) registry.register(tool);
   const valid = registry.list().map((t) => t.name);
@@ -71,9 +76,15 @@ export function selectToolsAndHidden(config: ServerConfig): { tools: ToolDefinit
     roles: new Set(config.connections.map((c) => c.role)),
     ...(config.tools === undefined ? {} : { allowed: config.tools }),
   };
+  // Same as the team server: one request of the call budget stays for an OAuth token exchange (ADR-0009).
+  const { maxCost, budgetReason } = budgetCeiling(
+    config.limits.callBudget,
+    config.connections.some((c) => c.auth.kind === 'oauth2'),
+  );
   return {
-    tools: registry.select({ ...base, maxCost: config.limits.callBudget }),
-    hidden: registry.hiddenByBudget({ ...base, maxCost: config.limits.callBudget }).map((t) => t.name),
+    tools: registry.select({ ...base, maxCost }),
+    hidden: registry.hiddenByBudget({ ...base, maxCost }).map((t) => t.name),
+    ...(budgetReason === undefined ? {} : { budgetReason }),
   };
 }
 
@@ -147,7 +158,7 @@ export function startStdio(
     );
     return serveStdio(() => buildMcpServer({ tools: [setupTool], contextFor: ctx }));
   }
-  const { tools, hidden } = selectToolsAndHidden(config);
+  const { tools, hidden, budgetReason } = selectToolsAndHidden(config);
   if (config.endpointOverride !== undefined) {
     logger.warn('MB_TEST_ENDPOINT is set: every request goes to a local test endpoint, not to Mirakl');
   }
@@ -161,6 +172,8 @@ export function startStdio(
     buildMcpServer({
       tools,
       hiddenByBudget: hidden,
+      ...(budgetReason === undefined ? {} : { budgetReason }),
+      toolsAdvice: 'Add the tools with MB_TOOLS and MB_GROUPS, then restart the server.',
       contextFor,
       // The event carries argument names only, never values (ToolCallEvent.argNames).
       onToolCall: (e) => logger.info('tool call', { ...e }),

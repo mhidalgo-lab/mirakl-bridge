@@ -494,10 +494,14 @@ describe.each<Era>(['legacy', 'modern'])(
         const got = await u2.getPrompt({ name: p.name, arguments: args });
         expect(findTokens(wholeText(got), FOREIGN, supplied), p.name).toEqual([]);
       }
-      // Resources are our own static text, the same for every caller (their examples reuse ids of the invented data).
+      // Resources are our own static text, narrowed to the tools the caller is served: a narrowed grant never reads
+      // more than the unnarrowed one (their examples reuse ids of the invented data).
+      const wide = new Set((await u1.listResources()).resources.map((r) => r.uri));
       for (const r of (await u2.listResources()).resources) {
+        expect(wide.has(r.uri), r.uri).toBe(true);
         const mine = wholeText(await u2.readResource({ uri: r.uri }));
-        expect(mine, r.uri).toBe(wholeText(await u1.readResource({ uri: r.uri })));
+        const theirs = new Set(wholeText(await u1.readResource({ uri: r.uri })).split('\\n'));
+        for (const line of mine.split('\\n')) expect(theirs.has(line), `${r.uri}: ${line}`).toBe(true);
         expect(findTokens(mine, FOREIGN, ['ORD-1001-B', 'pri-7002']), r.uri).toEqual([]);
       }
       expect(findTokens(wholeText(prompts), FOREIGN)).toEqual([]);

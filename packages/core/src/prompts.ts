@@ -3,6 +3,7 @@
 // is granted. Arguments are caller input: they enter the text JSON-quoted, and a prompt never grants anything the
 // server's own gates would refuse.
 import { z } from 'zod';
+import type { Role } from './mirakl/connection.ts';
 import { cleanText } from './output/text.ts';
 
 export interface PromptDefinition {
@@ -14,8 +15,11 @@ export interface PromptDefinition {
   /** Tools the plan prefers (reports) but can do without: `build` names them only when granted, else falls back. */
   readonly prefers?: readonly string[];
   readonly arguments: z.ZodObject<z.ZodRawShape>;
-  /** `granted` is the caller's tool list; a plan never names a tool outside it. */
-  build(args: Record<string, string | undefined>, granted: readonly string[]): string;
+  /**
+   * `granted` is the caller's tool list; a plan never names a tool outside it. `role` is the role of the connection
+   * the prompt will run on (the one named by `connection`, else the default), when the host could resolve it.
+   */
+  build(args: Record<string, string | undefined>, granted: readonly string[], role?: Role): string;
 }
 
 /** An argument as a JSON string literal: quotes and line breaks are escaped, invisible characters removed. */
@@ -126,39 +130,52 @@ export const PROMPT_MANIFEST: readonly PromptDefinition[] = Object.freeze([
         ),
       connection: connectionArg,
     }),
-    build: (a, granted) => {
-      const report = granted.includes('report_shop_health');
-      const shop = a['shop'];
-      const target = shop
-        ? `the shop ${q(shop)} (all digits: a shop id, passed as shop_id; otherwise a shop name, passed as shop_name)`
-        : 'the shop of this connection (a seller connection reads its own shop; with an operator connection, ask which shop)';
+    build: (a, granted, role) => {
+      // Operator-only: the shop health report and shop filters. A seller connection reads its own shop only.
+      const seller = role === 'seller';
+      const report = !seller && granted.includes('report_shop_health');
+      const shop = seller ? undefined : a['shop'];
+      const target = seller
+        ? 'the shop of this connection (a seller connection reads its own shop only: no shop arguments)'
+        : shop
+          ? `the shop ${q(shop)} (all digits: a shop id, passed as shop_id; otherwise a shop name, passed as shop_name)`
+          : 'the shop of this connection (a seller connection reads its own shop; with an operator connection, ask which shop)';
+      const shopFilter = (operator: string): string => (seller ? '' : operator);
       return lines(
         `Review ${target}.`,
         onConnection(a),
         plan(granted, [
-          [
-            ['report_shop_health'],
-            'Call report_shop_health for the shop (shop_id or shop_name): late shipments, incidents, backlog, failed imports and who must act.',
-          ],
+          ...(report
+            ? ([
+                [
+                  ['report_shop_health'],
+                  'Call report_shop_health for the shop (shop_id or shop_name): late shipments, incidents, backlog, failed imports and who must act.',
+                ],
+              ] as Step[])
+            : []),
           [
             ['get_shop'],
-            'Call get_shop for the shop (shop_id or shop_name): state, contact and activity details.',
+            seller
+              ? 'Call get_shop (no arguments): the shop state, its activity and, if asked, its documents.'
+              : 'Call get_shop for the shop (shop_id or shop_name): state and activity details.',
           ],
           [
             ['search_orders'],
             report
               ? 'If a count looks high, call search_orders for the shop (shop_ids or shop_name; states WAITING_ACCEPTANCE or SHIPPING, or has_incident true) and name the oldest orders.'
-              : 'Call search_orders for the shop (shop_ids or shop_name) with states WAITING_ACCEPTANCE, then SHIPPING, then has_incident true, and name the oldest orders.',
+              : `Call search_orders${shopFilter(' for the shop (shop_ids or shop_name)')} with states WAITING_ACCEPTANCE, then SHIPPING, then has_incident true, and name the oldest orders.`,
           ],
           [
             ['list_product_imports'],
             report
               ? 'If imports failed, call list_product_imports for the shop (shop_id or shop_name) with status FAILED.'
-              : 'Call list_product_imports for the shop (shop_id or shop_name) with status FAILED, then again with kind offers.',
+              : `Call list_product_imports${shopFilter(' for the shop (shop_id or shop_name)')} with status FAILED, then again with kind offers.`,
           ],
           [
             ['list_threads'],
-            "Call list_threads with needs_reply true and keep the threads about this shop's orders (list_threads has no shop filter: match their order ids against the shop's orders).",
+            seller
+              ? 'Call list_threads with needs_reply true and name the threads that wait for the shop.'
+              : "Call list_threads with needs_reply true and keep the threads about this shop's orders (list_threads has no shop filter: match their order ids against the shop's orders).",
           ],
         ]),
         'Summarise the shop in a few lines: what is fine, what needs attention, who must act (shop or operator) and the first thing to do.',
