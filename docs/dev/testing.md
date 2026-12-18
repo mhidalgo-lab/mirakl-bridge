@@ -7,6 +7,7 @@
 | OAuth on the Worker (workerd + D1) | `pnpm exec vitest run --project worker apps/worker/test/oauth.test.ts` | nothing |
 | Smoke test of the built CLI | `pnpm build && pnpm smoke:stdio` | nothing |
 | Router eval (deterministic) | `pnpm eval:router` | nothing |
+| Model eval (manual, docs/dev/evals.md) | `pnpm eval:llm` | a Claude API account, or an OpenAI-compatible endpoint |
 | Browser suite for the panel (Playwright, Chromium) | `pnpm build && pnpm e2e` | `pnpm exec playwright install chromium` once; Docker only for the DAST scan |
 | Live suite | `pnpm test:live` | a test instance you may read |
 

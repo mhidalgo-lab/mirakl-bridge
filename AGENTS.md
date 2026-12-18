@@ -34,6 +34,7 @@ pnpm build && pnpm smoke:stdio && pnpm smoke:serve && pnpm check:package
 pnpm check:guide   # runs every marked command of docs/guide/self-hosting.md (after pnpm build)
 pnpm smoke:docker  # builds the image and tests it (skips without Docker locally; CI never skips)
 pnpm eval:router   # free, deterministic tool-routing check
+pnpm eval:llm      # manual model check of tool choice and injected text (docs/dev/evals.md)
 pnpm docs:tools    # regenerate docs/reference/tools.md after changing a tool
 ```
 

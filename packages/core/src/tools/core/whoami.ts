@@ -24,7 +24,7 @@ export const whoami: ToolDefinition = defineTool({
   name: 'whoami',
   title: 'Check connection and credential',
   description:
-    'Show which Mirakl instance and credential this server uses: operator or seller role, how it authenticates, the shop for seller users, the configured connections and tools. Then check the connection with one health call and one authenticated read. Use it first when calls fail with authentication or permission errors, when results look empty, or to see the connection names. Not paged.',
+    'Show which Mirakl instance and credential this server uses: operator or seller role, how it authenticates, the shop for seller users, the configured connections and tools. Then check the connection with one health call and one authenticated read. Use it when calls fail with authentication or permission errors, when results look empty, or to see the connection names; other tools do not need it first. Not paged.',
   kind: 'read',
   group: 'core',
   shopScope: 'global',
