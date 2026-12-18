@@ -265,3 +265,13 @@ export const rpc = (
 /** The text of a tool result. */
 export const textOf = (r: unknown): string =>
   ((r as { content?: Array<{ text?: string }> }).content ?? []).map((c) => c.text ?? '').join('\n');
+
+/**
+ * `text` with its random request ids (16 hex characters) and UUIDs blanked. A key hint (its last four characters) can
+ * be hex, so it may occur by chance inside one of them: look for hints in this, and for whole keys in the original.
+ */
+export function withoutRandomIds(text: string): string {
+  return text
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, '<uuid>')
+    .replace(/\b[0-9a-f]{16}\b/g, '<request-id>');
+}
