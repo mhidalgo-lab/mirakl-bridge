@@ -7,7 +7,7 @@
 // Tools never format output themselves; they call `shapeResult`.
 import type { ToolContext } from '../context.ts';
 import type { ToolOutput } from '../tool.ts';
-import { envelope, newEnvelopeId } from './envelope.ts';
+import { envelope, neutralise, newEnvelopeId } from './envelope.ts';
 import { formatRows, type OutputFormat, type Row, resolveCaps } from './format.ts';
 import { cleanText } from './text.ts';
 
@@ -43,6 +43,26 @@ export interface ResultSpec {
   readonly meta?: Readonly<Record<string, unknown>>;
 }
 
+/**
+ * Cleans every string inside `structuredContent` (ADR-0008, amendment P6-20): the same cleaning the enveloped text gets
+ * (control, bidi and zero-width characters out) plus look-alikes of the envelope marker neutralised. Keys, numbers,
+ * booleans and null pass unchanged. One pass, linear in the size of the value.
+ */
+export function cleanStructured<T>(value: T): T {
+  return clean(value) as T;
+}
+
+function clean(v: unknown): unknown {
+  if (typeof v === 'string') return neutralise(cleanText(v));
+  if (Array.isArray(v)) return v.map(clean);
+  if (v !== null && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) out[k] = clean(x);
+    return out;
+  }
+  return v;
+}
+
 const isRows = (b: Block): b is RowsBlock => 'rows' in b;
 
 export function shapeResult(ctx: ToolContext, spec: ResultSpec): ToolOutput<Record<string, unknown>> {
@@ -75,7 +95,9 @@ export function shapeResult(ctx: ToolContext, spec: ResultSpec): ToolOutput<Reco
   }
   const text = [spec.summary, ...notes.map((n) => `Note: ${n}`), ...parts].join('\n');
   const structured =
-    spec.structured === undefined ? undefined : { ...spec.structured, ...(notes.length ? { notes } : {}) };
+    spec.structured === undefined
+      ? undefined
+      : { ...cleanStructured(spec.structured), ...(notes.length ? { notes } : {}) };
   return {
     text,
     ...(structured === undefined ? {} : { structured }),
@@ -84,6 +106,8 @@ export function shapeResult(ctx: ToolContext, spec: ResultSpec): ToolOutput<Reco
         requestId: ctx.requestId,
         upstreamRequests: ctx.budget.used,
         truncated,
+        // String values in `structuredContent` come from the marketplace: cleaned, not enveloped (ADR-0008).
+        ...(structured === undefined ? {} : { structuredUntrusted: true }),
         ...(spec.meta ?? {}),
       },
     },
