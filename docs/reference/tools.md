@@ -313,7 +313,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 |---|---|---|---|
 | `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
 | `kind` | `products` \| `offers` \| `prices` |  | Only this kind of import. Default: products and offers; prices only when asked. |
-| `shop_id` | integer |  | Only this shop. Seller credentials always read their own shop. |
+| `shop_id` | integer |  | Only this shop. Operator only: seller credentials always read their own shop. |
 | `updated_from` | string |  | Imports changed on or after (default 7 days ago, at most 30), ISO 8601, e.g. 2026-01-31. |
 | `limit` | integer |  | How many of the newest failed imports to read the error report of (1-5). |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
@@ -337,7 +337,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
-| `shop_ids` | array |  | Only these shops: orders, offers and shops. Operator only. |
+| `shop_ids` | array |  | Only these shops: orders, offers, shops and imports. Operator only. |
 | `updated_from` | string | yes | Changes on or after (required, at most 7 days back), ISO 8601, e.g. 2026-01-31. |
 | `updated_to` | string |  | Changes before (default: now), ISO 8601, e.g. 2026-01-31. |
 | `limit` | integer |  | Rows per page (1-100), e.g. 50. |

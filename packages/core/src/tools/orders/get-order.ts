@@ -95,7 +95,7 @@ export const getOrder: ToolDefinition = defineTool({
     );
     // Personal data only when this connection's configuration turns it on (ADR-0013).
     const documents = args.include_documents ? await fetchOrderDocuments(ctx, conn, ids) : undefined;
-    const documentRows = documents?.documents.map(documentRow) ?? [];
+    const documentRows = documents?.documents.map((d) => documentRow(d, conn.customerData === true)) ?? [];
     const hasFields = orders.some((o) => {
       const r = obj(o);
       return (
@@ -137,7 +137,11 @@ export const getOrder: ToolDefinition = defineTool({
     else if (args.include_returns && commercialIds.length === 0)
       notes.push('Returns were not looked up: no order carries a commercial id to search them by.');
     if (returns?.unavailable) notes.push(notEnabledNote('Returns'));
-    if (returnRows.some((r) => r.description === CUSTOMER_TEXT_HIDDEN)) notes.push(CUSTOMER_TEXT_NOTE);
+    if (
+      returnRows.some((r) => r.description === CUSTOMER_TEXT_HIDDEN) ||
+      documentRows.some((d) => d.file_name === CUSTOMER_TEXT_HIDDEN)
+    )
+      notes.push(CUSTOMER_TEXT_NOTE);
     if (returns?.nextToken !== undefined)
       notes.push(
         'More returns exist than one page shows; use list_returns with commercial_id to page through them.',

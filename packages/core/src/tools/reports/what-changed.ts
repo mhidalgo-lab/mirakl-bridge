@@ -28,6 +28,7 @@ import {
   mayRead,
   narrowShops,
   operatorOnly,
+  PAGE_SHIFT_NOTE,
   requiredDateTimeArg,
   resolveConnection,
   SEVERAL_SHOPS_SKIP,
@@ -36,7 +37,7 @@ import {
   singleShopQuery,
   where,
 } from '../common.ts';
-import { exportRows } from '../offers/list-offers.ts';
+import { readOfferExport } from '../offers/list-offers.ts';
 import { type CoverageRow, coverageGapNote, degradedOutcome } from './read-part.ts';
 
 const DAY_MS = 86_400_000;
@@ -44,6 +45,8 @@ const DAY_MS = 86_400_000;
 export const CHANGED_MAX_DAYS = 7;
 /** Rows read for one part; a bigger window is counted, not listed. */
 const READ_MAX = 100;
+/** How long after the first page a cursor may still page a report whose window has since slid out of range. */
+const CURSOR_GRACE_MS = 3_600_000;
 
 interface ChangeRow {
   kind: string;
@@ -65,7 +68,7 @@ const safeCode = (v: string | undefined): string | undefined =>
 
 const input = z.object({
   connection: connectionArg,
-  shop_ids: shopIdsArg.describe('Only these shops: orders, offers and shops. Operator only.'),
+  shop_ids: shopIdsArg.describe('Only these shops: orders, offers, shops and imports. Operator only.'),
   updated_from: requiredDateTimeArg(`Changes on or after (required, at most ${CHANGED_MAX_DAYS} days back)`),
   updated_to: dateTimeArg('Changes before (default: now)'),
   limit: limitArg(100, 20),
@@ -104,9 +107,11 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       throw new MbError(ErrorCode.InputInvalid, 'updated_from or updated_to is not a valid date.', {
         hint: 'Use ISO 8601, e.g. 2026-01-31T00:00:00Z.',
       });
-    // A cursor binds updated_from and updated_to, and the window was checked on the first page: re-checking it against
-    // a clock that has moved on would refuse the later pages of a valid report.
-    if (cursor === undefined && from < now - CHANGED_MAX_DAYS * DAY_MS)
+    // A cursor is never proof that the window was checked (it can be made by hand), so the window is checked on every
+    // call. The clock keeps moving while someone pages, so a cursor gets a grace period: the later pages of a report
+    // that was valid when it started are still served.
+    const grace = cursor === undefined ? 0 : CURSOR_GRACE_MS;
+    if (from < now - CHANGED_MAX_DAYS * DAY_MS - grace)
       throw new MbError(
         ErrorCode.InputInvalid,
         `updated_from is more than ${CHANGED_MAX_DAYS} days back: the report covers a bounded window.`,
@@ -206,8 +211,9 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       const { data } = await callMirakl<string>(ctx, conn, OFFERS_EXPORT, {
         query: { last_request_date: args.updated_from },
       });
-      const all = exportRows(typeof data === 'string' ? data : '');
-      if (all === undefined) throw new MbError(ErrorCode.NotFound, 'unrecognised export header');
+      const read = readOfferExport(typeof data === 'string' ? data : '');
+      if (read === undefined) throw new MbError(ErrorCode.NotFound, 'unrecognised export header');
+      const all = read.rows;
       const ids = shopIds;
       if (scoped && all.length > 0 && !all.some((r) => typeof r['shop_id'] === 'number'))
         throw new MbError(
@@ -228,11 +234,11 @@ export const reportWhatChanged: ToolDefinition = defineTool({
           state: r['active'] === true ? 'ACTIVE' : r['active'] === false ? 'INACTIVE' : undefined,
           updated: typeof r['updated'] === 'string' ? r['updated'] : undefined,
         });
-      counts.push({ part: 'offers', changed: matched.length, exact: true });
+      counts.push({ part: 'offers', changed: matched.length, exact: !read.truncated });
       return {
-        partial: matched.length > READ_MAX,
+        partial: matched.length > READ_MAX || read.truncated,
         // With a shop allowlist only what matched is told: the export's own size is marketplace-wide.
-        detail: `Counted ${matched.length} changed offer(s)${scoped ? '' : ` in ${all.length} export row(s)`}${matched.length > READ_MAX ? `; the first ${READ_MAX} are listed` : ''}.`,
+        detail: `Counted ${matched.length} changed offer(s)${scoped ? '' : ` in ${all.length} export row(s)`}${matched.length > READ_MAX ? `; the first ${READ_MAX} are listed` : ''}${read.truncated ? '; the export was cut short, so more changed offers exist' : ''}.`,
       };
     });
 
@@ -266,7 +272,11 @@ export const reportWhatChanged: ToolDefinition = defineTool({
     });
 
     // Imports filter by one shop at most: with an allowlist of several shops they are skipped, never read unfiltered.
-    const importShop = singleShopQuery(conn, scoped ? shopIds : undefined);
+    // One shop is passed upstream; several (without an allowlist) are read for every shop and cut down afterwards.
+    const importShop = singleShopQuery(conn, shopIds);
+    const cutImportsByShop = !scoped && shopIds !== undefined && shopIds.length > 1;
+    const inShops = (shop: number | undefined): boolean =>
+      !cutImportsByShop || (shop !== undefined && (shopIds as readonly number[]).includes(shop));
     await part(
       'product imports',
       'list_product_imports',
@@ -281,7 +291,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
             inWindow(str(obj(t)['date_created']), from, to),
           ),
           (t) => num(obj(t)['shop_id']),
-        ).rows;
+        ).rows.filter((t) => inShops(num(obj(t)['shop_id'])));
         for (const t of read) {
           const r = obj(t);
           rows.push({
@@ -312,7 +322,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
           conn,
           arr(body['data']).filter((t) => inWindow(str(obj(t)['date_created']), from, to)),
           (t) => num(obj(t)['shop_id']),
-        ).rows;
+        ).rows.filter((t) => inShops(num(obj(t)['shop_id'])));
         for (const t of read) {
           const r = obj(t);
           rows.push({
@@ -378,6 +388,11 @@ export const reportWhatChanged: ToolDefinition = defineTool({
     const notes: string[] = [
       `Window: ${args.updated_from} to ${args.updated_to ?? 'now'} (at most ${CHANGED_MAX_DAYS} days back).`,
     ];
+    if (cutImportsByShop)
+      notes.push(
+        'Imports can be filtered by one shop only: they were read for every shop and the rows of other shops than shop_ids were left out.',
+      );
+    if (cursor !== undefined) notes.push(PAGE_SHIFT_NOTE);
     const gapNote = coverageGapNote(coverage);
     if (gapNote !== undefined) notes.push(gapNote);
     if (counts.some((c) => !c.exact))

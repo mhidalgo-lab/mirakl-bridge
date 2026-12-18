@@ -150,20 +150,26 @@ describe('report_what_changed: size, cursor and ordering', () => {
     expect(rowsOf(r, 'counts').some((c) => c['part'] === 'orders')).toBe(true);
   });
 
-  it('does not re-run the 7-day refusal on a cursor page when the clock has moved on', async () => {
+  it('re-checks the 7-day window on a cursor page, with a short grace for the clock moving on', async () => {
     const args = { updated_from: '2026-12-02T00:00:00Z', limit: 2 };
     const first = await connectAt(new FakeMirakl(), undefined, { now: NOW });
     const a = await first.call('report_what_changed', args);
     expect(a.isError, a.text).toBe(false);
     const cursor = a.structured?.['nextCursor'] as string;
     expect(cursor).toBeDefined();
-    // Two days later the same updated_from is more than 7 days back: page 2 still works, a fresh call does not.
-    const later = await connectAt(new FakeMirakl(), undefined, { now: NOW + 2 * 86_400_000 });
+    // Just past the 7-day edge (a few minutes later) page 2 still works, a fresh call does not.
+    const edge = Date.parse('2026-12-09T00:10:00Z');
+    const later = await connectAt(new FakeMirakl(), undefined, { now: edge });
     const b = await later.call('report_what_changed', { ...args, cursor });
     expect(b.isError, b.text).toBe(false);
     expect(rowsOf(b).length).toBeGreaterThan(0);
+    expect(b.text).toContain('rows may shift');
     const fresh = await later.call('report_what_changed', args);
     expect(fresh.isError).toBe(true);
+    // Days later the cursor no longer opens a window the report refuses.
+    const muchLater = await connectAt(new FakeMirakl(), undefined, { now: NOW + 2 * 86_400_000 });
+    const c = await muchLater.call('report_what_changed', { ...args, cursor });
+    expect(c.isError).toBe(true);
   });
 
   it('sorts by the instant, not by the string', async () => {

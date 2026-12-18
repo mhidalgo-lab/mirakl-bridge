@@ -151,13 +151,19 @@ export interface DocumentRow {
 }
 
 /** Only these fields are ever read: no content, no download link. */
-export function documentRow(d: unknown): DocumentRow {
+export function documentRow(d: unknown, showCustomerText = false): DocumentRow {
   const r = obj(d);
   return {
     order_id: str(r['order_id']),
     document_id: str(r['id']),
     type: str(r['type']),
-    file_name: clip(str(r['file_name'])),
+    // A file name often holds the customer's name (an invoice copy): hidden unless customer data is on.
+    file_name:
+      str(r['file_name']) === undefined
+        ? undefined
+        : showCustomerText
+          ? clip(str(r['file_name']))
+          : CUSTOMER_TEXT_HIDDEN,
     size_bytes: num(r['file_size']),
     uploaded: str(r['date_uploaded']),
   };
