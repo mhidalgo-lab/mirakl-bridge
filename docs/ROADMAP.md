@@ -160,7 +160,7 @@ Depends only on Phase 1, so it can run alongside Phases 2-5 and serve stdio user
 | P6-17 | [Cost accounting and composite grants](tasks/phase-6/P6-17-cost-accounting-and-composite-grants.md) | medium | P6-11 | done |
 | P6-18 | [LLM tool evals and description tuning](tasks/phase-6/P6-18-llm-tool-evals-and-description-tuning.md) | high | P6-15 | todo |
 | P6-19 | [Consistency pass](tasks/phase-6/P6-19-consistency-pass.md) | high | P6-18 | done |
-| P6-20 | [Phase 6 review and live verification](tasks/phase-6/P6-20-phase-6-review-and-live-verification.md) | high | P6-19 | todo |
+| P6-20 | [Phase 6 review and live verification](tasks/phase-6/P6-20-phase-6-review-and-live-verification.md) | high | P6-19 | doing |
 
 ### Phase 7: Opt-in writes
 
