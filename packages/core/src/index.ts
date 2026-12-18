@@ -57,7 +57,7 @@ export { type CredentialProbe, PROBE_COST, probeCredential } from './mirakl/prob
 export { type FetchLike, noRedirects, outboundFetch } from './outbound.ts';
 export { envelope, newEnvelopeId, UNTRUSTED_NOTICE } from './output/envelope.ts';
 export { DEFAULT_OUTPUT_CAPS, formatRows, MAX_OUTPUT_CAPS, type OutputFormat } from './output/format.ts';
-export { RESULT_META_KEY, shapeResult } from './output/result.ts';
+export { cleanStructured, RESULT_META_KEY, shapeResult } from './output/result.ts';
 export { cleanText, htmlToText } from './output/text.ts';
 export { bindingHash, decodeCursor, encodeCursor } from './paging.ts';
 export { availablePrompts, PROMPT_MANIFEST, type PromptDefinition } from './prompts.ts';
