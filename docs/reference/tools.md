@@ -33,7 +33,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 
 ## whoami
 
-**Check connection and credential.** Show which Mirakl instance and credential this server uses: operator or seller role, how it authenticates, the shop for seller users, the configured connections and tools. Then check the connection with one health call and one authenticated read. Use it first when calls fail with authentication or permission errors, when results look empty, or to see the connection names. Not paged.
+**Check connection and credential.** Show which Mirakl instance and credential this server uses: operator or seller role, how it authenticates, the shop for seller users, the configured connections and tools. Then check the connection with one health call and one authenticated read. Use it when calls fail with authentication or permission errors, when results look empty, or to see the connection names; other tools do not need it first. Not paged.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
