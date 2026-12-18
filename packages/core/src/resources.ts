@@ -3,6 +3,7 @@
 
 import { STATE_MEANING } from './mirakl/normalize.ts';
 import { definedOperations, type Operation } from './mirakl/operations.ts';
+import type { ToolDefinition } from './tool.ts';
 import { IMPORT_KIND_TABLE } from './tools/imports/imports.ts';
 import { CORE_TOOLS } from './tools/index.ts';
 
@@ -157,6 +158,57 @@ export const OPERATION_MEANING: Readonly<Record<string, string>> = Object.freeze
   IV01: 'accounting documents (invoices and credit notes)',
 });
 
+/**
+ * The operations (API codes) each tool can call, by tool name. Kept by hand next to the tools: the resources below list
+ * only the codes of the tools a caller is served. A test checks that every tool has an entry, that every code exists
+ * and works with one of the tool's roles, and that every defined operation but the ones in `UNUSED_OPERATIONS` is used.
+ */
+export const TOOL_OPERATIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  whoami: ['V01', 'A01', 'S20'],
+  get_order: ['OR11', 'ST11', 'OR72', 'AF01', 'RT11'],
+  search_orders: ['OR11', 'S20'],
+  diagnose_order: ['OR11', 'ST11'],
+  list_shipments: ['ST11'],
+  list_returns: ['RT11'],
+  get_offer: ['OF22'],
+  get_product_offers: ['P11'],
+  list_offers: ['OF21', 'OF51'],
+  list_reference_data: ['RE01', 'SH12', 'SH21', 'OF61', 'CH11', 'AF01', 'L01'],
+  list_shops: ['S20'],
+  get_shop: ['A01', 'S20', 'S30'],
+  list_hierarchies: ['H11'],
+  list_product_attributes: ['PM11'],
+  list_value_lists: ['VL11'],
+  list_product_imports: ['P51', 'OF04', 'PRI02', 'S20'],
+  get_import_status: [
+    'P42',
+    'P44',
+    'P47',
+    'OF02',
+    'OF03',
+    'H02',
+    'H03',
+    'PM02',
+    'PM03',
+    'VL02',
+    'VL03',
+    'PRI02',
+    'PRI03',
+    'STO02',
+    'STO03',
+  ],
+  list_threads: ['M11'],
+  get_thread: ['M10'],
+  list_accounting_documents: ['IV01'],
+  report_shop_health: ['S20', 'OR11', 'P51', 'OF04'],
+  report_orders_at_risk: ['OR11'],
+  report_what_changed: ['OR11', 'OF51', 'S20', 'P51', 'OF04', 'M11'],
+  report_import_triage: ['P51', 'OF04', 'PRI02', 'P44', 'P47', 'OF03', 'PRI03', 'S20'],
+});
+
+/** Defined operations no tool calls yet (the glossary lists them only for a caller who holds every tool). */
+export const UNUSED_OPERATIONS: readonly string[] = Object.freeze(['DO01']);
+
 const opRows = (ops: readonly Operation[]): string =>
   [...ops]
     .sort((a, b) => a.code.localeCompare(b.code))
@@ -166,18 +218,26 @@ const opRows = (ops: readonly Operation[]): string =>
     )
     .join('\n');
 
-const CODE_GUIDE = `# Mirakl API codes
+/** The operations the given tools can call (all of them for the full catalogue, unused ones included). */
+function operationsOf(tools: readonly ToolDefinition[]): Operation[] {
+  const all = definedOperations();
+  if (CORE_TOOLS.every((t) => tools.some((x) => x.name === t.name))) return all;
+  const codes = new Set(tools.flatMap((t) => TOOL_OPERATIONS[t.name] ?? []));
+  return all.filter((op) => codes.has(op.code));
+}
 
-Mirakl names each API call with a code (OR11, P11 ...). Errors and logs of this server quote the code. This server only reads (GET); each code below is one call it may make.
+const codeGuide = (tools: readonly ToolDefinition[]): string => `# Mirakl API codes
+
+Mirakl names each API call with a code (OR11, P11 ...). Errors and logs of this server quote the code. This server only reads (GET); each code below is one call that the tools you are served may make.
 
 | Code | Call | Reads | Roles |
 |---|---|---|---|
-${opRows(definedOperations())}
+${opRows(operationsOf(tools))}
 `;
 
-const operatorOnlyParams = (): string => {
+const operatorOnlyParams = (ops: readonly Operation[]): string => {
   const rows: string[] = [];
-  for (const op of [...definedOperations()].sort((a, b) => a.code.localeCompare(b.code))) {
+  for (const op of [...ops].sort((a, b) => a.code.localeCompare(b.code))) {
     for (const [name, spec] of Object.entries(op.params)) {
       const roles = spec.roles ?? op.roles;
       if (roles.length === 1 && op.roles.length > 1) rows.push(`| ${op.code} | \`${name}\` | ${roles[0]} |`);
@@ -186,22 +246,24 @@ const operatorOnlyParams = (): string => {
   return rows.join('\n');
 };
 
-const toolRoleRows = CORE_TOOLS.map(
-  (t) =>
-    `| \`${t.name}\` | ${t.group} | ${t.roles.includes('operator') ? 'yes' : '-'} | ${t.roles.includes('seller') ? 'yes' : '-'} |`,
-).join('\n');
+const roleGuide = (tools: readonly ToolDefinition[]): string => {
+  const rows = tools
+    .map(
+      (t) =>
+        `| \`${t.name}\` | ${t.group} | ${t.roles.includes('operator') ? 'yes' : '-'} | ${t.roles.includes('seller') ? 'yes' : '-'} |`,
+    )
+    .join('\n');
+  return `# Operator and seller credentials
 
-const ROLE_GUIDE = `# Operator and seller credentials
+An **operator** credential sees the whole marketplace. A **seller** credential only sees its own shop. \`whoami\` shows which one a connection uses; a server can hold both and tools take a \`connection\` argument.
 
-An **operator** credential sees the whole marketplace. A **seller** credential sees only its own shop. \`whoami\` shows which one a connection uses; a server can hold both and tools take a \`connection\` argument.
-
-## Tools by role
+## Tools you are served, by role
 
 | Tool | Group | Operator | Seller |
 |---|---|---|---|
-${toolRoleRows}
+${rows}
 
-A tool is served when a configured connection has one of its roles.
+A tool is served when a configured connection has one of its roles, and (on a team server) your workspace and grant allow its group.
 
 ## Arguments only one role can use
 
@@ -209,10 +271,38 @@ Arguments that name another shop (shop ids, commercial ids, product SKUs across 
 
 | Code | Parameter | Role |
 |---|---|---|
-${operatorOnlyParams()}
+${operatorOnlyParams(operationsOf(tools))}
 `;
+};
 
-export const RESOURCES: readonly StaticResource[] = Object.freeze([
+const ORDER_TOOLS = ['get_order', 'search_orders', 'diagnose_order', 'list_shipments', 'list_returns'];
+const IMPORT_TOOLS = ['get_import_status', 'list_product_imports', 'report_import_triage'];
+
+/**
+ * The resources a caller may read: the guides name only the tools the caller is served and the operations those
+ * tools call. The orders and imports guides appear only for a caller who holds a tool they explain.
+ */
+export function resourcesFor(tools: readonly ToolDefinition[]): readonly StaticResource[] {
+  const names = new Set(tools.map((t) => t.name));
+  const holds = (list: readonly string[]) => list.some((n) => names.has(n));
+  return Object.freeze(
+    [
+      { when: holds(ORDER_TOOLS), id: 'orders-reference' },
+      { when: holds(IMPORT_TOOLS), id: 'imports-reference' },
+      { when: true, id: 'api-codes-reference' },
+      { when: true, id: 'roles-reference' },
+    ]
+      .filter((r) => r.when)
+      .map((r) => {
+        const res = FULL.find((x) => x.id === r.id) as StaticResource;
+        if (r.id === 'api-codes-reference') return { ...res, text: codeGuide(tools) };
+        if (r.id === 'roles-reference') return { ...res, text: roleGuide(tools) };
+        return res;
+      }),
+  );
+}
+
+const FULL: readonly StaticResource[] = Object.freeze([
   {
     id: 'orders-reference',
     uri: 'mirakl-bridge://reference/orders',
@@ -235,7 +325,7 @@ export const RESOURCES: readonly StaticResource[] = Object.freeze([
     title: 'API codes glossary',
     description: 'What each Mirakl API code in errors and logs reads, with the roles that may call it.',
     mimeType: 'text/markdown',
-    text: CODE_GUIDE,
+    text: '',
   },
   {
     id: 'roles-reference',
@@ -243,6 +333,9 @@ export const RESOURCES: readonly StaticResource[] = Object.freeze([
     title: 'Operator and seller roles',
     description: 'Which tools each credential role can use, and which arguments only operators can send.',
     mimeType: 'text/markdown',
-    text: ROLE_GUIDE,
+    text: '',
   },
 ]);
+
+/** Every resource, for the full tool catalogue. */
+export const RESOURCES: readonly StaticResource[] = resourcesFor(CORE_TOOLS);

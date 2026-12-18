@@ -23,9 +23,11 @@ import {
   dateTimeArg,
   formatArg,
   grantedRowsNote,
+  IMPORT_ID_RE,
   keepGrantedRows,
   limitArg,
   narrowSingleShop,
+  operatorOnly,
   resolveConnection,
   shopIdArg,
   where,
@@ -242,6 +244,8 @@ function candidates(kind: Kind, rows: unknown[]): Candidate[] {
     const bad = num(t[kind === 'products' ? 'transform_lines_in_error' : 'lines_in_error']);
     const id = kind === 'prices' ? (str(t['import_id']) ?? num(t['import_id'])) : num(t['import_id']);
     if (id === undefined) return [];
+    // The id comes from upstream and ends up in a URL path: only the documented id shapes are used.
+    if (typeof id === 'string' && !IMPORT_ID_RE.test(id)) return [];
     if (!FAILED.has(status) && !(bad !== undefined && bad > 0)) return [];
     const errors = bool(t['has_error_report']) === true;
     const transformation = bool(t['has_transformation_error_report']) === true;
@@ -276,7 +280,9 @@ export const reportImportTriage: ToolDefinition = defineTool({
       .enum(KINDS)
       .optional()
       .describe('Only this kind of import. Default: products and offers; prices only when asked.'),
-    shop_id: shopIdArg.describe('Only this shop. Seller credentials always read their own shop.'),
+    shop_id: shopIdArg.describe(
+      'Only this shop. Operator only: seller credentials always read their own shop.',
+    ),
     updated_from: dateTimeArg('Imports changed on or after (default 7 days ago, at most 30)'),
     limit: limitArg(5, 3).describe(
       'How many of the newest failed imports to read the error report of (1-5).',
@@ -285,6 +291,7 @@ export const reportImportTriage: ToolDefinition = defineTool({
   }),
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
+    operatorOnly(conn, args, ['shop_id']);
     const now = ctx.clock.now();
     const floor = now - MAX_WINDOW_DAYS * DAY_MS;
     const asked = args.updated_from === undefined ? undefined : Date.parse(args.updated_from);
@@ -406,11 +413,11 @@ export const reportImportTriage: ToolDefinition = defineTool({
         if (readReports === 0 && unreadable.size > 0 && skippedForBudget === 0)
           return {
             value: undefined,
-            unavailable: `None of the ${toRead.length} error report(s) asked for could be read: Mirakl refused them (403 or 404) or they were too large.`,
+            unavailable: `None of the ${toRead.length} error report(s) asked for could be read: Mirakl refused them (403 or 404), they were too large, or Mirakl could not answer.`,
           };
         const gaps = [
           ...(unreadable.size > 0
-            ? [`${unreadable.size} could not be read (refused by Mirakl or too large)`]
+            ? [`${unreadable.size} could not be read (refused, too large or not answered by Mirakl)`]
             : []),
           ...(notRead > 0 ? [`${notRead} not read: limit or call budget`] : []),
         ];
@@ -459,7 +466,7 @@ export const reportImportTriage: ToolDefinition = defineTool({
         : []),
       ...(unreadable.size > 0
         ? [
-            `${unreadable.size} error report(s) could not be read (Mirakl answered 403 or 404, or the report was too large); the other reports were still read.`,
+            `${unreadable.size} error report(s) could not be read (Mirakl answered 403 or 404, or did not answer, or the report was too large); the other reports were still read.`,
           ]
         : []),
       ...(binaryReports > 0

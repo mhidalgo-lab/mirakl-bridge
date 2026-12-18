@@ -10,8 +10,9 @@ import type { Connection } from '../../mirakl/connection.ts';
 import { arr, num, obj, str } from '../../mirakl/normalize.ts';
 import { SHOPS } from '../../mirakl/operations.ts';
 import { shapeResult } from '../../output/result.ts';
+import { bindingHash } from '../../paging.ts';
 import type { ToolOutput } from '../../tool.ts';
-import { mayRead, narrowShops, narrowSingleShop, shopAllowlist, where } from '../common.ts';
+import { MAX_FILTER_SHOPS, mayRead, narrowShops, narrowSingleShop, shopAllowlist, where } from '../common.ts';
 
 const PAGE_SIZE = 100;
 /** Pages of the shop list read at most: 200 shops. Cold-cache resolution therefore costs at most this many requests. */
@@ -80,10 +81,44 @@ export function matchShops(shops: readonly ShopName[], name: string): ShopName[]
   return matchShopsTier(shops, name).hits;
 }
 
+/** The shop ids a grant's allowlist can be read by in one request; undefined without an allowlist or when it is longer. */
+function allowlistToRead(conn: Connection): number[] | undefined {
+  const allowed = shopAllowlist(conn);
+  return allowed !== undefined && allowed.length > 0 && allowed.length <= MAX_FILTER_SHOPS
+    ? [...allowed].sort((a, b) => a - b)
+    : undefined;
+}
+
+/**
+ * Where the shop names of a connection are cached: per credential, and for a short allowlist also per allowlist (those
+ * are read by id, so the list holds only the granted shops). Argument completion reads the same keys.
+ */
+export function shopNamesCacheKeys(conn: Connection): readonly string[] {
+  const base = `shop-names|${conn.credentialId}`;
+  const ids = allowlistToRead(conn);
+  return ids === undefined ? [base] : [`${base}|${bindingHash(ids)}`, base];
+}
+
 async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> {
-  const key = `shop-names|${conn.credentialId}`;
+  const ids = allowlistToRead(conn);
+  const [key] = shopNamesCacheKeys(conn) as [string];
   const hit = ctx.services.metadataCache.get(key) as ShopList | undefined;
   if (hit !== undefined) return hit;
+  if (ids !== undefined) {
+    // A short allowlist is read by id (one request), not searched for in the head of the whole marketplace.
+    const { data } = await callMirakl(ctx, conn, SHOPS, {
+      query: { shop_ids: ids, paginate: true, max: PAGE_SIZE, offset: 0 },
+    });
+    const shops: ShopName[] = [];
+    for (const r of arr(obj(data)['shops'])) {
+      const id = num(obj(r)['shop_id']);
+      const name = str(obj(r)['shop_name']);
+      if (id !== undefined && name !== undefined) shops.push({ shop_id: id, shop_name: name });
+    }
+    const list: ShopList = { shops, truncated: false };
+    ctx.services.metadataCache.set(key, list);
+    return list;
+  }
   const shops: ShopName[] = [];
   let truncated = false;
   for (let page = 0; page < SHOP_PAGE_CAP; page++) {

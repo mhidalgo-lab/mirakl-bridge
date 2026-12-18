@@ -26,7 +26,8 @@ export interface PartRead<T> {
 
 /**
  * How a failure that should degrade a part, not abort the report, is recorded: a refusal (403 or 404), a spent budget,
- * or a response over the size cap. Undefined for every other failure, which propagates. Detail text is ours.
+ * a response over the size cap, or a transient failure (rate limit, timeout, 5xx after retries). Undefined for every
+ * other failure (auth, aborts, input errors), which propagates. Detail text is ours.
  */
 export function degradedOutcome(error: unknown): { status: CoverageStatus; detail: string } | undefined {
   if (!isMbError(error)) return undefined;
@@ -44,6 +45,15 @@ export function degradedOutcome(error: unknown): { status: CoverageStatus; detai
         status: 'unavailable',
         detail:
           'The Mirakl response was larger than this server allows, so nothing of this part was read. Narrow the window (a later updated_from) or the shops.',
+      };
+    case ErrorCode.RateLimited:
+    case ErrorCode.UpstreamRateLimited:
+    case ErrorCode.UpstreamTimeout:
+    case ErrorCode.UpstreamUnavailable:
+    case ErrorCode.UpstreamError:
+      return {
+        status: 'unavailable',
+        detail: `This part could not be read now (${error.code}); the parts already read are kept. Run the report again later.`,
       };
     default:
       return undefined;

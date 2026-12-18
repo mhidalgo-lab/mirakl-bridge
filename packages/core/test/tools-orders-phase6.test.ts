@@ -2,7 +2,7 @@
 // Phase 6 order tools: incidents, refunds, cancellations, documents, custom fields and returns.
 import { describe, expect, it } from 'vitest';
 import { CORE_TOOLS, type ToolContext } from '../src/index.ts';
-import { FakeMirakl, testContext } from './harness/index.ts';
+import { FakeMirakl, operatorConnection, testContext } from './harness/index.ts';
 import { connect } from './helpers.ts';
 
 const costOf = (name: string): number => CORE_TOOLS.find((x) => x.name === name)?.cost ?? Number.NaN;
@@ -66,7 +66,7 @@ describe('diagnose_order: incidents', () => {
 
 describe('get_order: documents and custom fields', () => {
   it('lists document metadata only, on request', async () => {
-    const t = await connect();
+    const t = await connect(undefined, [{ ...operatorConnection(), customerData: true }]);
     const plain = await t.call('get_order', { order_id: 'ORD-1001-A' });
     expect(plain.structured?.['documents']).toBeUndefined();
     const r = await t.call('get_order', { order_id: 'ORD-1001-A', include_documents: true });

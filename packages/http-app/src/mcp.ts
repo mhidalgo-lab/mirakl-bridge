@@ -16,6 +16,8 @@ import {
   wwwAuthenticate,
 } from '@mirakl-bridge/auth';
 import {
+  availablePrompts,
+  budgetCeiling,
   buildMcpServer,
   CORE_TOOLS,
   newRequestId,
@@ -28,7 +30,15 @@ import {
 import type { AccessRow, NewAuditRecord } from '@mirakl-bridge/storage';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import type { Context } from 'hono';
-import { appendAudit, toolAuditRow, unofferedToolCalls, unofferedToolRow } from './audit.ts';
+import {
+  appendAudit,
+  protocolAuditRow,
+  toolAuditRow,
+  unofferedPromptCalls,
+  unofferedPromptRow,
+  unofferedToolCalls,
+  unofferedToolRow,
+} from './audit.ts';
 import { instancePolicyProblems } from './boot.ts';
 import { HttpCode } from './codes.ts';
 import type { AppDeps } from './deps.ts';
@@ -300,16 +310,11 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     // An OAuth2 connection may have to exchange its token first, and the exchange spends one request of the call budget
     // without being part of any tool's declared cost (ADR-0009). Keep one request back so that every tool offered can
     // finish even when the token cache is cold.
-    const oauth = access.connection.auth.kind === 'oauth2';
-    const toolCostCeiling = Math.max(0, config.limits.callBudget - (oauth ? 1 : 0));
-    const budgetReason = oauth
-      ? [
-          config.budgetReason,
-          `one request of every call is kept for the OAuth token exchange, so tools may cost at most ${toolCostCeiling}`,
-        ]
-          .filter((r) => r !== undefined)
-          .join('; ')
-      : config.budgetReason;
+    const { maxCost: toolCostCeiling, budgetReason } = budgetCeiling(
+      config.limits.callBudget,
+      access.connection.auth.kind === 'oauth2',
+      config.budgetReason,
+    );
     const selection = {
       groups: access.groups,
       roles: [access.connection.role],
@@ -328,6 +333,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
           tools,
           hiddenByBudget: hidden,
           ...(budgetReason === undefined ? {} : { budgetReason }),
+          toolsAdvice: 'Ask a workspace admin to change the workspace groups or your grant.',
           contextFor: () =>
             toolContext(deps, services, [access.connection], {
               signal: c.get('signal'),
@@ -335,6 +341,11 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
             }),
           onToolCall: (event) => {
             pending.push(appendAudit(storage, logger, toolAuditRow(event, access, clock.now())));
+          },
+          onProtocolCall: (event) => {
+            pending.push(
+              appendAudit(storage, logger, protocolAuditRow(event, access, clock.now(), requestId)),
+            );
           },
           ...(scope === undefined ? {} : { scope }),
         }),
@@ -344,12 +355,15 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       },
     );
 
-    // Calls to tools this caller is not offered never reach a handler: audit them here as refusals (P2-12). The body
+    // Calls to tools and prompts this caller is not offered never reach a handler: audit them here as refusals (P2-12). The body
     // was already capped by the app and parsed above.
     if (parsedBody !== undefined) {
       const offered = new Set(tools.map((t) => t.name));
       for (const name of unofferedToolCalls(parsedBody, offered))
         pending.push(appendAudit(storage, logger, unofferedToolRow(name, access, clock.now(), requestId)));
+      const offeredPrompts = new Set(availablePrompts(tools.map((t) => t.name)).map((p) => p.id));
+      for (const call of unofferedPromptCalls(parsedBody, offeredPrompts))
+        pending.push(appendAudit(storage, logger, unofferedPromptRow(call, access, clock.now(), requestId)));
     }
 
     // The SDK needs neither the device token nor the caller's Mirakl key: it never sees them.

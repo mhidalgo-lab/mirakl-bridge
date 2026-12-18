@@ -133,6 +133,15 @@ export const listProductImports: ToolDefinition = defineTool({
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_id', 'shop_name']);
+    // Refused before anything is read (no shop name lookup, no import list request).
+    if (args.kind === 'products' && args.cursor !== undefined)
+      throw new MbError(
+        ErrorCode.CursorInvalid,
+        'Product imports are not paged: there is no cursor to use.',
+        {
+          hint: 'Leave cursor out; use kind offers or prices for paged lists.',
+        },
+      );
     const shops = await resolveShopFilter(ctx, conn, args, args, args.format, 'one');
     if (shops.kind === 'ambiguous') return shops.output;
     const shopId = shops.ids?.[0];
@@ -149,14 +158,6 @@ export const listProductImports: ToolDefinition = defineTool({
       const body = obj(data);
       rows = arr(body['product_import_trackings']).map((t) => importRow(kind, t));
       total = num(body['total_count']);
-      if (args.cursor !== undefined)
-        throw new MbError(
-          ErrorCode.CursorInvalid,
-          'Product imports are not paged: there is no cursor to use.',
-          {
-            hint: 'Leave cursor out; use kind offers or prices for paged lists.',
-          },
-        );
     } else {
       const { cursor, format: _f, ...question } = args;
       const binding = bindingHash({ tool: 'list_product_imports', connection: conn.name, ...question });

@@ -59,7 +59,7 @@ one) and `nextCursor` (only when more rows exist); for reports `coverage`. Row c
 `_id`, dates are ISO strings (`created`, `updated`), and "who acts" is `who_must_act` with a code `reason`.
 
 Return through `shapeResult`: `summary` (one line, ours), `notes` (ours), `blocks` (upstream data, enveloped),
-`structured` (for `structuredContent`), `meta`. Never put upstream text in `summary` or `notes`; codes may appear
+`structured` (for `structuredContent`), `meta`. `shapeResult` cleans every string in `structured` and marks it untrusted in `_meta` (ADR-0008, P6-20), but does not envelope it. Never put upstream text in `summary` or `notes`; codes may appear
 only after checking them against a strict pattern. Say when output was cut, when data was partial, and when a check
 could not be made.
 
@@ -86,6 +86,8 @@ Use the helpers in `tools/common.ts`: `narrowShops`, `narrowSingleShop`, `assert
 granted shops only). A composite narrows each part it reads or skips it with a stated reason; it is `hidden` only if no
 part can be narrowed. `packages/core/test/shop-scope.test.ts` is table-driven over every tool; `catalogue.test.ts` fails
 when a tool has no mode or this table misses one.
+
+Catalogue imports (hierarchies, attributes, value lists) belong to no shop and stay readable by shop-scoped grants, like `list_hierarchies`.
 
 | Tool | Mode | Why |
 |---|---|---|
@@ -128,9 +130,9 @@ A composite answers one question by reading what several tools read (group `repo
 - `cost` is the most upstream requests the whole call can make and must be within the call budget
   (`MB_CALL_BUDGET`, default in `DEFAULT_LIMITS`); a composite above the budget is hidden and `whoami` names it.
 - Forward facts from the parts as codes (state, reason, counts, ids checked against a strict pattern), never as
-  upstream text: no shop, product or message text in `summary`, `notes` or structured fields outside the envelope.
+  upstream text: no shop, product or message text in `summary` or `notes`; structured fields are cleaned and marked untrusted by `shapeResult`, but a composite still forwards codes and counts rather than text.
   `packages/core/test/composites.test.ts` calls every `reports` tool against poisoned upstream data and fails when
-  the canary appears outside an envelope; add the tool's arguments to `COMPOSITE_ARGS` there if it needs any.
+  the canary appears outside an envelope or a marker look-alike or hidden character appears in `structuredContent`; add the tool's arguments to `COMPOSITE_ARGS` there if it needs any.
 
 ## Checklist for a new tool
 

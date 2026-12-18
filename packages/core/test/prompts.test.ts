@@ -86,6 +86,21 @@ describe('report plan and fallback', () => {
     expect(text).toContain('untrusted data');
   });
 
+  it('does not promise contact data, and plans a seller connection without operator-only tools or filters', async () => {
+    const t = await connect();
+    const operator = await promptText(t, 'shop-review', { shop: '2001' });
+    expect(operator).not.toMatch(/contact/i);
+    expect(operator).toContain('report_shop_health');
+    expect(operator).toContain('shop_ids');
+    const seller = await promptText(t, 'shop-review', { connection: 'seller', shop: '2002' });
+    expect(seller).not.toMatch(/contact/i);
+    for (const operatorOnly of ['report_shop_health', 'shop_ids', 'shop_id', 'shop_name', '2002'])
+      expect(seller, operatorOnly).not.toContain(operatorOnly);
+    for (const tool of ['get_shop', 'search_orders', 'list_product_imports', 'list_threads'])
+      expect(seller, tool).toContain(tool);
+    expect(seller).toMatch(/^1\. Call get_shop/m);
+  });
+
   it('asks for the import id when nothing can find one', async () => {
     const t = await connect(undefined, undefined, { tools: only('get_import_status') });
     expect(await promptText(t, 'catalog-import-help')).toContain('Ask for the import id');

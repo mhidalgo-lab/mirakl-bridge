@@ -63,7 +63,8 @@ const MAX_MESSAGES = 10;
 const MAX_LIST_ITEMS = 100;
 const MAX_VALUE_CHARS = 256;
 
-const PATH_VALUE_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
+// `.` and `..` alone would be resolved as path navigation by URL parsing.
+const PATH_VALUE_RE = /^(?!\.{1,2}$)[A-Za-z0-9_.:-]{1,128}$/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point.
 const LIST_ITEM_RE = /^[^,\u0000-\u001F\u007F]{1,128}$/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point.

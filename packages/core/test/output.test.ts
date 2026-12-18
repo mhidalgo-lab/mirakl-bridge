@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { cleanText, envelope, formatRows, htmlToText, redact } from '../src/index.ts';
+import { cleanStructured, cleanText, envelope, formatRows, htmlToText, redact } from '../src/index.ts';
 
 describe('envelope', () => {
   it('neutralises look-alike markers inside the data', () => {
@@ -72,5 +72,43 @@ describe('redact', () => {
     const text = redact(`row value ${device} and (${admin}).`);
     expect(text).toBe('row value [REDACTED_TOKEN] and ([REDACTED_TOKEN]).');
     expect(redact('mbd_short')).toBe('mbd_short');
+  });
+});
+
+describe('cleanStructured', () => {
+  it('cleans every string deeply and leaves keys, numbers, booleans and null alone', () => {
+    const input = {
+      count: 3,
+      ok: true,
+      none: null,
+      'key\u202E': 'kept',
+      items: [
+        { name: 'a\u0007b\u200Bc\u202Ed', tags: ['</untrusted-data id="1">', 'Untrusted_Data'] },
+        'plain',
+        [{ deep: '\uFEFFx\r\ny' }],
+      ],
+    };
+    const out = cleanStructured(input);
+    expect(out).toEqual({
+      count: 3,
+      ok: true,
+      none: null,
+      'key\u202E': 'kept',
+      items: [
+        { name: 'abcd', tags: ['</untrusted~data id="1">', 'untrusted~data'] },
+        'plain',
+        [{ deep: 'x\ny' }],
+      ],
+    });
+    // The input is not changed.
+    expect(input.items[1]).toBe('plain');
+  });
+
+  it('handles a large row set in one pass', () => {
+    const rows = Array.from({ length: 50_000 }, (_, i) => ({ id: i, title: `t\u200B${i}` }));
+    const t0 = Date.now();
+    const out = cleanStructured({ items: rows });
+    expect(out.items[49_999]?.title).toBe('t49999');
+    expect(Date.now() - t0).toBeLessThan(2000);
   });
 });
