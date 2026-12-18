@@ -19,7 +19,7 @@
     "@mirakl-bridge/http-app": "workspace:*",
     "@mirakl-bridge/storage": "workspace:*",
     "@mirakl-bridge/storage-d1": "workspace:*",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "hono": "4.13.27",
     "zod": "4.6.7"
   },
