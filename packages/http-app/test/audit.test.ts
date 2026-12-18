@@ -64,6 +64,49 @@ describe('tool-call audit', () => {
   });
 });
 
+describe('prompt and completion audit', () => {
+  it('records prompts/get and completion/complete by prompt and argument name, never a value', async () => {
+    const h = await harness();
+    const s = await h.seed();
+    const client = await h.connect(s, 'legacy');
+    await client.getPrompt({ name: 'investigate-order', arguments: { order: `ORD-${SENTINEL}` } });
+    await client.complete({
+      ref: { type: 'ref/prompt', name: 'shop-review' },
+      argument: { name: 'connection', value: SENTINEL },
+    });
+    const rows = (await h.storage.audit.list()).items.filter((r) => r.kind === 'tool');
+    const get = rows.find((r) => r.action === 'prompts.get.investigate-order');
+    expect(get).toMatchObject({
+      outcome: 'ok',
+      userId: s.userId,
+      tokenId: s.tokenId,
+      workspaceId: s.workspace.id,
+      argNames: ['order'],
+      upstreamRequests: 0,
+    });
+    expect(get?.requestId).toMatch(/^[0-9a-f]{16}$/);
+    expect(rows.find((r) => r.action === 'completion.complete.shop-review')).toMatchObject({
+      outcome: 'ok',
+      argNames: ['connection'],
+    });
+    expect(JSON.stringify(rows)).not.toContain(SENTINEL);
+    await client.close();
+  });
+
+  it('records a prompt the caller is not offered as refused, with a well-formed name only', async () => {
+    const h = await harness();
+    const s = await h.seed();
+    const client = await h.connect(s, 'legacy');
+    await expect(client.getPrompt({ name: `no such prompt ${SENTINEL}` })).rejects.toThrow();
+    await expect(client.getPrompt({ name: 'not-a-prompt' })).rejects.toThrow();
+    const rows = (await h.storage.audit.list()).items.filter((r) => r.action.startsWith('prompts.get.'));
+    expect(rows.map((r) => r.action).sort()).toEqual(['prompts.get.(unknown)', 'prompts.get.not-a-prompt']);
+    for (const r of rows) expect(r).toMatchObject({ outcome: 'refused', errorCode: 'MB_TOOL_DISABLED' });
+    expect(JSON.stringify(rows)).not.toContain(SENTINEL);
+    await client.close();
+  });
+});
+
 describe('purgeAudit', () => {
   it('deletes rows past retention in batches and keeps the rest', async () => {
     const h = await harness();

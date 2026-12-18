@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// The audit trail of the MCP route (P2-08): one row per tool call, one per authentication refusal. Rows hold names,
+// The audit trail of the MCP route (P2-08): one row per tool call, prompt request and argument completion, one per authentication refusal. Rows hold names,
 // ids and numbers: never an argument value, an upstream string, a token, a hash or a key. A failed audit write is
 // logged and never changes what the caller receives; admin mutations are different: they are written in the same
 // batch as the change and are fail closed (P2-09, `MutationOptions.audit`).
-import { ErrorCode, type Logger, type ToolCallEvent } from '@mirakl-bridge/core';
+import { ErrorCode, type Logger, type ProtocolCallEvent, type ToolCallEvent } from '@mirakl-bridge/core';
 import type { NewAuditRecord, Storage } from '@mirakl-bridge/storage';
 
 /** Error codes that are this server refusing the caller (its own limits and grants), recorded as `refused`. */
@@ -80,6 +80,103 @@ export function unofferedToolRow(
     userId: who.userId,
     tokenId: who.tokenId,
     workspaceId: who.workspaceId,
+    errorCode: ErrorCode.ToolDisabled,
+    upstreamRequests: 0,
+    requestId,
+    ...(who.passThrough ? { passThrough: true } : {}),
+  };
+}
+
+/** Audit action of a prompt request or completion: `prompts.get.<prompt>` / `completion.complete.<prompt>`. */
+export const protocolAction = (method: ProtocolCallEvent['method'], prompt: string): string =>
+  `${method === 'prompts/get' ? 'prompts.get' : 'completion.complete'}.${prompt}`;
+
+/**
+ * The audit row of one finished `prompts/get` or `completion/complete`. Kind `tool` (it is a call a caller makes of
+ * the server, listed and filtered with tool calls), the prompt id in the action, and the argument names in `argNames`
+ * (for a completion, the argument being completed). Never a typed value or a completion.
+ */
+export function protocolAuditRow(
+  event: ProtocolCallEvent,
+  who: ToolAuditContext,
+  at: number,
+  requestId: string,
+): NewAuditRecord {
+  return {
+    at,
+    kind: 'tool',
+    action: protocolAction(event.method, event.prompt),
+    outcome: event.status === 'ok' ? 'ok' : 'error',
+    userId: who.userId,
+    tokenId: who.tokenId,
+    workspaceId: who.workspaceId,
+    argNames: [...event.argNames].sort(),
+    ...(event.errorCode === null ? {} : { errorCode: event.errorCode }),
+    upstreamRequests: 0,
+    requestId,
+    ...(who.passThrough ? { passThrough: true } : {}),
+  };
+}
+
+const PROMPT_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const ARG_NAME_RE = /^[a-z][a-z0-9_]*$/;
+
+export interface UnofferedPromptCall {
+  readonly method: ProtocolCallEvent['method'];
+  readonly prompt: string;
+  readonly argNames: readonly string[];
+}
+
+/**
+ * The `prompts/get` and prompt `completion/complete` requests of a JSON-RPC body that name a prompt this caller is
+ * not offered (unknown, or one whose tools are not granted). The SDK answers them before any handler runs, so the
+ * route audits them as refusals. A name that is not a well-formed prompt id is recorded as `(unknown)`. At most 20.
+ */
+export function unofferedPromptCalls(body: unknown, offered: ReadonlySet<string>): UnofferedPromptCall[] {
+  const messages = Array.isArray(body) ? body : [body];
+  const out: UnofferedPromptCall[] = [];
+  for (const m of messages) {
+    if (out.length >= MAX_REFUSED_ROWS) break;
+    if (m === null || typeof m !== 'object') continue;
+    const msg = m as { method?: unknown; params?: unknown };
+    const params = (msg.params ?? {}) as { name?: unknown; ref?: unknown; argument?: unknown };
+    let name: unknown;
+    let argNames: string[] = [];
+    if (msg.method === 'prompts/get') {
+      name = params.name;
+    } else if (msg.method === 'completion/complete') {
+      const ref = params.ref as { type?: unknown; name?: unknown } | null | undefined;
+      if (ref?.type !== 'ref/prompt') continue;
+      name = ref.name;
+      const arg = (params.argument as { name?: unknown } | null | undefined)?.name;
+      argNames = [typeof arg === 'string' && arg.length <= 40 && ARG_NAME_RE.test(arg) ? arg : '(unknown)'];
+    } else continue;
+    if (typeof name === 'string' && offered.has(name)) continue;
+    out.push({
+      method: msg.method,
+      prompt: typeof name === 'string' && name.length <= 40 && PROMPT_ID_RE.test(name) ? name : '(unknown)',
+      argNames,
+    });
+  }
+  return out;
+}
+
+/** The audit row of a prompt request or completion for a prompt the caller is not offered. */
+export function unofferedPromptRow(
+  call: UnofferedPromptCall,
+  who: ToolAuditContext,
+  at: number,
+  requestId: string,
+): NewAuditRecord {
+  return {
+    at,
+    kind: 'tool',
+    action: protocolAction(call.method, call.prompt),
+    outcome: 'refused',
+    userId: who.userId,
+    tokenId: who.tokenId,
+    workspaceId: who.workspaceId,
+    argNames: [...call.argNames],
     errorCode: ErrorCode.ToolDisabled,
     upstreamRequests: 0,
     requestId,

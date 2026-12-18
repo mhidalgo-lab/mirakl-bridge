@@ -2,7 +2,13 @@
 export { TtlCache } from './cache.ts';
 export * from './context.ts';
 export * from './errors.ts';
-export { type CompositeGap, type CompositeGrant, compositeGaps, type ToolGrants } from './grants.ts';
+export {
+  budgetCeiling,
+  type CompositeGap,
+  type CompositeGrant,
+  compositeGaps,
+  type ToolGrants,
+} from './grants.ts';
 export {
   createSemaphoreLimiter,
   DEFAULT_CONCURRENCY,
@@ -70,11 +76,19 @@ export {
   type SelectOptions,
   ToolRegistry,
 } from './registry.ts';
-export { IMPORT_STATUS_MEANING, OPERATION_MEANING, RESOURCES } from './resources.ts';
+export {
+  IMPORT_STATUS_MEANING,
+  OPERATION_MEANING,
+  RESOURCES,
+  resourcesFor,
+  TOOL_OPERATIONS,
+  UNUSED_OPERATIONS,
+} from './resources.ts';
 export { Secret } from './secret.ts';
 export {
   buildMcpServer,
   DEFAULT_SERVER_INFO,
+  type ProtocolCallEvent,
   type RequestScope,
   requestScopeOf,
   SERVER_INSTRUCTIONS,

@@ -14,7 +14,7 @@ import {
   type ToolDefinition,
 } from '../src/index.ts';
 import { whoami } from '../src/tools/core/whoami.ts';
-import { FakeMirakl, operatorConnection, testContext } from './harness/index.ts';
+import { FakeMirakl, operatorConnection, sellerConnection, testContext } from './harness/index.ts';
 import { connect } from './helpers.ts';
 
 const CANARY = 'CANARY-COMP-5521';
@@ -123,15 +123,38 @@ describe('whoami and composite grants', () => {
       [],
     );
     expect(compositeGaps([], ['search_orders'])).toEqual([]);
+    const withRoles = [
+      {
+        tool: 'report_a',
+        reads: ['list_shops', 'get_shop'],
+        readRoles: { list_shops: ['operator' as const] },
+      },
+    ];
+    expect(compositeGaps(withRoles, ['report_a'], 'seller')).toEqual([
+      { tool: 'report_a', missing: ['get_shop'] },
+    ]);
+    expect(compositeGaps(withRoles, ['report_a'], 'operator')).toEqual([
+      { tool: 'report_a', missing: ['get_shop', 'list_shops'] },
+    ]);
   });
 
-  async function whoamiWith(tools: ToolDefinition[], hidden: string[], budgetReason?: string) {
+  async function whoamiWith(
+    tools: ToolDefinition[],
+    hidden: string[],
+    budgetReason?: string,
+    extra: { toolsAdvice?: string; connections?: ReturnType<typeof sellerConnection>[] } = {},
+  ) {
     const fake = new FakeMirakl();
     const server = buildMcpServer({
       tools,
       hiddenByBudget: hidden,
       ...(budgetReason === undefined ? {} : { budgetReason }),
-      contextFor: () => testContext({ fetch: fake.fetch }),
+      ...(extra.toolsAdvice === undefined ? {} : { toolsAdvice: extra.toolsAdvice }),
+      contextFor: () =>
+        testContext({
+          fetch: fake.fetch,
+          ...(extra.connections === undefined ? {} : { connections: extra.connections }),
+        }),
     });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await server.connect(b);
@@ -157,6 +180,27 @@ describe('whoami and composite grants', () => {
     expect(r.text).toContain('report_synth reads through get_import_status, list_shops');
     expect(r.text).toContain('Hidden by the call budget');
     expect(r.text).toContain('list_offers');
+  });
+
+  it('gives host-neutral advice for a gap unless the host words it, and ignores tools the role cannot use', async () => {
+    const search = CORE_TOOLS.find((t) => t.name === 'search_orders') as ToolDefinition;
+    const comp = synthetic('report_synth', ['search_orders', 'list_shops', 'get_import_status']);
+    const neutral = await whoamiWith([whoami, search, comp], []);
+    expect(neutral.text).not.toContain('MB_TOOLS');
+    expect(neutral.text).not.toContain('MB_GROUPS');
+    expect(neutral.text).toContain('Ask whoever runs this server');
+    const team = await whoamiWith([whoami, search, comp], [], undefined, {
+      toolsAdvice: 'Ask a workspace admin to change the workspace groups or your grant.',
+    });
+    expect(team.text).toContain('Ask a workspace admin');
+    // list_shops is operator-only: for a seller connection its part is skipped by role, not by grant.
+    const seller = await whoamiWith([whoami, search, comp], [], undefined, {
+      connections: [sellerConnection()],
+    });
+    expect(seller.structured['compositeGaps']).toEqual([
+      { tool: 'report_synth', missing: ['get_import_status'] },
+    ]);
+    expect(seller.text).not.toContain('list_shops');
   });
 
   it("names the host's reason for the budget instead of suggesting MB_CALL_BUDGET", async () => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig, parseConfigFile } from '../src/config.ts';
-import { selectTools } from '../src/stdio.ts';
+import { selectTools, selectToolsAndHidden } from '../src/stdio.ts';
 
 const SELLER = { MB_URL: 'https://harbor-lane.mirakl.net', MB_API_KEY: 'mb-test-shop-key-0001' };
 const OPERATOR = { MB_URL: 'https://harbor-lane.mirakl.net', MB_TOKEN: 'mb-test-operator-token-0001' };
@@ -124,6 +124,29 @@ describe('loadConfig (env)', () => {
   it('hides tools above the call budget', () => {
     const c = ready(loadConfig({ ...OPERATOR, MB_CALL_BUDGET: '1' }));
     expect(selectTools(c).map((t) => t.name)).not.toContain('diagnose_order');
+  });
+});
+
+describe('call budget and OAuth', () => {
+  const OAUTH = {
+    MB_URL: 'https://harbor-lane.mirakl.net',
+    MB_OAUTH_CLIENT_ID: 'client-1',
+    MB_OAUTH_CLIENT_SECRET: 'secret-0001',
+    MB_CALL_BUDGET: '5',
+  };
+
+  it('keeps one request of the budget for the token exchange when a connection uses OAuth2', () => {
+    const plain = selectToolsAndHidden(ready(loadConfig({ ...OPERATOR, MB_CALL_BUDGET: '5' })));
+    const oauth = selectToolsAndHidden(ready(loadConfig(OAUTH)));
+    // get_order costs 5: offered with a token, hidden when one request stays back for the exchange.
+    expect(plain.tools.map((t) => t.name)).toContain('get_order');
+    expect(plain.budgetReason).toBeUndefined();
+    expect(oauth.tools.map((t) => t.name)).not.toContain('get_order');
+    expect(oauth.hidden).toContain('get_order');
+    expect(Math.max(...oauth.tools.map((t) => t.cost))).toBeLessThanOrEqual(4);
+    expect(oauth.budgetReason).toBe(
+      'one request of every call is kept for the OAuth token exchange, so tools may cost at most 4',
+    );
   });
 });
 
