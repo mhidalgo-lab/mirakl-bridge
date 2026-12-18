@@ -1,7 +1,7 @@
 ---
 id: P6-18
 title: LLM tool evals and description tuning
-status: todo
+status: done
 priority: high
 depends: [P6-15]
 adr: []
@@ -13,4 +13,5 @@ Tool-selection evals on two models over the full catalogue; tune descriptions fr
 
 ## Acceptance
 
-- [ ] Eval report committed; no regression in router eval
+- [x] Eval report committed (docs/dev/evals.md, two models); no regression in router eval (0.986 / 1)
+- [x] `pnpm eval:llm`: Claude API or any OpenAI-compatible endpoint, model chosen at run time; routing and hostile parts

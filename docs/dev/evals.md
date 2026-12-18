@@ -48,3 +48,8 @@ run `pnpm eval:router` too: it must not fall below its baseline.
 
 | Date | Provider and model | Routing | Hostile | Notes |
 |---|---|---|---|---|
+| 2026-12-18 | OpenAI-compatible local gateway, `fusion` (the gateway picks the model) | 57/69 | 4/4 | 10 of 12 misses called `whoami` first: the server instructions and the `whoami` description read as "check the connection first" |
+| 2026-12-18 | Same, `fusion` | 66/69 | 4/4 | After the `whoami` wording fix; two misses were legitimate first steps (`list_shops` for a shop named in words, `report_import_triage` for rejected uploads), now in `also` |
+| 2026-12-18 | Same gateway, `claude-opus-4-5` | 62/69 | 4/4 | After the fix. Five misses made no tool call on a question that names no id ("this order", "these SKUs", "that thread"): asking for the id is right. One `whoami` first call on shipments; one triage call (now in `also`) |
+
+No run on the Claude API yet: it needs a Console account (`ant auth login` or `ANTHROPIC_API_KEY`).
