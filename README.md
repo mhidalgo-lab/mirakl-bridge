@@ -8,7 +8,9 @@ model (categories, attributes, value lists), decode platform codes, and find out
 > supported by Mirakl. See [NOTICE](NOTICE).
 
 - **Read-only.** v1 only reads (GET requests through a typed operation catalogue). It cannot accept, ship, refund,
-  cancel, import or change anything.
+  cancel, import or change anything. Experimental opt-in writes exist (off by default, unverified; each write approved
+  by a person in the client, limited per day): see "Writes (experimental)" in
+  [docs/guide/configuration.md](docs/guide/configuration.md).
 - **Operator and seller aware.** Works with a shop (seller) API key or an operator credential (API key, bearer token
   or OAuth client credentials). Tools that need an operator are only offered when one is configured, and every
   answer says which connection it comes from. Several connections (instances, shops, operator) can be configured.

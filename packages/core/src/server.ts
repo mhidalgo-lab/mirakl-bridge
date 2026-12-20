@@ -318,7 +318,13 @@ export function buildMcpServer({
       async (input: unknown, sdk?: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
         let ctx: ToolContext;
         try {
-          ctx = freezeContext({ ...contextFor(), grantedTools: granted, grants });
+          const round = writeRoundOf(server, sdk, sessionful);
+          ctx = freezeContext({
+            ...contextFor(),
+            grantedTools: granted,
+            grants,
+            clientElicitation: { form: round.canElicitForm, url: round.canElicitUrl },
+          });
         } catch (error) {
           // No context, so no request id or logger of the call: the observer still hears of it (audit).
           const reference = '(no context)';

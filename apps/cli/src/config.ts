@@ -12,7 +12,9 @@ import {
   DEFAULT_CONCURRENCY,
   DEFAULT_GROUPS,
   DEFAULT_LIMITS,
+  DEFAULT_PRICE_CHANGE_PCT,
   DEFAULT_TOKEN_URL,
+  DEFAULT_WRITE_LIMIT,
   HARD_LIMITS,
   isLoopbackEndpoint,
   type Limits,
@@ -48,6 +50,10 @@ export const ENV_KEYS = [
   'MB_LOCALE',
   'MB_CUSTOMER_DATA',
   'MB_ACCOUNTING',
+  'MB_WRITES',
+  'MB_WRITES_EXPERIMENTAL',
+  'MB_WRITE_LIMIT',
+  'MB_WRITE_PRICE_CHANGE_PCT',
   'MB_TOOLS',
   'MB_GROUPS',
   'MB_CALL_BUDGET',
@@ -74,6 +80,16 @@ export interface ServerConfig {
   readonly concurrency: number;
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
   readonly endpointOverride: string | undefined;
+  /** Writes (ADR-0024): absent when no connection has them on. */
+  readonly writes?: WritesConfig;
+}
+
+/** Settings of the write pipeline on stdio; present only when at least one connection has writes on. */
+export interface WritesConfig {
+  /** Approved writes per rolling day for this process. */
+  readonly dailyLimit: number;
+  /** A price change above this percentage needs its own confirmation. */
+  readonly priceChangePct: number;
 }
 
 /** No instance configured: the server starts and its only tool explains what to set. */
@@ -184,9 +200,17 @@ export function limitsFrom(env: Env, fileBudget?: number): Limits {
  */
 function groupsFrom(env: Env, connections: readonly Connection[]): ToolGroup[] {
   const accounting = connections.some((c) => c.accounting === true);
+  const writes = connections.some((c) => c.writes === true);
   const names = list(env['MB_GROUPS']);
-  if (names === undefined) return accounting ? [...DEFAULT_GROUPS, 'accounting'] : [...DEFAULT_GROUPS];
-  const unknown = names.filter((g) => !(TOOL_GROUPS as readonly string[]).includes(g) || g === 'writes');
+  if (names === undefined) {
+    const base: ToolGroup[] = accounting ? [...DEFAULT_GROUPS, 'accounting'] : [...DEFAULT_GROUPS];
+    return writes ? [...base, 'writes'] : base;
+  }
+  if (names.includes('writes'))
+    throw new ConfigError(
+      'MB_GROUPS cannot list writes: the writes group is served when a connection turns writes on (MB_WRITES=true, or writes: true in MB_CONFIG) and MB_WRITES_EXPERIMENTAL=true is set. Writes are experimental and unverified.',
+    );
+  const unknown = names.filter((g) => !(TOOL_GROUPS as readonly string[]).includes(g));
   if (unknown.length > 0)
     throw new ConfigError(
       `Unknown group(s) in MB_GROUPS: ${unknown.join(', ')}. Valid: ${[...DEFAULT_GROUPS, 'accounting'].join(', ')}.`,
@@ -195,7 +219,7 @@ function groupsFrom(env: Env, connections: readonly Connection[]): ToolGroup[] {
     throw new ConfigError(
       'MB_GROUPS includes accounting, but no connection turns accounting on (MB_ACCOUNTING=true, or accounting: true on a connection in MB_CONFIG).',
     );
-  return names as ToolGroup[];
+  return (writes ? [...names, 'writes'] : names) as ToolGroup[];
 }
 
 export function endpointOverrideFrom(env: Env): string | undefined {
@@ -217,6 +241,19 @@ export function flag(name: string, value: unknown): boolean {
   if (['true', 'yes', '1', 'on'].includes(v)) return true;
   if (['false', 'no', '0', 'off'].includes(v)) return false;
   throw new ConfigError(`${name} must be true or false.`);
+}
+
+/**
+ * A writes setting turned on. Writes are experimental and unverified (ADR-0024): asking for them without
+ * MB_WRITES_EXPERIMENTAL=true is an error, so nobody gets them by accident.
+ */
+function writesOn(name: string, value: unknown, experimental: boolean): boolean {
+  if (!flag(name, value)) return false;
+  if (!experimental)
+    throw new ConfigError(
+      `${name} asks for write tools, which are experimental and unverified against a real marketplace. Set MB_WRITES_EXPERIMENTAL=true as well to accept that, or turn writes off.`,
+    );
+  return true;
 }
 
 function shopIdFrom(name: string, value: unknown): number | undefined {
@@ -244,7 +281,7 @@ function finishConnection(
 // ---- Environment variables -----------------------------------------------------------------------------------------
 
 /** One connection from MB_* variables: exactly one credential (API key, token, or OAuth client). */
-function connectionFromEnv(env: Env): Connection {
+function connectionFromEnv(env: Env, experimental: boolean): Connection {
   const apiKey = env['MB_API_KEY'];
   const token = env['MB_TOKEN'];
   const clientId = env['MB_OAUTH_CLIENT_ID'];
@@ -288,6 +325,7 @@ function connectionFromEnv(env: Env): Connection {
       ...(present(env['MB_LOCALE']) ? { locale: env['MB_LOCALE'].trim() } : {}),
       ...(flag('MB_CUSTOMER_DATA', env['MB_CUSTOMER_DATA']) ? { customerData: true } : {}),
       ...(flag('MB_ACCOUNTING', env['MB_ACCOUNTING']) ? { accounting: true } : {}),
+      ...(writesOn('MB_WRITES', env['MB_WRITES'], experimental) ? { writes: true } : {}),
     },
     'Configuration',
   );
@@ -306,6 +344,7 @@ const CONNECTION_KEYS = [
   'locale',
   'customerData',
   'accounting',
+  'writes',
 ];
 const OAUTH_KEYS = ['clientId', 'clientSecret', 'tokenUrl'];
 const ENV_REF_RE = /^\$\{([A-Z][A-Z0-9_]{0,63})\}$/;
@@ -339,7 +378,7 @@ function secretRef(value: string, env: Env, where: string): Secret {
   return new Secret(resolved.trim());
 }
 
-function fileConnection(name: string, value: unknown, env: Env): Connection {
+function fileConnection(name: string, value: unknown, env: Env, experimental: boolean): Connection {
   const where = `connections.${name}`;
   if (!isMap(value)) throw new ConfigError(`${where} must be a mapping.`);
   checkKeys(value, CONNECTION_KEYS, where);
@@ -385,6 +424,7 @@ function fileConnection(name: string, value: unknown, env: Env): Connection {
       ...(locale === undefined ? {} : { locale }),
       ...(flag(`${where}.customerData`, value['customerData']) ? { customerData: true } : {}),
       ...(flag(`${where}.accounting`, value['accounting']) ? { accounting: true } : {}),
+      ...(writesOn(`${where}.writes`, value['writes'], experimental) ? { writes: true } : {}),
     },
     where,
   );
@@ -413,7 +453,9 @@ export function parseConfigFile(
   const raw = doc['connections'];
   if (!isMap(raw) || Object.keys(raw).length === 0)
     throw new ConfigError('connections must be a mapping with at least one named connection.');
-  const connections = Object.entries(raw).map(([name, value]) => fileConnection(name, value, env));
+  const connections = Object.entries(raw).map(([name, value]) =>
+    fileConnection(name, value, env, flag('MB_WRITES_EXPERIMENTAL', env['MB_WRITES_EXPERIMENTAL'])),
+  );
   const defaultConnection =
     typeof doc['defaultConnection'] === 'string'
       ? doc['defaultConnection']
@@ -439,6 +481,18 @@ export function parseConfigFile(
     ...(groups ? { groups } : {}),
     ...(typeof budget === 'number' ? { callBudget: budget } : {}),
   };
+}
+
+/** The write settings, validated whenever they are given; served only when a connection has writes on. */
+function writesFrom(env: Env, connections: readonly Connection[]): { writes?: WritesConfig } {
+  const dailyLimit = int('MB_WRITE_LIMIT', env['MB_WRITE_LIMIT'], DEFAULT_WRITE_LIMIT, 200);
+  const priceChangePct = int(
+    'MB_WRITE_PRICE_CHANGE_PCT',
+    env['MB_WRITE_PRICE_CHANGE_PCT'],
+    DEFAULT_PRICE_CHANGE_PCT,
+    100,
+  );
+  return connections.some((c) => c.writes === true) ? { writes: { dailyLimit, priceChangePct } } : {};
 }
 
 // ---- Entry point ---------------------------------------------------------------------------------------------------
@@ -480,6 +534,7 @@ export function loadConfig(
       'MB_LOCALE',
       'MB_CUSTOMER_DATA',
       'MB_ACCOUNTING',
+      'MB_WRITES',
     ].filter((k) => present(env[k]));
     if (single.length > 0)
       throw new ConfigError(
@@ -505,10 +560,11 @@ export function loadConfig(
       concurrency,
       logLevel,
       endpointOverride,
+      ...writesFrom(env, file.connections),
     };
   }
   if (!present(env['MB_URL'])) return { kind: 'setup', logLevel };
-  const connection = connectionFromEnv(env);
+  const connection = connectionFromEnv(env, flag('MB_WRITES_EXPERIMENTAL', env['MB_WRITES_EXPERIMENTAL']));
   return {
     kind: 'ready',
     source: 'env',
@@ -520,5 +576,6 @@ export function loadConfig(
     concurrency,
     logLevel,
     endpointOverride,
+    ...writesFrom(env, [connection]),
   };
 }

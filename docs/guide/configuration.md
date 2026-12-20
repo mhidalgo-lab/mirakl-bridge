@@ -17,8 +17,12 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_LOCALE` | | Locale for labels, e.g. `en_US`, on APIs that accept one. |
 | `MB_CUSTOMER_DATA` | `false` | `true` shows customer personal data (name, notification email, shipping address and phone) in `get_order` and `search_orders`. See below. |
 | `MB_ACCOUNTING` | `false` | `true` allows the accounting tools (invoices and credit notes, read only) on this connection. See below. |
+| `MB_WRITES` | `false` | `true` offers the experimental write tools on this connection. Needs `MB_WRITES_EXPERIMENTAL=true`. See "Writes (experimental)" below. |
+| `MB_WRITES_EXPERIMENTAL` | `false` | `true` accepts that write tools are experimental and unverified against a real marketplace. Without it, `MB_WRITES` (or `writes: true` in the file) stops the server at startup. |
+| `MB_WRITE_LIMIT` | `20` | Approved writes per rolling day for this process (1 to 200). |
+| `MB_WRITE_PRICE_CHANGE_PCT` | `20` | A price change above this percentage needs its own confirmation (1 to 100). |
 | `MB_TOOLS` | all | Comma-separated tool names to offer. |
-| `MB_GROUPS` | `core,orders,offers,shops,catalog,imports,diagnostics,messages,reports` (plus `accounting` when a connection turns it on) | Comma-separated tool groups to offer. |
+| `MB_GROUPS` | `core,orders,offers,shops,catalog,imports,diagnostics,messages,reports` (plus `accounting` and `writes` when a connection turns them on) | Comma-separated tool groups to offer. `writes` cannot be listed here: it follows `MB_WRITES`. |
 | `MB_CALL_BUDGET` | `20` | Most Mirakl requests one tool call may make (max 100). Tools that need more are hidden. |
 | `MB_CONCURRENCY` | `3` | Parallel requests per credential (max 25). Keep it low: Mirakl limits call frequency per API. |
 | `MB_LIMITS_DEFAULT_ROWS` / `MB_LIMITS_MAX_ROWS` | `20` / `100` | Rows per call when `limit` is not given / at most. |
@@ -90,6 +94,21 @@ Invoices and credit notes carry the amounts charged to shops, their payment stat
 mode, `accounting: true` on a connection in the YAML file. The group is then offered, and its tools work only on
 connections that turned it on. `whoami` shows `accounting: on` or `off`. Documents are listed, never downloaded,
 and nothing related to payments is ever changed.
+
+## Writes (experimental)
+
+Reading is the default and stays so. Opt-in writes (ADR-0024) are experimental: no write has been verified against a
+real marketplace yet, and every write tool says so. They are off unless you set both `MB_WRITES=true` (or
+`writes: true` on a connection in the YAML file) and the deployment-wide `MB_WRITES_EXPERIMENTAL=true`; asking for
+writes without the second stops the server at startup. The `writes` group is then offered, and its tools work only
+on connections that turned writes on. `whoami` shows `writes: on` or `off` per connection, and, when writes are on,
+whether your client can show approvals and how many writes are left today.
+
+Nothing is sent on the model's word alone. Each write is shown to you with the exact change, and you approve that
+attempt in your client (MCP elicitation). A client that cannot show an approval makes the write tools refuse with
+`MB_APPROVAL_UNAVAILABLE`. The approval covers one attempt of that exact change. At most `MB_WRITE_LIMIT` approved
+writes are allowed per rolling day for the process, and every proposal, approval and outcome is logged to stderr
+(names and ids, never values).
 
 ## Roles
 

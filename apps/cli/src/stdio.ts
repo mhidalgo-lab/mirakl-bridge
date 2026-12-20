@@ -14,6 +14,7 @@ import {
   LimiterPool,
   type Logger,
   MbError,
+  MemoryWriteApprovals,
   makeConnection,
   newRequestId,
   outboundFetch,
@@ -23,6 +24,7 @@ import {
   type ToolDefinition,
   ToolRegistry,
   TtlCache,
+  type WriteApprovals,
   webCryptoRandom,
 } from '@mirakl-bridge/core';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
@@ -74,6 +76,7 @@ export function selectToolsAndHidden(config: ServerConfig): {
   const base = {
     groups: config.groups,
     roles: new Set(config.connections.map((c) => c.role)),
+    ...(config.writes === undefined ? {} : { writes: true }),
     ...(config.tools === undefined ? {} : { allowed: config.tools }),
   };
   // Same as the team server: one request of the call budget stays for an OAuth token exchange (ADR-0009).
@@ -91,6 +94,24 @@ export function selectToolsAndHidden(config: ServerConfig): {
 export interface Services {
   readonly fetch: FetchLike;
   readonly logger: Logger;
+  /** The process's write approvals (one per process); absent: writes are off. */
+  readonly writes?: WriteApprovals;
+}
+
+/**
+ * One approvals store for the whole process, when writes are on (ADR-0024): approvals are asked in the client, the
+ * daily allowance is shared by every call, and audit events go to the logger (stderr).
+ */
+export function writeApprovalsFor(config: ServerConfig, logger: Logger): WriteApprovals | undefined {
+  if (config.writes === undefined) return undefined;
+  return new MemoryWriteApprovals({
+    clock: systemClock,
+    random: webCryptoRandom,
+    logger,
+    policy: 'client',
+    dailyLimit: config.writes.dailyLimit,
+    priceChangePct: config.writes.priceChangePct,
+  });
 }
 
 /** A context factory: shared services for the process, a fresh budget and request id per call. */
@@ -112,6 +133,7 @@ export function contextFactory(config: ServerConfig, services: Services): () => 
     connections,
     services: shared,
     grantedTools: [],
+    ...(services.writes === undefined ? {} : { writes: services.writes }),
     ...(config.endpointOverride === undefined ? {} : { endpointOverride: config.endpointOverride }),
   });
 }
@@ -167,7 +189,18 @@ export function startStdio(
     source: config.source,
     connections: config.connections.map((c) => `${c.name} (${c.role})`),
   });
-  const contextFor = contextFactory(config, { fetch: options.fetch ?? outboundFetch, logger });
+  const writes = writeApprovalsFor(config, logger);
+  if (writes !== undefined) {
+    logger.warn(
+      'write tools are on (experimental, unverified): each write is approved by a person in the client, at most per day as set by MB_WRITE_LIMIT',
+      { dailyLimit: config.writes?.dailyLimit },
+    );
+  }
+  const contextFor = contextFactory(config, {
+    fetch: options.fetch ?? outboundFetch,
+    logger,
+    ...(writes === undefined ? {} : { writes }),
+  });
   return serveStdio(() =>
     buildMcpServer({
       tools,
@@ -175,6 +208,8 @@ export function startStdio(
       ...(budgetReason === undefined ? {} : { budgetReason }),
       toolsAdvice: 'Add the tools with MB_TOOLS and MB_GROUPS, then restart the server.',
       contextFor,
+      // stdio is a session: the SDK shim can ask a 2025-era client for an approval (ADR-0024).
+      sessionful: true,
       // The event carries argument names only, never values (ToolCallEvent.argNames).
       onToolCall: (e) => logger.info('tool call', { ...e }),
     }),
