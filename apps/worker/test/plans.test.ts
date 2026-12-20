@@ -3,7 +3,7 @@
 // here, a tool that does not fit is hidden, and `whoami` says which and why.
 
 import { env } from 'cloudflare:workers';
-import { CORE_TOOLS } from '@mirakl-bridge/core';
+import { READ_TOOLS, WRITE_TOOLS } from '@mirakl-bridge/core';
 import { meteredD1 } from '@mirakl-bridge/storage-d1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
@@ -48,9 +48,10 @@ describe('the write path (ADR-0024)', () => {
     }
   });
 
-  it('serves every write tool within the Free ceiling today, and the Worker passes the ceiling on', () => {
-    for (const t of CORE_TOOLS.filter((x) => x.kind !== 'read'))
-      expect(t.cost, t.name).toBeLessThanOrEqual(PLANS.free.writeCostCeiling);
+  it('serves the order and thread writes on Free (update_offers needs Paid), and the Worker passes the ceiling on', () => {
+    const above = WRITE_TOOLS.filter((t) => t.cost > PLANS.free.writeCostCeiling).map((t) => t.name);
+    expect(above).toEqual(['update_offers']);
+    for (const t of WRITE_TOOLS) expect(t.cost, t.name).toBeLessThanOrEqual(PLANS.paid.writeCostCeiling);
     expect(parseWorkerEnv(base).app.writes?.maxCost).toBe(4);
     expect(parseWorkerEnv({ ...base, MB_PLAN: 'paid' }).app.writes?.maxCost).toBe(
       PLANS.paid.writeCostCeiling,
@@ -158,7 +159,8 @@ describe('hiding by plan', () => {
       (
         ((await rpc(rt, { method: 'tools/list' }, 1)).result as { tools: { name: string }[] }).tools ?? []
       ).map((t) => t.name);
-    const expectedHidden = CORE_TOOLS.filter((t) => t.cost > PLANS.free.callBudget).map((t) => t.name);
+    // Writes are off here, so only read tools are listed or hidden.
+    const expectedHidden = READ_TOOLS.filter((t) => t.cost > PLANS.free.callBudget).map((t) => t.name);
     expect(expectedHidden.length).toBeGreaterThan(0);
 
     const free = await bootWith('free');

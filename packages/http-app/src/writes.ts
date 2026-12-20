@@ -6,6 +6,7 @@
 import {
   DEFAULT_PRICE_CHANGE_PCT,
   ErrorCode,
+  MAX_OPEN_PROPOSALS,
   MbError,
   PENDING_TTL_MS,
   type PendingWrite,
@@ -25,8 +26,8 @@ import {
 } from '@mirakl-bridge/storage';
 import { type AppConfig, DEFAULT_WRITE_LIMIT_DEPLOYMENT, DEFAULT_WRITE_LIMIT_GRANT } from './deps.ts';
 
-/** Most writes one person may have waiting for a decision at once. */
-export const MAX_PENDING_PER_PERSON = 50;
+/** Most writes one person may have waiting for a decision at once (the same bound as stdio, ADR-0024). */
+export const MAX_PENDING_PER_PERSON: number = MAX_OPEN_PROPOSALS;
 
 /** Who a write belongs to: the person, the token and workspace of the connection, and the grant that allows it. */
 export interface WriteCaller {
