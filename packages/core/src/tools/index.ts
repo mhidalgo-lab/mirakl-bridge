@@ -21,6 +21,8 @@ import { reportWhatChanged } from './reports/what-changed.ts';
 import { getShop } from './shops/get-shop.ts';
 import { listShops } from './shops/list-shops.ts';
 import { confirmOrderShipment } from './writes/confirm-order-shipment.ts';
+import { decideOrderLines } from './writes/decide-order-lines.ts';
+import { updateOrderTracking } from './writes/update-order-tracking.ts';
 
 /** Every tool this release ships, in catalogue order. */
 export const CORE_TOOLS: readonly ToolDefinition[] = Object.freeze([
@@ -50,6 +52,8 @@ export const CORE_TOOLS: readonly ToolDefinition[] = Object.freeze([
   reportWhatChanged,
   // Writes (ADR-0024): served only when every write switch is on.
   confirmOrderShipment,
+  decideOrderLines,
+  updateOrderTracking,
 ] as unknown as ToolDefinition[]);
 
 /** The read tools: everything a server offers while writes are off. */

@@ -116,6 +116,24 @@ export class FakeMirakl {
     o['order_state'] = state;
   }
 
+  /** Adds a line to an order (write tests that need an order with several lines). */
+  addOrderLine(orderId: string, lineId: string, state: string, title = 'Ceramic table lamp'): void {
+    const o = this.#orders.find((x) => x['order_id'] === orderId);
+    if (o === undefined) throw new Error(`no order ${orderId}`);
+    (o['order_lines'] as Mutable[]).push({
+      order_line_id: lineId,
+      order_line_state: state,
+      product_sku: 'PRD-LAMP-01',
+      offer_sku: 'PRD-LAMP-01-S',
+      offer_id: 3101,
+      product_title: title,
+      quantity: 1,
+      price: 45,
+      refunds: [],
+      cancelations: [],
+    });
+  }
+
   /** API requests only (not token exchanges). */
   get apiRequests(): RecordedRequest[] {
     return this.requests.filter((r) => r.url.startsWith(FAKE_API_BASE));
@@ -127,7 +145,9 @@ export class FakeMirakl {
     const visit = (v: unknown, key = ''): unknown => {
       if (
         typeof v === 'string' &&
-        /(title|name|label|description|message|reason_status|body|value|information)$/.test(key)
+        /(title|name|label|description|message|reason_status|body|value|information|company|tracking)$/.test(
+          key,
+        )
       )
         return `${v} ${p}`;
       if (Array.isArray(v)) return v.map((x) => visit(x, key));
@@ -280,8 +300,71 @@ export class FakeMirakl {
       o['order_state'] = 'SHIPPED';
       return new Response(null, { status: 204 });
     }
-    // ---- OR21: accept or refuse order lines (wave 1) ----
-    // ---- OR23: update tracking (wave 1) ----
+    // ---- OR21: accept or refuse order lines ----
+    m = /^\/orders\/([^/]+)\/accept$/.exec(path);
+    if (m !== null && method === 'PUT') {
+      const o = this.#order(decodeURIComponent(m[1] ?? ''), who);
+      if (o === undefined) return notFound();
+      const b = body as { order_lines?: unknown } | null;
+      if (b === null || typeof b !== 'object' || Object.keys(b).some((k) => k !== 'order_lines'))
+        return bad('OR21 takes {order_lines: [{id, accepted}]}');
+      if (!Array.isArray(b.order_lines)) return bad('order_lines must be an array');
+      const decided = new Map<string, boolean>();
+      for (const d of b.order_lines as Array<Record<string, unknown>>) {
+        if (
+          d === null ||
+          typeof d !== 'object' ||
+          Object.keys(d).some((k) => k !== 'id' && k !== 'accepted') ||
+          typeof d['id'] !== 'string' ||
+          typeof d['accepted'] !== 'boolean'
+        )
+          return bad('each order line decision is {id: string, accepted: boolean}');
+        if (decided.has(d['id'])) return bad(`Order line ${d['id']} is decided twice`);
+        decided.set(d['id'], d['accepted']);
+      }
+      if (o['order_state'] !== 'WAITING_ACCEPTANCE')
+        return bad(`Order is in state ${String(o['order_state'])}, not WAITING_ACCEPTANCE`);
+      const lines = o['order_lines'] as Mutable[];
+      const known = new Set(lines.map((l) => String(l['order_line_id'])));
+      for (const id of decided.keys()) if (!known.has(id)) return bad(`Order line ${id} does not exist`);
+      if (lines.some((l) => !decided.has(String(l['order_line_id']))))
+        return json(
+          {
+            status: 400,
+            code: 'ORDER_LINE_ACCEPTANCE_DECISION_MISSING',
+            message: 'A decision is missing for at least one order line',
+          },
+          400,
+        );
+      for (const l of lines)
+        l['order_line_state'] = decided.get(String(l['order_line_id'])) === true ? 'SHIPPING' : 'REFUSED';
+      o['order_state'] = [...decided.values()].some(Boolean) ? 'SHIPPING' : 'REFUSED';
+      return new Response(null, { status: 204 });
+    }
+    // ---- OR23: update tracking ----
+    m = /^\/orders\/([^/]+)\/tracking$/.exec(path);
+    if (m !== null && method === 'PUT') {
+      const o = this.#order(decodeURIComponent(m[1] ?? ''), who);
+      if (o === undefined) return notFound();
+      const b = body as Record<string, unknown> | null;
+      const allowed = ['carrier_code', 'carrier_name', 'carrier_url', 'tracking_number'];
+      if (b === null || typeof b !== 'object' || Object.keys(b).some((k) => !allowed.includes(k)))
+        return bad('OR23 takes {carrier_code | carrier_name [, carrier_url], tracking_number}');
+      if (Object.values(b).some((v) => typeof v !== 'string' || v === ''))
+        return bad('every OR23 field is a non-empty string');
+      if ((b['carrier_code'] === undefined) === (b['carrier_name'] === undefined))
+        return bad('Give carrier_code or carrier_name, not both and not neither');
+      if (b['carrier_code'] !== undefined && b['carrier_url'] !== undefined)
+        return bad('carrier_url goes with carrier_name');
+      if (b['tracking_number'] === undefined) return bad('tracking_number is required');
+      if (o['order_state'] !== 'SHIPPING' && o['order_state'] !== 'SHIPPED')
+        return bad(`Order is in state ${String(o['order_state'])}, tracking cannot be set`);
+      o['shipping_carrier_code'] = b['carrier_code'];
+      o['shipping_company'] = b['carrier_name'];
+      o['shipping_tracking_url'] = b['carrier_url'];
+      o['shipping_tracking'] = b['tracking_number'];
+      return new Response(null, { status: 204 });
+    }
     // ---- M12: reply to a thread (wave 2) ----
     // ---- OR62 / OR63: open or close an incident (wave 2) ----
     // ---- OF24: update offers (wave 3) ----

@@ -56,7 +56,15 @@ describe('catalogue', () => {
   });
 
   it('descriptions do not overlap too much', () => {
-    const words = (s: string) => new Set(s.toLowerCase().match(/[a-z]{4,}/g) ?? []);
+    // The sentences every write tool carries (ADR-0024) say nothing about what a tool is for.
+    const words = (s: string) =>
+      new Set(
+        s
+          .replace(EXPERIMENTAL_PREFIX, '')
+          .replace(APPROVAL_SENTENCE, '')
+          .toLowerCase()
+          .match(/[a-z]{4,}/g) ?? [],
+      );
     for (const a of CORE_TOOLS) {
       for (const b of CORE_TOOLS) {
         if (a.name >= b.name) continue;

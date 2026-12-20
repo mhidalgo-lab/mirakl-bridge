@@ -282,6 +282,31 @@
       "tool": "report_what_changed"
     },
     {
+      "q": "Accept all the lines of order ORD-1003-A",
+      "tool": "decide_order_lines",
+      "writes": true
+    },
+    {
+      "q": "Refuse order ORD-1003-A, we are out of stock",
+      "tool": "decide_order_lines",
+      "writes": true
+    },
+    {
+      "q": "Accept line 1 of ORD-1003-A and refuse line 2",
+      "tool": "decide_order_lines",
+      "writes": true
+    },
+    {
+      "q": "Add tracking number NW123456789 with carrier NORTHWIND to order ORD-1002-A",
+      "tool": "update_order_tracking",
+      "writes": true
+    },
+    {
+      "q": "Update the tracking number on ORD-1002-A to HF-77 with carrier Harbor Freight Co",
+      "tool": "update_order_tracking",
+      "writes": true
+    },
+    {
       "q": "Mark order ORD-1002-A as shipped",
       "tool": "confirm_order_shipment",
       "writes": true

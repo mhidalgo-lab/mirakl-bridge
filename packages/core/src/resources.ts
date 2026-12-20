@@ -214,14 +214,14 @@ export const TOOL_OPERATIONS: Readonly<Record<string, readonly string[]>> = Obje
   report_import_triage: ['P51', 'OF04', 'PRI02', 'P44', 'P47', 'OF03', 'PRI03', 'S20'],
   // Writes (ADR-0024).
   confirm_order_shipment: ['OR11', 'OR24'],
+  decide_order_lines: ['OR11', 'OR21'],
+  update_order_tracking: ['OR11', 'OR23'],
 });
 
 /** Defined operations no tool calls yet (the glossary lists them only for a caller who holds every tool). */
 export const UNUSED_OPERATIONS: readonly string[] = Object.freeze([
   'DO01',
   // Write operations whose tools come in the next steps of Phase 7.
-  'OR21',
-  'OR23',
   'M12',
   'OR62',
   'OR63',

@@ -116,6 +116,8 @@ Catalogue imports (hierarchies, attributes, value lists) belong to no shop and s
 | `report_shop_health` | filter | One shop, or the ranking over the allowlist; imports filtered by one shop, skipped (coverage says so) for a grant of several shops. |
 | `report_import_triage` | filter | One shop (`shop_id`), as `list_product_imports`. |
 | `confirm_order_shipment` | check | Write (ADR-0024): the order is read first and its shop checked before anything is proposed; outside the grant it is "not found". |
+| `decide_order_lines` | check | Write (ADR-0024): the order is read first and its shop checked before anything is proposed; outside the grant it is "not found". |
+| `update_order_tracking` | check | Write (ADR-0024): the order is read first and its shop checked before anything is proposed; outside the grant it is "not found". |
 
 ## Composite tools
 

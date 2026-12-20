@@ -257,6 +257,23 @@ Sources: <https://developers.cloudflare.com/workers/platform/limits/>,
 <https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/>,
 <https://developers.cloudflare.com/durable-objects/best-practices/access-durable-objects-storage/>.
 
+## Order writes: OR21 and OR23 (Phase 7, wave 1)
+
+What `decide_order_lines` and `update_order_tracking` assume, from the public developer portal
+(<https://developer.mirakl.com/>). Every point is **to-verify** on a writable instance (P7-09).
+
+- OR21 (`PUT /api/orders/{order_id}/accept`) takes `{ "order_lines": [{ "id", "accepted" }] }`, works only on an order
+  in WAITING_ACCEPTANCE, and wants a decision for every line of the order; a missing decision is refused (error code
+  `ORDER_LINE_ACCEPTANCE_DECISION_MISSING`). It answers 204 with no body. A refused line is cancelled. Not sure: the
+  exact state each line moves to after acceptance (it depends on the payment flow), so the tool reads the order back
+  instead of predicting it.
+- OR23 (`PUT /api/orders/{order_id}/tracking`) takes a carrier and a tracking number: either `carrier_code`
+  (a code from the SH21 carrier list) or `carrier_name` with an optional `carrier_url`, plus `tracking_number`; it
+  answers 204. Fairly sure of the body, less sure of the states that accept it: the tool allows SHIPPING and SHIPPED
+  and leaves anything else to be refused up front.
+- The order (OR11) shows the current carrier and tracking in `shipping_carrier_code`, `shipping_company`,
+  `shipping_tracking` and `shipping_tracking_url`; the plan uses them as the "before" values.
+
 ## Open questions for the spike
 
 1. Which credential kinds each instance accepts for operator calls. Bearer tokens and OAuth client credentials:

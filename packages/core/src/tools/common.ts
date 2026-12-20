@@ -28,6 +28,9 @@ export const orderIdArg: z.ZodOptional<z.ZodString> = id('order id')
   .optional()
   .describe('Mirakl order id, one per seller, e.g. ORD-1001-A.');
 
+/** One order line id (a Mirakl order line id such as ORD-1001-A-1), required; used inside `lines` of write tools. */
+export const lineIdArg: z.ZodString = id('line id').describe('Mirakl order line id, e.g. ORD-1001-A-1.');
+
 export const commercialIdArg: z.ZodOptional<z.ZodString> = id('commercial id')
   .optional()
   .describe(
@@ -202,6 +205,13 @@ export const ARGUMENT_VOCABULARY: readonly string[] = Object.freeze([
   'shop_name',
   // Phase 7 (writes, ADR-0024).
   'approval_id',
+  'accept_all',
+  'refuse_all',
+  'lines',
+  'carrier_code',
+  'carrier_name',
+  'carrier_url',
+  'tracking_number',
 ]);
 
 /** The connection a call runs in, refusing one whose role the tool does not support. */

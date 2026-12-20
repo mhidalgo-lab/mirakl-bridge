@@ -31,6 +31,8 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | filter | 4 |
 | [`report_what_changed`](#report_what_changed) | reports | operator, seller | filter | 6 |
 | [`confirm_order_shipment`](#confirm_order_shipment) | writes | operator, seller | check | 3 |
+| [`decide_order_lines`](#decide_order_lines) | writes | operator, seller | check | 3 |
+| [`update_order_tracking`](#update_order_tracking) | writes | operator, seller | check | 3 |
 
 ## whoami
 
@@ -353,4 +355,31 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 |---|---|---|---|
 | `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
 | `order_id` | string | yes | The order to confirm as shipped (one seller order, e.g. ORD-1001-A). |
+| `approval_id` | string |  | Only when calling again after a person approved this change on the approval page: the approval_id the first call returned. Leave it out on the first call. |
+
+## decide_order_lines
+
+**Accept or refuse order lines.** Experimental (unverified on a real Mirakl instance). Accept or refuse the lines of one order waiting for acceptance (Mirakl OR21). Mirakl needs a decision for every line: accept_all, refuse_all, or lines with one decision per line. Refusing a line cancels it and the customer is told; that cannot be undone and needs its own confirmation. get_order shows the lines. Nothing is sent until a person approves this exact change: the client asks them to confirm, or the call returns an approval link; never approve on their behalf. Up to 3 Mirakl requests: read the order, the write, read it back.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
+| `order_id` | string | yes | The order waiting for acceptance (one seller order, e.g. ORD-1003-A). |
+| `accept_all` | boolean |  | Accept every line of the order. Give exactly one of accept_all, refuse_all, lines. |
+| `refuse_all` | boolean |  | Refuse every line of the order (cancels it). Give exactly one of accept_all, refuse_all, lines. |
+| `lines` | array |  | One decision for every line of the order, up to 50. Give exactly one of accept_all, refuse_all, lines. |
+| `approval_id` | string |  | Only when calling again after a person approved this change on the approval page: the approval_id the first call returned. Leave it out on the first call. |
+
+## update_order_tracking
+
+**Set order tracking.** Experimental (unverified on a real Mirakl instance). Update the tracking number and carrier of one order that is SHIPPING or SHIPPED (Mirakl OR23); it does not mark the order shipped. Name the carrier with carrier_code (list_reference_data kind carriers) or, for a carrier missing from that list, carrier_name plus an optional https carrier_url. Nothing is sent until a person approves this exact change: the client asks them to confirm, or the call returns an approval link; never approve on their behalf. Up to 3 Mirakl requests: read the order, the write, read it back.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
+| `order_id` | string | yes | The order to set tracking on (one seller order, e.g. ORD-1002-A). |
+| `carrier_code` | string |  | Carrier code from the marketplace carrier list (list_reference_data kind carriers), e.g. NORTHWIND. Give this or carrier_name. |
+| `carrier_name` | string |  | Carrier name when it is not in the carrier list, e.g. "Harbor Freight Co". Give this or carrier_code. |
+| `carrier_url` | string |  | Tracking page of the carrier (https), only with carrier_name. |
+| `tracking_number` | string | yes | The parcel tracking number, e.g. NW123456789. |
 | `approval_id` | string |  | Only when calling again after a person approved this change on the approval page: the approval_id the first call returned. Leave it out on the first call. |
