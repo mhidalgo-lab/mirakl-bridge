@@ -49,6 +49,9 @@ function workspace(over: Partial<WorkspaceRecord> = {}): WorkspaceRecord {
     groups: ['core', 'orders', 'offers', 'accounting'],
     customerData: true,
     accounting: true,
+    writes: false,
+    writesExperimental: false,
+    approvalPolicy: 'panel',
     createdAt: 1,
     ...over,
   };
@@ -62,6 +65,7 @@ function grant(over: Partial<GrantRecord> = {}): GrantRecord {
     groups: ['core', 'orders', 'accounting'],
     customerData: true,
     accounting: true,
+    writes: false,
     createdAt: 1,
     ...over,
   };
@@ -82,6 +86,7 @@ async function row(
       name: 'laptop',
       hash: 'h',
       createdAt: 1,
+      writes: false,
     },
     user: { id: 'usr_1', name: 'A', email: 'a@example.test', role: 'member', createdAt: 1 },
     workspace: ws,
@@ -112,6 +117,60 @@ describe('effectiveGroups', () => {
   });
   it('never exceeds the catalogue', () => {
     expect(effectiveGroups([...TOOL_GROUPS], [...TOOL_GROUPS], true)).not.toContain('writes');
+  });
+});
+
+describe('resolveAccess: writes (ADR-0024)', () => {
+  const on = { writes: true, writesExperimental: true };
+  async function access(over: {
+    deployment?: boolean;
+    w?: Partial<WorkspaceRecord>;
+    g?: Partial<GrantRecord>;
+    token?: boolean;
+  }) {
+    const r = await row({ ...on, ...over.w }, { writes: true, ...over.g });
+    const withToken = { ...r, token: { ...r.token, writes: over.token ?? true } };
+    return resolveAccess(withToken, keyring, { now: NOW, deploymentWrites: over.deployment ?? true });
+  }
+
+  it('is on only when every one of the six switches is on', async () => {
+    const all = await access({});
+    expect(all.writes).toBe(true);
+    expect(all.connection.writes).toBe(true);
+    expect(all.groups).toContain('writes');
+    expect(all.approvalPolicy).toBe('panel');
+    for (const off of [
+      { deployment: false },
+      { w: { writes: false } },
+      { w: { writesExperimental: false } },
+      { g: { writes: false } },
+      { token: false },
+    ]) {
+      const a = await access(off);
+      expect(a.writes, JSON.stringify(off)).toBe(false);
+      expect(a.connection.writes).toBeUndefined();
+      expect(a.groups).not.toContain('writes');
+    }
+  });
+
+  it('is off by default and never taken from a stored group list', async () => {
+    const a = await resolveAccess(
+      await row({ groups: ['writes', 'orders'] }, { groups: ['writes', 'orders'] }),
+      keyring,
+      {
+        now: NOW,
+      },
+    );
+    expect(a.writes).toBe(false);
+    expect(a.groups).toEqual(['orders']);
+  });
+
+  it('carries the workspace approval policy', async () => {
+    expect((await access({ w: { approvalPolicy: 'client' } })).approvalPolicy).toBe('client');
+  });
+
+  it('adds the writes group from the switch, not from the lists', () => {
+    expect(effectiveGroups(['core'], ['core'], false, true)).toEqual(['core', 'writes']);
   });
 });
 

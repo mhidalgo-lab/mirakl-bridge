@@ -616,3 +616,31 @@ dd > .badge:first-child {
   white-space: nowrap;
   border: 0;
 }
+
+/* Approvals of opt-in writes (ADR-0024) */
+.notice {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-left-width: 0.25rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+pre.verbatim {
+  margin: 0;
+  padding: 0.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: inherit;
+  font-size: 0.9rem;
+  user-select: text;
+}
+
+p.hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+}

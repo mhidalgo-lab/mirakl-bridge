@@ -9,6 +9,7 @@ import type { AppVariables } from '../mcp.ts';
 import { htmlResponse } from './http.ts';
 import type { PanelGuards, PanelKit } from './middleware.ts';
 import { registerAccountScreens } from './screens/account.ts';
+import { registerApprovalScreens } from './screens/approvals.ts';
 import { registerAuditScreens } from './screens/audit.ts';
 import { registerOAuthScreens } from './screens/oauth.ts';
 import { registerPeopleScreens } from './screens/people.ts';
@@ -28,4 +29,5 @@ export function registerScreens(app: Hono<{ Variables: AppVariables }>, kit: Pan
   registerAuditScreens(app, kit, g);
   registerOAuthScreens(app, kit, g);
   registerAccountScreens(app, kit, g);
+  registerApprovalScreens(app, kit, g);
 }

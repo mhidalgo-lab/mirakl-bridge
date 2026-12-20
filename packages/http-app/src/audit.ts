@@ -207,6 +207,7 @@ export async function purgeAudit(
     readonly sessions?: Storage['sessions'];
     readonly tokens?: Pick<Storage['tokens'], 'purgeDead'>;
     readonly oauth?: Pick<Storage['oauth'], 'purge'>;
+    readonly pendingWrites?: Pick<Storage['pendingWrites'], 'purge'>;
   },
   retentionDays: number,
   now: number,
@@ -238,6 +239,11 @@ export async function purgeAudit(
   if (storage.oauth !== undefined)
     for (let pass = 0; pass < 100_000; pass++) {
       if ((await storage.oauth.purge(now, before, now - DAY_MS, batch)) < batch) break;
+    }
+  // Pending writes 24 hours after they ended or expired (ADR-0024): they hold the exact request.
+  if (storage.pendingWrites !== undefined)
+    for (let pass = 0; pass < 100_000; pass++) {
+      if ((await storage.pendingWrites.purge(now, batch)) < batch) break;
     }
   // Device and admin tokens revoked or expired longer ago than the audit retention: the rows are dead weight.
   if (storage.tokens !== undefined)

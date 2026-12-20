@@ -3,6 +3,12 @@
 export { newId } from './ids.ts';
 export { createLimitStore, LIMIT_TABLES } from './limits.ts';
 export { MIGRATIONS, type Migration, SCHEMA_VERSION } from './migrations.ts';
+export {
+  DAY_MS as WRITE_WINDOW_MS,
+  DEPLOYMENT_WINDOW_KEY,
+  ENDED_RETENTION_MS as PENDING_WRITE_RETENTION_MS,
+  grantWindowKey,
+} from './pending-writes.ts';
 export { BOOTSTRAP_KEY, createSqlStorage, type SqlStorageOptions } from './sql-storage.ts';
 export {
   bundleCounts,

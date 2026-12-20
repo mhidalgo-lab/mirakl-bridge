@@ -2,8 +2,8 @@
 // Housekeeping on a Cron Trigger: the audit retention purge, expired limit rows, expired sessions, dead OAuth codes and tokens and an expired bootstrap code (the
 // `serve` command does the same on a timer), and a step of master-key rotation (rotation.ts). Each run deletes in small
 // batches and stops after a bounded number of them, so one run stays within the per-invocation limits of the Free plan
-// (at most 20 purge queries, 3 for expired sessions, 2 for OAuth codes, tokens and unused DCR clients, 2 for dead tokens,
-// 1 for the bootstrap code, and 2n + 3 = 19 for a rotation step of 8 credentials: 47 in all; a batch of statements is
+// (at most 20 purge queries, 3 for expired sessions, 2 for OAuth codes, tokens and unused DCR clients, 2 for dead tokens, 1 for pending writes,
+// 1 for the bootstrap code, and 2n + 3 = 19 for a rotation step of 8 credentials: 48 in all; a batch of statements is
 // one query, so `limits.purge`, `oauth.purge` and `tokens.purgeDead` are one each per pass); what is left waits for the
 // next run.
 import type { WorkerRuntime } from './boot.ts';
@@ -19,6 +19,8 @@ export const SESSION_PURGE_MAX_BATCHES = 3;
 export const TOKEN_PURGE_MAX_BATCHES = 2;
 /** Passes of `oauth.purge` (codes, tokens, unused DCR clients in one batch) per run: one query each (ADR-0021 budget). */
 export const OAUTH_PURGE_MAX_BATCHES = 2;
+/** DELETEs of ended or expired pending writes per run (ADR-0024): one query, so the run's budget stays under 50. */
+export const PENDING_WRITE_PURGE_MAX_BATCHES = 1;
 /** A DCR client nobody consented to within this long is deleted (ADR-0023). */
 const UNUSED_DCR_MS = 86_400_000;
 const DEFAULT_SESSION_IDLE_MS = 30 * 60_000;
@@ -31,6 +33,7 @@ export interface PurgeReport {
   readonly sessionsDeleted: number;
   readonly tokensDeleted: number;
   readonly oauthDeleted: number;
+  readonly pendingWritesDeleted: number;
   readonly bootstrapCodePurged: boolean;
   /** A batch came back full on the last allowed pass: more rows wait for the next run. */
   readonly more: boolean;
@@ -109,6 +112,15 @@ export async function purgeOnce(
   } catch (error) {
     failure ??= error;
   }
+  let pendingWrites: [number, boolean] = [0, false];
+  try {
+    pendingWrites = await drain((max) => storage.pendingWrites.purge(now, max), {
+      batch: bounds.batch,
+      maxBatches: Math.min(bounds.maxBatches, PENDING_WRITE_PURGE_MAX_BATCHES),
+    });
+  } catch (error) {
+    failure ??= error;
+  }
   let bootstrapCodePurged = false;
   try {
     bootstrapCodePurged = await storage.bootstrap.purge(now);
@@ -122,8 +134,9 @@ export async function purgeOnce(
     sessionsDeleted: sessions[0],
     tokensDeleted: tokens[0],
     oauthDeleted: oauth[0],
+    pendingWritesDeleted: pendingWrites[0],
     bootstrapCodePurged,
-    more: audit[1] || limits[1] || sessions[1] || oauth[1] || tokens[1],
+    more: audit[1] || limits[1] || sessions[1] || oauth[1] || tokens[1] || pendingWrites[1],
   };
 }
 
@@ -146,6 +159,7 @@ export async function runScheduled(
         sessionsDeleted: report.sessionsDeleted,
         tokensDeleted: report.tokensDeleted,
         oauthDeleted: report.oauthDeleted,
+        pendingWritesDeleted: report.pendingWritesDeleted,
         bootstrapCodePurged: report.bootstrapCodePurged,
         more: report.more,
       });

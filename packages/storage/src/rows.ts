@@ -12,6 +12,7 @@ import type {
   OAuthClientRecord,
   OAuthCodeRecord,
   OAuthTokenRecord,
+  PendingWriteRecord,
   SealedSecret,
   SessionRecord,
   SqlRow,
@@ -50,6 +51,9 @@ export const WORKSPACE_COLS = [
   'accounting',
   'locale',
   'created_at',
+  'writes',
+  'writes_experimental',
+  'approval_policy',
 ] as const;
 export const GRANT_COLS = [
   'id',
@@ -61,6 +65,7 @@ export const GRANT_COLS = [
   'shop_ids',
   'created_at',
   'credential_id',
+  'writes',
 ] as const;
 export const IDENTITY_COLS = [
   'id',
@@ -94,6 +99,7 @@ export const TOKEN_COLS = [
   'revoked_at',
   'last_used_at',
   'oauth_client_id',
+  'writes',
 ] as const;
 export const OAUTH_CLIENT_COLS = [
   'id',
@@ -245,6 +251,9 @@ export function mapWorkspace(r: R): WorkspaceRecord {
     groups: JSON.parse(str(r, 'groups')) as string[],
     customerData: bool(r, 'customer_data'),
     accounting: bool(r, 'accounting'),
+    writes: bool(r, 'writes'),
+    writesExperimental: bool(r, 'writes_experimental'),
+    approvalPolicy: str(r, 'approval_policy') as WorkspaceRecord['approvalPolicy'],
     locale: optStr(r, 'locale'),
     createdAt: int(r, 'created_at'),
   });
@@ -261,6 +270,7 @@ export function mapGrant(r: R): GrantRecord {
     accounting: bool(r, 'accounting'),
     shopIds: shops === undefined ? undefined : (JSON.parse(shops) as number[]),
     credentialId: optStr(r, 'credential_id'),
+    writes: bool(r, 'writes'),
     createdAt: int(r, 'created_at'),
   });
 }
@@ -304,6 +314,7 @@ export function mapToken(r: R): TokenRecord {
     revokedAt: optInt(r, 'revoked_at'),
     lastUsedAt: optInt(r, 'last_used_at'),
     oauthClientId: optStr(r, 'oauth_client_id'),
+    writes: bool(r, 'writes'),
   });
 }
 
@@ -370,6 +381,60 @@ export function mapAudit(r: R): AuditRecord {
     durationMs: optInt(r, 'duration_ms'),
     requestId: optStr(r, 'request_id'),
     passThrough: pt === undefined ? undefined : pt === 1,
+  });
+}
+
+export const PENDING_WRITE_COLS = [
+  'id',
+  'user_id',
+  'token_id',
+  'workspace_id',
+  'grant_id',
+  'tool',
+  'connection',
+  'operation',
+  'fingerprint',
+  'summary',
+  'changes_json',
+  'confirmations_json',
+  'notes_json',
+  'targets_json',
+  'request_json',
+  'status',
+  'created_at',
+  'expires_at',
+  'approved_via',
+  'approved_at',
+  'outcome',
+  'error_code',
+  'ended_at',
+] as const;
+
+export function mapPendingWrite(r: R): PendingWriteRecord {
+  return compact<PendingWriteRecord>({
+    id: str(r, 'id'),
+    userId: str(r, 'user_id'),
+    tokenId: str(r, 'token_id'),
+    workspaceId: str(r, 'workspace_id'),
+    grantId: str(r, 'grant_id'),
+    tool: str(r, 'tool'),
+    connection: str(r, 'connection'),
+    operation: str(r, 'operation'),
+    fingerprint: str(r, 'fingerprint'),
+    summary: str(r, 'summary'),
+    changes: JSON.parse(str(r, 'changes_json')) as unknown[],
+    confirmations: JSON.parse(str(r, 'confirmations_json')) as unknown[],
+    notes: JSON.parse(str(r, 'notes_json')) as string[],
+    targets: JSON.parse(str(r, 'targets_json')) as string[],
+    request: JSON.parse(str(r, 'request_json')) as unknown,
+    status: str(r, 'status') as PendingWriteRecord['status'],
+    createdAt: int(r, 'created_at'),
+    expiresAt: int(r, 'expires_at'),
+    approvedVia: optStr(r, 'approved_via') as PendingWriteRecord['approvedVia'],
+    approvedAt: optInt(r, 'approved_at'),
+    outcome: optStr(r, 'outcome') as PendingWriteRecord['outcome'],
+    errorCode: optStr(r, 'error_code'),
+    endedAt: optInt(r, 'ended_at'),
   });
 }
 

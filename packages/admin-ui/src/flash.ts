@@ -83,6 +83,24 @@ export const FLASH_MESSAGES = {
     kind: 'error',
     text: 'You already hold 20 personal keys, or the workspace changed meanwhile. Nothing was stored.',
   },
+  // Approvals of opt-in writes (ADR-0024).
+  approval_approved: {
+    kind: 'success',
+    text: 'Approved. The AI client can now send that one change; tell it to go ahead.',
+  },
+  approval_declined: { kind: 'success', text: 'Declined. Nothing was sent to the marketplace.' },
+  approval_unticked: {
+    kind: 'error',
+    text: 'Tick every confirmation box to approve. Nothing changed.',
+  },
+  approval_limit: {
+    kind: 'error',
+    text: 'The daily allowance of approved writes is used up. Nothing was approved; try again tomorrow or ask an owner to raise the limit.',
+  },
+  approval_gone: {
+    kind: 'error',
+    text: 'That change can no longer be approved: it was already decided, used or has expired. Nothing changed.',
+  },
 } as const satisfies Readonly<Record<string, FlashMessage>>;
 
 export type FlashCode = keyof typeof FLASH_MESSAGES;

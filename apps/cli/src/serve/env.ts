@@ -10,7 +10,14 @@ import {
   parseIdentityConfig,
 } from '@mirakl-bridge/auth';
 import { DEFAULT_CONCURRENCY, MAX_CONCURRENCY } from '@mirakl-bridge/core';
-import type { AppConfig, OAuthConfig } from '@mirakl-bridge/http-app';
+import {
+  type AppConfig,
+  DEFAULT_WRITE_LIMIT_DEPLOYMENT,
+  DEFAULT_WRITE_LIMIT_GRANT,
+  DEFAULT_WRITE_PRICE_CHANGE_PCT,
+  type OAuthConfig,
+  type WritesConfig,
+} from '@mirakl-bridge/http-app';
 import {
   ConfigError,
   checkKnownEnv,
@@ -50,6 +57,12 @@ export const SERVE_ENV_KEYS = [
   // OAuth for MCP clients (ADR-0023).
   'MB_OAUTH',
   'MB_OAUTH_CLIENT_HOSTS',
+  // Opt-in writes (ADR-0024).
+  'MB_WRITES',
+  'MB_WRITES_EXPERIMENTAL',
+  'MB_WRITE_LIMIT_GRANT',
+  'MB_WRITE_LIMIT_DEPLOYMENT',
+  'MB_WRITE_PRICE_CHANGE_PCT',
 ] as const;
 
 /** Names the `admin` commands read: serve's (local mode opens the same database) and the remote target. */
@@ -152,6 +165,27 @@ function oauthFrom(env: Env): OAuthConfig {
   }
 }
 
+/** Opt-in writes (ADR-0024): both switches off unless set; the limits are bounded. */
+function writesFrom(env: Env): WritesConfig {
+  return {
+    enabled: flag('MB_WRITES', env['MB_WRITES']),
+    experimental: flag('MB_WRITES_EXPERIMENTAL', env['MB_WRITES_EXPERIMENTAL']),
+    limitPerGrant: int('MB_WRITE_LIMIT_GRANT', env['MB_WRITE_LIMIT_GRANT'], DEFAULT_WRITE_LIMIT_GRANT, 1000),
+    limitPerDeployment: int(
+      'MB_WRITE_LIMIT_DEPLOYMENT',
+      env['MB_WRITE_LIMIT_DEPLOYMENT'],
+      DEFAULT_WRITE_LIMIT_DEPLOYMENT,
+      10_000,
+    ),
+    priceChangePct: int(
+      'MB_WRITE_PRICE_CHANGE_PCT',
+      env['MB_WRITE_PRICE_CHANGE_PCT'],
+      DEFAULT_WRITE_PRICE_CHANGE_PCT,
+      1000,
+    ),
+  };
+}
+
 /** Reads and validates the environment. Messages name settings, never values. */
 export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
   checkKnownEnv(env, options.knownKeys ?? (options.mode === 'serve' ? SERVE_ENV_KEYS : ADMIN_ENV_KEYS));
@@ -194,6 +228,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', env['MB_AUDIT_RETENTION_DAYS'], 90, 3650),
     ...(identity === undefined ? {} : { identity }),
     ...(oauth === undefined ? {} : { oauth }),
+    writes: writesFrom(env),
   };
   return {
     database: (env['MB_DATABASE'] as string).trim(),

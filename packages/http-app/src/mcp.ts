@@ -41,12 +41,13 @@ import {
 } from './audit.ts';
 import { instancePolicyProblems } from './boot.ts';
 import { HttpCode } from './codes.ts';
-import type { AppDeps } from './deps.ts';
+import { type AppDeps, deploymentWrites } from './deps.ts';
 import { errorResponse, retryAfterSeconds, unauthorized } from './http.ts';
 import { oauthServed } from './oauth/settings.ts';
 import type { PanelSession } from './panel/context.ts';
 import { capResponse, clientBucket } from './security.ts';
 import { toolContext } from './services.ts';
+import { storageWriteApprovals } from './writes.ts';
 
 const WINDOW_MS = 60_000;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
@@ -294,6 +295,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     try {
       access = await resolveAccess(row, deps.keyring, {
         now,
+        deploymentWrites: deploymentWrites(config),
         ...(passThrough ? { passThroughKey: passThroughSecret(keyHeader as string) } : {}),
       });
       if (instancePolicyProblems(deps, row.instance).length > 0)
@@ -320,9 +322,18 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       roles: [access.connection.role],
       maxCost: toolCostCeiling,
       shopScoped: access.shopScoped,
+      writes: access.writes,
     };
-    const tools: ToolDefinition[] = catalogue.select(selection);
-    const hidden = catalogue.hiddenByBudget(selection).map((t) => t.name);
+    const selected: ToolDefinition[] = catalogue.select(selection);
+    // A host may cap what a write tool can cost (the Worker: the write path adds D1 queries to the call).
+    const writeCeiling = config.writes?.maxCost;
+    const tooCostly = (t: ToolDefinition): boolean =>
+      writeCeiling !== undefined && t.kind !== 'read' && t.cost > writeCeiling;
+    const tools: ToolDefinition[] = selected.filter((t) => !tooCostly(t));
+    const hidden = [
+      ...catalogue.hiddenByBudget(selection).map((t) => t.name),
+      ...selected.filter(tooCostly).map((t) => t.name),
+    ];
     const requestId = newRequestId(deps.random);
     const pending: Promise<void>[] = [];
     // Only what this one request can reach is built (one JSON-RPC message per request, batches refused above).
@@ -338,6 +349,23 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
             toolContext(deps, services, [access.connection], {
               signal: c.get('signal'),
               callerKey: `u:${userId}`,
+              ...(access.writes
+                ? {
+                    writes: storageWriteApprovals({
+                      storage,
+                      config,
+                      clock,
+                      random: deps.random,
+                      caller: {
+                        userId,
+                        tokenId: row.token.id,
+                        workspaceId: row.workspace.id,
+                        grantId: row.grant.id,
+                      },
+                      policy: access.approvalPolicy,
+                    }),
+                  }
+                : {}),
             }),
           onToolCall: (event) => {
             pending.push(appendAudit(storage, logger, toolAuditRow(event, access, clock.now())));

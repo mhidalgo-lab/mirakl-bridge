@@ -101,6 +101,17 @@ export {
   type WorkspaceMode,
 } from './screens/account.tsx';
 export {
+  APPROVAL_EXPERIMENTAL,
+  type ApprovalChangeView,
+  type ApprovalListItem,
+  type ApprovalState,
+  type ApprovalView,
+  approvalPages,
+  CONFIRM_PREFIX,
+  DECISION_FIELD as APPROVAL_DECISION_FIELD,
+  visible,
+} from './screens/approvals.tsx';
+export {
   AUDIT_RANGES,
   type AuditFilterErrors,
   type AuditFilterValues,

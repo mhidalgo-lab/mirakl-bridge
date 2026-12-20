@@ -185,6 +185,7 @@ export {
   type ResolveErrorCode,
   type ResolveOptions,
   resolveAccess,
+  writesEnabled,
 } from './resolver.ts';
 export {
   ROTATION_STATUS_KEY,

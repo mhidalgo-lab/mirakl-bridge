@@ -149,6 +149,12 @@ export interface WorkspaceRecord {
   readonly customerData: boolean;
   /** Accounting documents allowed (ADR-0017); shown only when the grant allows it too. */
   readonly accounting: boolean;
+  /** Opt-in writes (ADR-0024), switch 1 of 2 of the workspace: needs `writesExperimental` too while writes are experimental. */
+  readonly writes: boolean;
+  /** The owner's acknowledgement that writes are unverified on a real instance (ADR-0024). */
+  readonly writesExperimental: boolean;
+  /** Where a person approves a write: only on the panel page, or in the client when it can ask (ADR-0024). */
+  readonly approvalPolicy: 'panel' | 'client';
   readonly locale?: string;
   readonly createdAt: number;
 }
@@ -162,6 +168,8 @@ export interface GrantRecord {
   readonly groups: readonly string[];
   readonly customerData: boolean;
   readonly accounting: boolean;
+  /** Opt-in writes (ADR-0024): this person may write on the workspace when every other switch is on. */
+  readonly writes: boolean;
   /** Operator workspaces only: the shops this person may see; absent means every shop. Never empty. */
   readonly shopIds?: readonly number[];
   /** Personal workspaces: the grant holder's own credential (ADR-0022). */
@@ -184,6 +192,19 @@ export interface IdentityRecord {
   readonly createdAt: number;
   readonly lastSignInAt?: number;
 }
+
+/** Input of `workspaces.create`: the switches of ADR-0024 are optional and default to off (policy `panel`). */
+export type NewWorkspace = Omit<
+  WorkspaceRecord,
+  'id' | 'createdAt' | 'writes' | 'writesExperimental' | 'approvalPolicy'
+> &
+  Partial<Pick<WorkspaceRecord, 'writes' | 'writesExperimental' | 'approvalPolicy'>>;
+/** Input of `grants.create`: `writes` defaults to off. */
+export type NewGrant = Omit<GrantRecord, 'id' | 'createdAt' | 'writes'> &
+  Partial<Pick<GrantRecord, 'writes'>>;
+/** Input of `tokens.create`: `writes` defaults to off. */
+export type NewToken = Omit<TokenRecord, 'id' | 'createdAt' | 'revokedAt' | 'lastUsedAt' | 'writes'> &
+  Partial<Pick<TokenRecord, 'writes'>>;
 
 /** A browser session of the panel. Only the SHA-256 of the cookie's secret is stored. */
 export interface SessionRecord {
@@ -225,6 +246,8 @@ export interface TokenRecord {
    * is a `device` token whose `hash` nobody holds; its OAuth access and refresh tokens live in `oauth_tokens`.
    */
   readonly oauthClientId?: string;
+  /** Opt-in writes (ADR-0024): a device token (also the device row an OAuth consent makes) writes only with this. */
+  readonly writes: boolean;
 }
 
 /** One audit row (P2-08). Names and numbers only: no argument values, no upstream text, no secret. */
@@ -232,10 +255,10 @@ export interface AuditRecord {
   /** Monotonic within one database; the keyset for paging. */
   readonly seq: number;
   readonly at: number;
-  readonly kind: 'tool' | 'admin' | 'auth';
+  readonly kind: 'tool' | 'admin' | 'auth' | 'write';
   /** Tool name (`search_orders`) or admin action (`grant.create`) or auth event (`token.refused`). */
   readonly action: string;
-  readonly outcome: 'ok' | 'error' | 'refused';
+  readonly outcome: 'ok' | 'error' | 'refused' | 'unknown';
   readonly userId?: string;
   readonly tokenId?: string;
   readonly workspaceId?: string;
@@ -326,6 +349,141 @@ export interface AccessRow {
   readonly instance: InstanceRecord;
   /** Absent for pass-through workspaces, and for a personal workspace whose caller has no usable key of their own. */
   readonly credential?: CredentialRecord;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pending writes (ADR-0024, Phase 7): what a person decides on before a write is sent.
+
+export type PendingWriteStatus = 'pending' | 'approved' | 'declined' | 'executing' | 'done';
+export type PendingWriteOutcome = 'ok' | 'error' | 'unknown';
+
+/**
+ * One pending write. `changes`, `confirmations`, `notes`, `targets` and `request` are JSON the core's write pipeline
+ * built (core `PreviewChange`, `WriteConfirmation`, strings): this package stores and returns them, nothing more.
+ * `request` can hold message text; the row is purged 24 hours after it ends and is never exported.
+ */
+export interface PendingWriteRecord {
+  /** 32 hex characters (128 random bits): the only thing a link or an agent holds. */
+  readonly id: string;
+  readonly userId: string;
+  readonly tokenId: string;
+  readonly workspaceId: string;
+  readonly grantId: string;
+  readonly tool: string;
+  readonly connection: string;
+  readonly operation: string;
+  readonly fingerprint: string;
+  readonly summary: string;
+  readonly changes: readonly unknown[];
+  readonly confirmations: readonly unknown[];
+  readonly notes: readonly string[];
+  readonly targets: readonly string[];
+  readonly request: unknown;
+  readonly status: PendingWriteStatus;
+  readonly createdAt: number;
+  readonly expiresAt: number;
+  readonly approvedVia?: 'client' | 'panel';
+  readonly approvedAt?: number;
+  readonly outcome?: PendingWriteOutcome;
+  readonly errorCode?: string;
+  readonly endedAt?: number;
+}
+
+export interface NewPendingWrite {
+  /** Chosen by the caller: 32 lower-case hex characters. */
+  readonly id: string;
+  readonly userId: string;
+  readonly tokenId: string;
+  readonly workspaceId: string;
+  readonly grantId: string;
+  readonly tool: string;
+  readonly connection: string;
+  readonly operation: string;
+  readonly fingerprint: string;
+  readonly summary: string;
+  readonly changes: readonly unknown[];
+  readonly confirmations: readonly unknown[];
+  readonly notes: readonly string[];
+  readonly targets: readonly string[];
+  readonly request: unknown;
+  readonly expiresAt: number;
+}
+
+/** Who asks. The agent side gives all three; the panel knows only the person. Anything else reads as unknown. */
+export interface PendingWriteScope {
+  readonly userId: string;
+  readonly tokenId?: string;
+  readonly workspaceId?: string;
+}
+
+/** The two daily allowances of approved writes. `undefined`: no such limit. */
+export interface WriteLimits {
+  readonly grantId: string;
+  readonly grant?: number;
+  readonly deployment?: number;
+}
+
+export interface WriteAllowanceLeft {
+  readonly grant?: number;
+  readonly deployment?: number;
+}
+
+/** What `decide` did. `limit`: an allowance is used up (nothing changed); `not_pending`: unknown, someone else's, decided or expired. */
+export type PendingDecision = 'ok' | 'not_pending' | 'limit';
+export type PendingClaim = 'claimed' | 'not_approved' | 'mismatch' | 'expired';
+
+/**
+ * The pending-write store. Every state change is ONE guarded batch (no interactive transactions), with its audit row
+ * in the same batch and only when the change applies; a failing audit insert rolls the batch back.
+ */
+export interface PendingWriteStore {
+  /** Inserts the pending write while the person holds fewer than `maxPending` live ones (`conflict`, `pending-cap`). */
+  create(
+    input: NewPendingWrite,
+    now: number,
+    opts: { maxPending: number } & MutationOptions,
+  ): Promise<PendingWriteRecord>;
+  /** The write, only for the person (and token, workspace) it was proposed for. */
+  get(id: string, scope: PendingWriteScope): Promise<PendingWriteRecord | undefined>;
+  /** The person's writes still waiting for a decision (status pending, not expired), newest first, at most `limit`. */
+  listPending(userId: string, now: number, limit?: number): Promise<readonly PendingWriteRecord[]>;
+  /**
+   * `approve`: pending → approved while it is the person's and not expired, charging BOTH daily windows in the same
+   * batch (`wg:<grantId>` and `wd:`), and only when both have room. `decline`: pending → declined (no charge).
+   */
+  decide(
+    id: string,
+    scope: PendingWriteScope,
+    decision: 'approve' | 'decline',
+    via: 'client' | 'panel',
+    now: number,
+    limits: WriteLimits,
+    opts?: MutationOptions,
+  ): Promise<PendingDecision>;
+  /**
+   * approved → executing while the fingerprint matches and it has not expired, with `opts.audit` (the `write.intent`
+   * row) in the same batch: no row, no claim.
+   */
+  claim(
+    id: string,
+    scope: PendingWriteScope,
+    fingerprint: string,
+    now: number,
+    opts: { readonly audit: NewAuditRecord },
+  ): Promise<PendingClaim>;
+  /** executing → done with the outcome; the audit row (`write.outcome`) in the same batch. Returns whether it applied. */
+  finish(
+    id: string,
+    scope: PendingWriteScope,
+    outcome: PendingWriteOutcome,
+    errorCode: string | null,
+    now: number,
+    opts?: MutationOptions,
+  ): Promise<boolean>;
+  /** Deletes writes that ended (or expired) more than 24 hours ago, at most `max` per call; returns how many. */
+  purge(now: number, max: number): Promise<number>;
+  /** What is left of the two daily allowances. */
+  remaining(limits: WriteLimits, now: number): Promise<WriteAllowanceLeft>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -761,17 +919,25 @@ export interface Storage {
     delete(id: string, opts?: MutationOptions): Promise<void>;
   };
   readonly workspaces: {
-    create(
-      input: Omit<WorkspaceRecord, 'id' | 'createdAt'>,
-      now: number,
-      opts?: MutationOptions,
-    ): Promise<WorkspaceRecord>;
+    create(input: NewWorkspace, now: number, opts?: MutationOptions): Promise<WorkspaceRecord>;
     get(id: string): Promise<WorkspaceRecord | undefined>;
     bySlug(slug: string): Promise<WorkspaceRecord | undefined>;
     list(page?: PageRequest): Promise<Page<WorkspaceRecord>>;
     update(
       id: string,
-      patch: Partial<Pick<WorkspaceRecord, 'name' | 'groups' | 'customerData' | 'accounting' | 'locale'>>,
+      patch: Partial<
+        Pick<
+          WorkspaceRecord,
+          | 'name'
+          | 'groups'
+          | 'customerData'
+          | 'accounting'
+          | 'locale'
+          | 'writes'
+          | 'writesExperimental'
+          | 'approvalPolicy'
+        >
+      >,
       opts?: MutationOptions,
     ): Promise<WorkspaceRecord>;
     /** Deletes its grants and revokes its device tokens in the same batch. */
@@ -779,16 +945,12 @@ export interface Storage {
   };
   readonly grants: {
     /** Conflict when the user already has a grant on the workspace. */
-    create(
-      input: Omit<GrantRecord, 'id' | 'createdAt'>,
-      now: number,
-      opts?: MutationOptions,
-    ): Promise<GrantRecord>;
+    create(input: NewGrant, now: number, opts?: MutationOptions): Promise<GrantRecord>;
     get(id: string): Promise<GrantRecord | undefined>;
     list(page?: PageRequest & { workspaceId?: string; userId?: string }): Promise<Page<GrantRecord>>;
     update(
       id: string,
-      patch: Partial<Pick<GrantRecord, 'groups' | 'customerData' | 'accounting'>> & {
+      patch: Partial<Pick<GrantRecord, 'groups' | 'customerData' | 'accounting' | 'writes'>> & {
         shopIds?: readonly number[] | null;
       },
       opts?: MutationOptions,
@@ -801,11 +963,7 @@ export interface Storage {
      * With `maxLive`, the token is made only while the user holds fewer live tokens of this kind, counted in the
      * same statement as the insert; otherwise `StorageError('conflict')` and no audit row.
      */
-    create(
-      input: Omit<TokenRecord, 'id' | 'createdAt' | 'revokedAt' | 'lastUsedAt'>,
-      now: number,
-      opts?: MutationOptions & { maxLive?: number },
-    ): Promise<TokenRecord>;
+    create(input: NewToken, now: number, opts?: MutationOptions & { maxLive?: number }): Promise<TokenRecord>;
     get(id: string): Promise<TokenRecord | undefined>;
     byHash(hash: string): Promise<TokenRecord | undefined>;
     list(
@@ -895,6 +1053,8 @@ export interface Storage {
   /** OAuth for MCP clients (ADR-0023). */
   readonly oauth: OAuthStore;
   readonly limits: LimitStore;
+  /** Pending writes of opt-in writes (ADR-0024). */
+  readonly pendingWrites: PendingWriteStore;
   /** Key-value settings of the server (audit retention days, owner bootstrapped). */
   readonly settings: {
     get(key: string): Promise<string | undefined>;

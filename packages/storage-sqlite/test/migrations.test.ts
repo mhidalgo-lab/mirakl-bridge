@@ -38,6 +38,7 @@ describe('migrations', () => {
         'oauth_clients',
         'oauth_codes',
         'oauth_tokens',
+        'pending_writes',
         'schema_migrations',
         'sessions',
         'settings',
@@ -132,18 +133,38 @@ describe('migrations', () => {
     };
     const s = createSqlStorage(d);
     expect(await s.migrate()).toEqual({ from: 2, to: SCHEMA_VERSION });
-    expect(await d.all({ sql: 'SELECT * FROM workspaces ORDER BY id' })).toEqual(before.workspaces);
+    // step 5 added the write switches (all off) to workspaces, grants and tokens
+    const wsAfter = await d.all({ sql: 'SELECT * FROM workspaces ORDER BY id ASC' });
+    expect(
+      wsAfter.map((w) => ({
+        ...w,
+        writes: undefined,
+        writes_experimental: undefined,
+        approval_policy: undefined,
+      })),
+    ).toEqual(
+      before.workspaces.map((w) => ({
+        ...w,
+        writes: undefined,
+        writes_experimental: undefined,
+        approval_policy: undefined,
+      })),
+    );
+    expect(wsAfter.map((w) => [w['writes'], w['writes_experimental'], w['approval_policy']])).toEqual([
+      [0, 0, 'panel'],
+      [0, 0, 'panel'],
+    ]);
     // grants gained a column (credential_id, NULL): the old columns are unchanged.
     // (a different text from the one read before: the driver caches prepared statements by SQL text)
     const grants = await d.all({ sql: 'SELECT * FROM grants ORDER BY id ASC' });
-    expect(grants.map((g) => ({ ...g, credential_id: undefined }))).toEqual(
-      before.grants.map((g) => ({ ...g, credential_id: undefined })),
+    expect(grants.map((g) => ({ ...g, credential_id: undefined, writes: undefined }))).toEqual(
+      before.grants.map((g) => ({ ...g, credential_id: undefined, writes: undefined })),
     );
     expect(grants.map((g) => g['credential_id'])).toEqual([null, null]);
     // tokens gained a column in step 4 (oauth_client_id, NULL): the old columns are unchanged.
     const tokens = await d.all({ sql: 'SELECT * FROM tokens ORDER BY id ASC' });
-    expect(tokens.map((t) => ({ ...t, oauth_client_id: undefined }))).toEqual(
-      before.tokens.map((t) => ({ ...t, oauth_client_id: undefined })),
+    expect(tokens.map((t) => ({ ...t, oauth_client_id: undefined, writes: undefined }))).toEqual(
+      before.tokens.map((t) => ({ ...t, oauth_client_id: undefined, writes: undefined })),
     );
     expect(tokens.map((t) => t['oauth_client_id'])).toEqual([null]);
     expect(await d.all({ sql: 'PRAGMA foreign_key_check' })).toEqual([]);

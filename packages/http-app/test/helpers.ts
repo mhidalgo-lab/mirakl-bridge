@@ -43,7 +43,12 @@ export interface Harness {
   seed(options?: SeedOptions): Promise<Seeded>;
   request(path: string, init?: RequestInit): Promise<Response>;
   mcp(path: string, token: string, body: unknown, headers?: Record<string, string>): Promise<Response>;
-  connect(seeded: Seeded, era: 'legacy' | 'modern', headers?: Record<string, string>): Promise<Client>;
+  connect(
+    seeded: Seeded,
+    era: 'legacy' | 'modern',
+    headers?: Record<string, string>,
+    client?: { capabilities?: object; configure?: (client: Client) => void },
+  ): Promise<Client>;
 }
 
 export interface SeedOptions {
@@ -59,7 +64,29 @@ export interface SeedOptions {
   readonly shopIds?: readonly number[];
   readonly email?: string;
   readonly authKind?: 'bearer' | 'api-key' | 'oauth2';
+  /**
+   * The write switches of the rows (ADR-0024). `true`: workspace, experimental, grant and token all on. An object turns
+   * each one on or off (default on); `policy` is the workspace's approval policy.
+   */
+  readonly writes?:
+    | boolean
+    | {
+        readonly workspace?: boolean;
+        readonly experimental?: boolean;
+        readonly grant?: boolean;
+        readonly token?: boolean;
+        readonly policy?: 'panel' | 'client';
+      };
 }
+
+/** The deployment's write switches on, with the default limits (ADR-0024). */
+export const WRITES_ON: NonNullable<AppConfig['writes']> = {
+  enabled: true,
+  experimental: true,
+  limitPerGrant: 20,
+  limitPerDeployment: 200,
+  priceChangePct: 20,
+};
 
 export interface Seeded {
   readonly token: string;
@@ -178,8 +205,16 @@ export async function harness(
           now,
         );
       }
+      const w = o.writes === undefined || o.writes === false ? undefined : o.writes === true ? {} : o.writes;
       const workspace = await storage.workspaces.create(
         {
+          ...(w === undefined
+            ? {}
+            : {
+                writes: w.workspace !== false,
+                writesExperimental: w.experimental !== false,
+                approvalPolicy: (w as { policy?: 'panel' | 'client' }).policy ?? 'panel',
+              }),
           slug,
           name: slug,
           mode,
@@ -203,6 +238,7 @@ export async function harness(
           groups: o.grantGroups ?? o.groups ?? ALL,
           customerData: o.grantCustomerData ?? o.customerData ?? false,
           accounting: o.grantAccounting ?? o.accounting ?? false,
+          ...(w === undefined ? {} : { writes: w.grant !== false }),
           ...(o.shopIds === undefined ? {} : { shopIds: o.shopIds }),
         },
         now,
@@ -216,6 +252,7 @@ export async function harness(
           name: 'laptop',
           hash: await hashToken(token),
           expiresAt: now + 90 * 86_400_000,
+          ...(w === undefined ? {} : { writes: w.token !== false }),
         },
         now,
       );
@@ -233,16 +270,17 @@ export async function harness(
         body: JSON.stringify(body),
       });
     },
-    async connect(seeded, era, headers = {}) {
+    async connect(seeded, era, headers = {}, extra = {}) {
       const transport = new StreamableHTTPClientTransport(new URL(`${PUBLIC_URL}/w/${seeded.slug}/mcp`), {
         fetch: (input, init) =>
           Promise.resolve(app.request(input instanceof Request ? input : String(input), init)),
         requestInit: { headers: { authorization: `Bearer ${seeded.token}`, ...headers } },
       });
-      const client = new Client(
-        { name: 'test', version: '0.0.0' },
-        era === 'modern' ? { versionNegotiation: { mode: 'auto' } } : {},
-      );
+      const client = new Client({ name: 'test', version: '0.0.0' }, {
+        ...(extra.capabilities === undefined ? {} : { capabilities: extra.capabilities }),
+        ...(era === 'modern' ? { versionNegotiation: { mode: 'auto' as const } } : {}),
+      } as ConstructorParameters<typeof Client>[1]);
+      extra.configure?.(client);
       await client.connect(transport);
       return client;
     },
