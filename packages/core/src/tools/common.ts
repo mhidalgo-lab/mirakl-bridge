@@ -202,6 +202,11 @@ export const ARGUMENT_VOCABULARY: readonly string[] = Object.freeze([
   'shop_name',
   // Phase 7 (writes, ADR-0024).
   'approval_id',
+  'body',
+  'to',
+  'line_id',
+  'reason_code',
+  'offers',
 ]);
 
 /** The connection a call runs in, refusing one whose role the tool does not support. */

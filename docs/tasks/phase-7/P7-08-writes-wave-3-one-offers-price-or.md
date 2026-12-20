@@ -1,7 +1,7 @@
 ---
 id: P7-08
 title: Writes wave 3: one offer's price or stock
-status: todo
+status: done
 priority: medium
 depends: [P7-06]
 adr: []

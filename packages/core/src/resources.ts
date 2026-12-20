@@ -214,6 +214,10 @@ export const TOOL_OPERATIONS: Readonly<Record<string, readonly string[]>> = Obje
   report_import_triage: ['P51', 'OF04', 'PRI02', 'P44', 'P47', 'OF03', 'PRI03', 'S20'],
   // Writes (ADR-0024).
   confirm_order_shipment: ['OR11', 'OR24'],
+  reply_to_thread: ['M10', 'M12'],
+  open_order_incident: ['OR11', 'RE01', 'OR62'],
+  close_order_incident: ['OR11', 'RE01', 'OR63'],
+  update_offers: ['OF22', 'OF24'],
 });
 
 /** Defined operations no tool calls yet (the glossary lists them only for a caller who holds every tool). */
@@ -222,10 +226,6 @@ export const UNUSED_OPERATIONS: readonly string[] = Object.freeze([
   // Write operations whose tools come in the next steps of Phase 7.
   'OR21',
   'OR23',
-  'M12',
-  'OR62',
-  'OR63',
-  'OF24',
 ]);
 
 const opRows = (ops: readonly Operation[]): string =>

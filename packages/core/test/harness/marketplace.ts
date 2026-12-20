@@ -510,6 +510,7 @@ export const REASONS: readonly Record<string, unknown>[] = [
   { code: 'OUT_OF_STOCK', label: 'Out of stock', type: 'ORDER_REFUSAL', shop_right: true },
   { code: 'DAMAGED', label: 'Item arrived damaged', type: 'INCIDENT_OPEN', shop_right: false },
   { code: 'CUSTOMER_REQUEST', label: 'Customer request', type: 'REFUND', shop_right: true },
+  { code: 'RESOLVED', label: 'Issue resolved with the customer', type: 'INCIDENT_CLOSE', shop_right: true },
 ];
 
 export const PRODUCT_IMPORTS: readonly Record<string, unknown>[] = [

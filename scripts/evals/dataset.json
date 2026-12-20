@@ -290,6 +290,51 @@
       "q": "Confirm the shipment of my order now that the parcel left the warehouse",
       "tool": "confirm_order_shipment",
       "writes": true
+    },
+    {
+      "q": "Post a reply in the message thread a1f0c3e2-0003-4b7a-9c11-000000000003 saying the document is uploaded",
+      "tool": "reply_to_thread",
+      "writes": true
+    },
+    {
+      "q": "Post a reply to the customer in that thread: a replacement tent ships tomorrow",
+      "tool": "reply_to_thread",
+      "writes": true
+    },
+    {
+      "q": "Open an incident on line ORD-1001-A-1 because the item arrived damaged",
+      "tool": "open_order_incident",
+      "writes": true
+    },
+    {
+      "q": "Report a problem with the delivered order line ORD-1001-A-1, reason damaged goods",
+      "tool": "open_order_incident",
+      "writes": true
+    },
+    {
+      "q": "Close the incident on order line ORD-1004-A-1, the issue was resolved",
+      "tool": "close_order_incident",
+      "writes": true
+    },
+    {
+      "q": "Settle the dispute: close the incident on line ORD-1004-A-1",
+      "tool": "close_order_incident",
+      "writes": true
+    },
+    {
+      "q": "Update the price and quantity of offer 3002",
+      "tool": "update_offers",
+      "writes": true
+    },
+    {
+      "q": "Set the quantity of offers 3001 and 3002 to zero, we are out of stock",
+      "tool": "update_offers",
+      "writes": true
+    },
+    {
+      "q": "Change the price of offer 3001, up 10 percent",
+      "tool": "update_offers",
+      "writes": true
     }
   ]
 }

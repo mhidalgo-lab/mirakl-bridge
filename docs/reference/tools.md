@@ -31,6 +31,10 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | filter | 4 |
 | [`report_what_changed`](#report_what_changed) | reports | operator, seller | filter | 6 |
 | [`confirm_order_shipment`](#confirm_order_shipment) | writes | operator, seller | check | 3 |
+| [`reply_to_thread`](#reply_to_thread) | writes | operator, seller | check | 2 |
+| [`open_order_incident`](#open_order_incident) | writes | operator, seller | check | 4 |
+| [`close_order_incident`](#close_order_incident) | writes | operator, seller | check | 4 |
+| [`update_offers`](#update_offers) | writes | seller | check | 11 |
 
 ## whoami
 
@@ -353,4 +357,50 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 |---|---|---|---|
 | `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
 | `order_id` | string | yes | The order to confirm as shipped (one seller order, e.g. ORD-1001-A). |
+| `approval_id` | string |  | Only when calling again after a person approved this change on the approval page: the approval_id the first call returned. Leave it out on the first call. |
+
+## reply_to_thread
+
+**Reply in a message thread.** Experimental (unverified on a real Mirakl instance). Post one reply in a message thread (Mirakl M12) to the given recipient types; the approver sees your text verbatim. Replying to a CUSTOMER needs customer data on for the connection. No attachments. get_thread shows the thread first. Nothing is sent until a person approves this exact change: the client asks them to confirm, or the call returns an approval link; never approve on their behalf. Up to 2 Mirakl requests: read the thread, the write.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
+| `thread_id` | string | yes | Thread id as returned by list_threads. |
+| `body` | string | yes | The exact reply text, sent as written (1 to 5000 characters). |
+| `to` | array | yes | Who receives the reply: OPERATOR, SHOP and/or CUSTOMER. |
+| `approval_id` | string |  | Only when calling again after a person approved this change on the approval page: the approval_id the first call returned. Leave it out on the first call. |
+
+## open_order_incident
+
+**Open an incident on an order line.** Experimental (unverified on a real Mirakl instance). Raise a problem report (Mirakl OR62) on one shipped or delivered order line, e.g. damaged goods, with an INCIDENT_OPEN reason code from list_reference_data (kind reasons). Nothing is sent until a person approves this exact change: the client asks them to confirm, or the call returns an approval link; never approve on their behalf. Up to 4 Mirakl requests: order, reasons, write, read back.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
+| `order_id` | string | yes | The order the line belongs to (one seller order, e.g. ORD-1004-A). |
+| `line_id` | string | yes | The order line id, e.g. ORD-1004-A-1; get_order lists them. |
+| `approval_id` | string |  | Only when calling again after a person approved this change on the approval page: the approval_id the first call returned. Leave it out on the first call. |
+| `reason_code` | string | yes | A INCIDENT_OPEN reason code; list_reference_data kind reasons lists them. |
+
+## close_order_incident
+
+**Close an incident on an order line.** Experimental (unverified on a real Mirakl instance). Settle a dispute (Mirakl OR63): close the incident of a line in INCIDENT_OPEN, giving a closing code (list_reference_data). Nothing is sent until a person approves this exact change: the client asks them to confirm, or the call returns an approval link; never approve on their behalf. At most 4 requests.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
+| `order_id` | string | yes | The order the line belongs to (one seller order, e.g. ORD-1004-A). |
+| `line_id` | string | yes | The order line id, e.g. ORD-1004-A-1; get_order lists them. |
+| `approval_id` | string |  | Only when calling again after a person approved this change on the approval page: the approval_id the first call returned. Leave it out on the first call. |
+| `reason_code` | string | yes | A INCIDENT_CLOSE reason code; list_reference_data kind reasons lists them. |
+
+## update_offers
+
+**Update offer price, quantity or state.** Experimental (unverified on a real Mirakl instance). Change the price, quantity or state of up to 10 of the shop's offers by offer_id (Mirakl OF24, seller only; never deletes). Each offer is read first and sent back whole; fields Mirakl's read does not return may be reset. A large price change or a quantity set to 0 needs its own confirmation. Asynchronous: get_import_status (kind offers) tracks it. Nothing is sent until a person approves this exact change: the client asks them to confirm, or the call returns an approval link; never approve on their behalf. Cold call: up to 11 Mirakl requests.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
+| `offers` | array | yes | 1 to 10 offers, each by offer_id with the new price, quantity and/or state_code. |
 | `approval_id` | string |  | Only when calling again after a person approved this change on the approval page: the approval_id the first call returned. Leave it out on the first call. |
