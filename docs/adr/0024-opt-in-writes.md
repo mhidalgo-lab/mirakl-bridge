@@ -58,8 +58,10 @@ and the core runner is the only code that sends its request. One call goes throu
    state, unknown line), and build the exact request (operation, path, body) and a preview: the state before and
    after, in our words, with upstream values quoted. Shop scope (ADR-0018) applies as for reads.
 2. **Propose.** A pending write is stored (team server: in storage; stdio: in memory) with a random id, the caller
-   (person, token, workspace, connection), the tool, the request, a SHA-256 fingerprint of the canonical request and
-   an expiry of 10 minutes. Nothing is charged and nothing is sent.
+   (person, token, workspace, connection), the tool, the request, a SHA-256 fingerprint and an expiry of 10 minutes.
+   The fingerprint covers the canonical request (tool, connection, credential, instance, operation, path, query, body)
+   and what the person is shown (the changes and the extra confirmations). At most 5 proposals wait for an answer per
+   person (stdio: per process). Nothing is charged and nothing is sent.
 3. **Approve.** A person approves that one pending write:
    - **client**: an MCP form elicitation (`input_required`, protocol 2026-07-28; the SDK's shim serves 2025-era
      stdio sessions) shows the preview and asks for `approve: true`; risky changes (below) add their own
@@ -69,9 +71,10 @@ and the core runner is the only code that sends its request. One call goes throu
      link and an `approval_id` in the tool result and call the tool again with it after the person approves.
    Each workspace chooses `approvalPolicy`: `panel` (default) or `client` (elicitation when the client can, the panel
    otherwise). stdio has no panel: a client that cannot elicit cannot write, and `whoami` says so in advance.
-4. **Execute.** The runner plans again and refuses if the fingerprint differs from the approved one (the state or the
-   arguments changed). It then claims the approval (approved → executing, one guarded write), charges the limiter and
-   writes the **intent** audit row in the same step (no row, no request), sends exactly one request (writes are never
+   Approving charges the daily allowances (both, in one step; refused when either is used up).
+4. **Execute.** The runner plans again and refuses if the fingerprint differs from the approved one (the arguments
+   changed, or the marketplace moved so the preview would differ). It then claims the approval (approved → executing,
+   one guarded write) and writes the **intent** audit row in the same step (no row, no request), sends exactly one request (writes are never
    retried), and records the **outcome**: `ok`, `error` (Mirakl refused; nothing changed) or `unknown` (timeout,
    network failure or 5xx after sending: the agent must read the state back before trying again). The approval is
    used up whatever the outcome.
@@ -82,9 +85,16 @@ bound to one attempt: it cannot be replayed, used by another person or token, or
 
 **Risky changes.** `update_offers` changes at most 10 offers per call. A price change above
 `MB_WRITE_PRICE_CHANGE_PCT` (default 20 %) or a quantity going to zero is flagged in the preview and needs its own
-confirmation field. OF24 replaces every field of an offer: the runner reads the offer (OF22), sends every field it read
-back with only the changed ones replaced, refuses `delete`, and says in the preview and the description that fields
-the read does not return are reset by Mirakl. The import id OF24 returns is shown; OF02 tracks it.
+confirmation field (`MB_WRITE_PRICE_CHANGE_PCT` is 1 to 50, so a deep cut always asks). OF24 replaces every field of
+an offer: the tool reads the offer (OF22), sends back the known fields it read with only price, quantity or state
+replaced (the base price, never an applicable or discounted one), refuses an offer whose required fields it cannot
+rebuild, never sends `delete`, and says in the preview and the description that other fields may be reset by Mirakl.
+The import id OF24 returns is shown; `get_import_status` tracks it. With 10 offers a call can cost 11 requests: on the
+Worker's Free plan, whose write ceiling is 4, `update_offers` is hidden and `whoami` says why.
+
+**Reply text.** `reply_to_thread` shows the reply verbatim in the approval and sends exactly that text: a reply the
+approval could not show as sent (control, bidirectional or zero-width characters, carriage returns, envelope markers)
+is refused before anything is proposed. A customer recipient needs the customer-data switch.
 
 **Limits** (P7-04). Approved writes per grant per day (`MB_WRITE_LIMIT_GRANT`, default 20) and per deployment per day
 (`MB_WRITE_LIMIT_DEPLOYMENT`, default 200), kept in storage; stdio has one in-memory allowance per process

@@ -1,7 +1,7 @@
 ---
 id: P7-01
 title: ADR: opt-in writes
-status: todo
+status: done
 priority: high
 depends: [P2-18]
 adr: [0010]

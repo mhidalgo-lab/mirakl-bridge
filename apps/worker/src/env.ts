@@ -264,7 +264,7 @@ function writesFrom(env: WorkerEnv, plan: PlanPreset): WritesConfig {
       'MB_WRITE_PRICE_CHANGE_PCT',
       text(env, 'MB_WRITE_PRICE_CHANGE_PCT'),
       DEFAULT_WRITE_PRICE_CHANGE_PCT,
-      1000,
+      50,
     ),
   };
 }

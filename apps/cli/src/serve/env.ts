@@ -181,7 +181,7 @@ function writesFrom(env: Env): WritesConfig {
       'MB_WRITE_PRICE_CHANGE_PCT',
       env['MB_WRITE_PRICE_CHANGE_PCT'],
       DEFAULT_WRITE_PRICE_CHANGE_PCT,
-      1000,
+      50,
     ),
   };
 }

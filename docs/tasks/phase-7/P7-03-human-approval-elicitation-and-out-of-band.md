@@ -1,7 +1,7 @@
 ---
 id: P7-03
 title: Human approval: elicitation and out-of-band page
-status: todo
+status: done
 priority: high
 depends: [P7-02, P4-02]
 adr: []

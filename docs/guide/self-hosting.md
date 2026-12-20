@@ -761,7 +761,7 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_WRITES_EXPERIMENTAL` | `true` accepts that writes are unverified on a real Mirakl instance; needed besides `MB_WRITES` while they are | `false` |
 | `MB_WRITE_LIMIT_GRANT` | approved writes per grant and day (1 to 1000) | `20` |
 | `MB_WRITE_LIMIT_DEPLOYMENT` | approved writes per server and day (1 to 10000) | `200` |
-| `MB_WRITE_PRICE_CHANGE_PCT` | a price change above this percentage needs its own confirmation (1 to 1000) | `20` |
+| `MB_WRITE_PRICE_CHANGE_PCT` | a price change above this percentage needs its own confirmation (1 to 50) | `20` |
 
 The sign-in settings are explained in the [admin panel guide](admin-panel.md#settings-reference), the OAuth settings in
 [Connecting with OAuth](oauth.md#settings).

@@ -168,15 +168,15 @@ Needs an ADR that supersedes ADR-0010 for the write kinds listed here. Refunds, 
 
 | ID | Task | Priority | Depends on | Status |
 |---|---|---|---|---|
-| P7-01 | [ADR: opt-in writes](tasks/phase-7/P7-01-adr-opt-in-writes.md) | high | P2-18 | todo |
-| P7-02 | [Write framework](tasks/phase-7/P7-02-write-framework.md) | high | P7-01 | todo |
-| P7-03 | [Human approval: elicitation and out-of-band page](tasks/phase-7/P7-03-human-approval-elicitation-and-out-of-band.md) | high | P7-02, P4-02 | todo |
-| P7-04 | [Deployment-wide write limiter](tasks/phase-7/P7-04-deployment-wide-write-limiter.md) | high | P7-02 | todo |
+| P7-01 | [ADR: opt-in writes](tasks/phase-7/P7-01-adr-opt-in-writes.md) | high | P2-18 | done |
+| P7-02 | [Write framework](tasks/phase-7/P7-02-write-framework.md) | high | P7-01 | done |
+| P7-03 | [Human approval: elicitation and out-of-band page](tasks/phase-7/P7-03-human-approval-elicitation-and-out-of-band.md) | high | P7-02, P4-02 | done |
+| P7-04 | [Deployment-wide write limiter](tasks/phase-7/P7-04-deployment-wide-write-limiter.md) | high | P7-02 | done |
 | P7-05 | [OAuth write scope](tasks/phase-7/P7-05-oauth-write-scope.md) | medium | P7-02, P5-09 | todo |
-| P7-06 | [Writes wave 1: order flow](tasks/phase-7/P7-06-writes-wave-1-order-flow.md) | high | P7-03, P7-04 | todo |
-| P7-07 | [Writes wave 2: messages and incidents](tasks/phase-7/P7-07-writes-wave-2-messages-and-incidents.md) | medium | P7-06 | todo |
-| P7-08 | [Writes wave 3: one offer's price or stock](tasks/phase-7/P7-08-writes-wave-3-one-offers-price-or.md) | medium | P7-06 | todo |
-| P7-09 | [Write verification on a writable instance](tasks/phase-7/P7-09-write-verification-on-a-writable-instance.md) | high | P7-06, P7-07, P7-08 | todo |
+| P7-06 | [Writes wave 1: order flow](tasks/phase-7/P7-06-writes-wave-1-order-flow.md) | high | P7-03, P7-04 | done |
+| P7-07 | [Writes wave 2: messages and incidents](tasks/phase-7/P7-07-writes-wave-2-messages-and-incidents.md) | medium | P7-06 | done |
+| P7-08 | [Writes wave 3: one offer's price or stock](tasks/phase-7/P7-08-writes-wave-3-one-offers-price-or.md) | medium | P7-06 | done |
+| P7-09 | [Write verification on a writable instance](tasks/phase-7/P7-09-write-verification-on-a-writable-instance.md) | high | P7-06, P7-07, P7-08 | blocked |
 | P7-10 | [Write docs, threat model and Phase 7 review](tasks/phase-7/P7-10-write-docs-threat-model-and-phase-7.md) | high | P7-09 | todo |
 
 ### Phase 8: Power features
