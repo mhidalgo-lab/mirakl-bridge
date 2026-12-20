@@ -159,6 +159,8 @@ export interface ToolContext {
    * request.
    */
   readonly writes?: WriteApprovals;
+  /** What this client can show for an approval, filled by the MCP layer on every call (`whoami` reports it). */
+  readonly clientElicitation?: { readonly form: boolean; readonly url: boolean };
 }
 
 export function freezeContext(ctx: ToolContext): ToolContext {
