@@ -2,12 +2,12 @@
 // Shop allowlist (ADR-0018): every tool against {no allowlist, allowlist with the shop, without it, with several}.
 import { describe, expect, it } from 'vitest';
 import {
-  CORE_TOOLS,
   type Connection,
   connectionProblems,
   describeConnection,
   ErrorCode,
   makeConnection,
+  READ_TOOLS,
   Secret,
   ToolRegistry,
 } from '../src/index.ts';
@@ -42,7 +42,7 @@ async function run(
 ) {
   const t: Connected = await connect(fake, [operatorWith(allowlist)], { now: NOW });
   const result = await t.call(tool, args);
-  const def = CORE_TOOLS.find((d) => d.name === tool);
+  const def = READ_TOOLS.find((d) => d.name === tool);
   // Declared cost is a ceiling, with or without an allowlist.
   expect(fake.apiRequests.length).toBeLessThanOrEqual(def?.cost ?? 0);
   return { result, fake };
@@ -411,7 +411,7 @@ describe('hidden tools', () => {
 
   it('are exactly the list tools that cannot be filtered by shop', () => {
     expect(
-      CORE_TOOLS.filter((t) => t.shopScope === 'hidden')
+      READ_TOOLS.filter((t) => t.shopScope === 'hidden')
         .map((t) => t.name)
         .sort(),
     ).toEqual([...HIDDEN].sort());
@@ -419,10 +419,10 @@ describe('hidden tools', () => {
 
   it('are not selected when the caller is shop scoped, and everything else still is', () => {
     const r = new ToolRegistry();
-    for (const t of CORE_TOOLS) r.register(t);
+    for (const t of READ_TOOLS) r.register(t);
     const scoped = r.select({ shopScoped: true }).map((t) => t.name);
     for (const h of HIDDEN) expect(scoped).not.toContain(h);
-    expect(scoped).toHaveLength(CORE_TOOLS.length - HIDDEN.length);
+    expect(scoped).toHaveLength(READ_TOOLS.length - HIDDEN.length);
     expect(r.select().map((t) => t.name)).toEqual(expect.arrayContaining(HIDDEN));
     expect(r.select({ shopScoped: false }).map((t) => t.name)).toEqual(expect.arrayContaining(HIDDEN));
   });
@@ -529,8 +529,8 @@ describe('every tool is covered', () => {
       'list_value_lists',
       'list_reference_data',
     ]);
-    expect(CORE_TOOLS.map((t) => t.name).filter((n) => !covered.has(n))).toEqual([]);
-    for (const t of CORE_TOOLS) {
+    expect(READ_TOOLS.map((t) => t.name).filter((n) => !covered.has(n))).toEqual([]);
+    for (const t of READ_TOOLS) {
       const spec = FILTER.some((f) => f.tool === t.name)
         ? 'filter'
         : CHECK.some((c) => c.tool === t.name)

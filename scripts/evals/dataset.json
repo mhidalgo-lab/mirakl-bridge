@@ -280,6 +280,16 @@
     {
       "q": "What was updated since Monday morning across the marketplace?",
       "tool": "report_what_changed"
+    },
+    {
+      "q": "Mark order ORD-1002-A as shipped",
+      "tool": "confirm_order_shipment",
+      "writes": true
+    },
+    {
+      "q": "Confirm the shipment of my order now that the parcel left the warehouse",
+      "tool": "confirm_order_shipment",
+      "writes": true
     }
   ]
 }

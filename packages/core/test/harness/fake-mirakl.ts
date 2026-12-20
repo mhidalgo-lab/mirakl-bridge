@@ -68,6 +68,11 @@ export interface FakeOptions {
    * whitespace-only line and a price with a thousands separator), `no-shop` (no shop columns at all).
    */
   readonly exportStyle?: 'plain' | 'renamed' | 'no-shop';
+  /**
+   * Answer every write (PUT/POST) with this HTTP status instead of applying it (write outcome tests: 400 refused,
+   * 504 unknown).
+   */
+  readonly writeStatus?: number;
 }
 
 const INVOICE_TYPES = ['AUTO_INVOICE', 'AUTO_INVOICE_V2', 'MANUAL_INVOICE', 'MANUAL_CREDIT'];
@@ -80,14 +85,35 @@ const json = (body: unknown, status = 200): Response =>
 const csv = (list: string | null): string[] | undefined =>
   list === null || list === '' ? undefined : list.split(',').map((s) => s.trim());
 
+/** A write the fake applied: method, path (without /api), query and the parsed JSON body (or multipart part). */
+export interface AppliedWrite {
+  readonly method: string;
+  readonly path: string;
+  readonly query: URLSearchParams;
+  readonly body: unknown;
+}
+
+type Mutable = Record<string, unknown>;
+
 export class FakeMirakl {
   readonly requests: RecordedRequest[] = [];
+  /** Writes answered with success, in order (ADR-0024 tests). */
+  readonly writes: AppliedWrite[] = [];
+  /** Orders as changed by writes; starts as a deep copy of the marketplace's orders. */
+  readonly #orders: Mutable[] = structuredClone(ORDERS) as Mutable[];
   readonly #opts: FakeOptions;
   #failures = 0;
   tokenExchanges = 0;
 
   constructor(options: FakeOptions = {}) {
     this.#opts = options;
+  }
+
+  /** Changes an order's state as if someone acted elsewhere (write tests: the state moved after an approval). */
+  setOrderState(orderId: string, state: string): void {
+    const o = this.#orders.find((x) => x['order_id'] === orderId);
+    if (o === undefined) throw new Error(`no order ${orderId}`);
+    o['order_state'] = state;
   }
 
   /** API requests only (not token exchanges). */
@@ -137,7 +163,9 @@ export class FakeMirakl {
 
     if (input === FAKE_TOKEN_URL) return this.#token(body);
     if (!input.startsWith(FAKE_API_BASE)) return json({ message: 'unknown host' }, 404);
-    if ((init.method ?? 'GET') !== 'GET') return json({ message: 'Method not allowed' }, 405);
+    const method = init.method ?? 'GET';
+    if (method !== 'GET' && method !== 'PUT' && method !== 'POST')
+      return json({ message: 'Method not allowed' }, 405);
     if (this.#opts.status !== undefined) return json({ message: 'forced status' }, this.#opts.status);
     if ((this.#opts.failFirst ?? 0) > this.#failures) {
       this.#failures++;
@@ -150,6 +178,22 @@ export class FakeMirakl {
     const who = this.#who(headers['authorization']);
     if (who === undefined) return json({ status: 401, message: 'Unauthorized' }, 401);
     if (this.#opts.missing?.includes(path)) return json({ status: 404, message: 'Not found' }, 404);
+    if (method !== 'GET') {
+      if (this.#opts.writeStatus !== undefined)
+        return json(
+          { status: this.#opts.writeStatus, message: 'forced write status' },
+          this.#opts.writeStatus,
+        );
+      let parsed: unknown = null;
+      try {
+        parsed = await this.#writeBody(init.body);
+      } catch {
+        return json({ status: 400, message: 'Unreadable body' }, 400);
+      }
+      const answer = this.#write(method, path, url.searchParams, parsed, who);
+      if (answer.ok) this.writes.push({ method, path, query: url.searchParams, body: parsed });
+      return answer;
+    }
     const response = this.#route(path, url.searchParams, who);
     return this.#opts.empty === true ? this.#emptied(path, response) : response;
   };
@@ -197,6 +241,54 @@ export class FakeMirakl {
     return undefined;
   }
 
+  /** A write body: JSON text, or the single JSON part of a multipart form; null when there is none. */
+  async #writeBody(body: RequestInit['body']): Promise<unknown> {
+    if (body === undefined || body === null) return null;
+    if (typeof body === 'string') return body === '' ? null : JSON.parse(body);
+    if (body instanceof FormData) {
+      const parts: Record<string, unknown> = {};
+      for (const [name, value] of body.entries())
+        parts[name] = JSON.parse(typeof value === 'string' ? value : await value.text());
+      return parts;
+    }
+    throw new Error('unsupported body');
+  }
+
+  /** The current (possibly written) order the caller may see, or undefined. */
+  #order(id: string, who: NonNullable<Who>): Mutable | undefined {
+    const o = this.#orders.find((x) => x['order_id'] === id);
+    if (o === undefined) return undefined;
+    return who.role === 'operator' || o['shop_id'] === who.shopId ? o : undefined;
+  }
+
+  /**
+   * Write operations (ADR-0024). Each case checks what Mirakl would refuse (unknown order, wrong state) and applies the
+   * change to the fake's state. Cases not written yet answer 501.
+   */
+  #write(method: string, path: string, q: URLSearchParams, body: unknown, who: NonNullable<Who>): Response {
+    const bad = (message: string) => json({ status: 400, message }, 400);
+    const notFound = () => json({ status: 404, message: 'Order not found' }, 404);
+    void q;
+    // ---- OR24: confirm shipment ----
+    let m = /^\/orders\/([^/]+)\/ship$/.exec(path);
+    if (m !== null && method === 'PUT') {
+      const o = this.#order(decodeURIComponent(m[1] ?? ''), who);
+      if (o === undefined) return notFound();
+      if (body !== null) return bad('OR24 takes no body');
+      if (o['order_state'] !== 'SHIPPING')
+        return bad(`Order is in state ${String(o['order_state'])}, not SHIPPING`);
+      o['order_state'] = 'SHIPPED';
+      return new Response(null, { status: 204 });
+    }
+    // ---- OR21: accept or refuse order lines (wave 1) ----
+    // ---- OR23: update tracking (wave 1) ----
+    // ---- M12: reply to a thread (wave 2) ----
+    // ---- OR62 / OR63: open or close an incident (wave 2) ----
+    // ---- OF24: update offers (wave 3) ----
+    m = null;
+    return json({ status: 501, message: `The fake does not implement ${method} ${path}` }, 501);
+  }
+
   #route(path: string, q: URLSearchParams, who: NonNullable<Who>): Response {
     const operator = who.role === 'operator';
     const ownShop = (shopId: unknown) => operator || shopId === (who as { shopId: number }).shopId;
@@ -229,7 +321,7 @@ export class FakeMirakl {
         const updFrom = q.get('start_update_date');
         const updTo = q.get('end_update_date');
         const incident = q.get('has_incident');
-        const rows = this.#poison(ORDERS).filter(
+        const rows = this.#poison(this.#orders).filter(
           (o) =>
             ownShop(o['shop_id']) &&
             (ids === undefined || ids.includes(String(o['order_id']))) &&

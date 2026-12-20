@@ -13,7 +13,7 @@ See ADR-0001 for when an ADR is needed.
 | [0007](0007-typed-operations-no-raw-paths.md) | Typed REST operations; no raw path tool |
 | [0008](0008-output-contract.md) | Output contract and untrusted-data envelope |
 | [0009](0009-budgets-retries-limits.md) | Budgets, retries and limits |
-| [0010](0010-read-only-v1.md) | Read-only v1; writes as an opt-in later phase |
+| [0010](0010-read-only-v1.md) | Read-only v1; writes as an opt-in later phase (superseded for its operations by 0024) |
 | [0011](0011-named-connections.md) | Named connections; secrets as environment references |
 | [0012](0012-team-hosting.md) | Team hosting: self-hosted Node/Docker first, Cloudflare Worker second |
 | [0013](0013-customer-data-opt-in.md) | Customer personal data is opt-in per connection |
@@ -27,3 +27,4 @@ See ADR-0001 for when an ADR is needed.
 | [0021](0021-worker-operations.md) | Worker operations: setup script, first-owner link, scheduled rotation, migration from `serve` |
 | [0022](0022-identity-and-admin-panel.md) | Identity providers, sessions, the admin panel and personal workspaces (Phase 4) |
 | [0023](0023-oauth-for-mcp-clients.md) | OAuth 2.1 for MCP clients: authorization server, CIMD and DCR, consent, devices and tokens (Phase 5) |
+| [0024](0024-opt-in-writes.md) | Opt-in writes, approved by a person (Phase 7) |

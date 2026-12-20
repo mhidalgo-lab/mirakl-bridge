@@ -2,7 +2,7 @@
 // A deterministic stand-in for a model choosing a tool: BM25 over each tool's name, title and description. It is
 // not a model; it catches descriptions that drift so far apart from the questions they answer that even lexical
 // matching fails, and descriptions that start to overlap.
-import { CORE_TOOLS } from '../../packages/core/src/index.ts';
+import { READ_TOOLS, type ToolDefinition } from '../../packages/core/src/index.ts';
 
 const STOP = new Set([
   'the',
@@ -59,9 +59,13 @@ export function ownText(description: string, others: readonly string[]): string 
     .join(' ');
 }
 
-export function corpus(): Doc[] {
-  const names = CORE_TOOLS.map((t) => t.name);
-  return CORE_TOOLS.map((t) => ({
+/**
+ * The router's documents. Default: the read tools, which is what a server offers while writes are off (the default);
+ * write questions are routed over every tool (`CORE_TOOLS`), as a server with writes on lists them all.
+ */
+export function corpus(tools: readonly ToolDefinition[] = READ_TOOLS): Doc[] {
+  const names = tools.map((t) => t.name);
+  return tools.map((t) => ({
     name: t.name,
     terms: tokens(
       `${t.name} ${t.title} ${ownText(

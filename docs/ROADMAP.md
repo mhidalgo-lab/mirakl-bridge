@@ -238,3 +238,4 @@ Named here so the core is designed for them; not created until their phase: `pac
 | 2026-12-11 | First release after the spike; npm name held by a placeholder | pending-decisions/phase-0.md |
 | 2026-12-12 | Phases 2–9 re-cut: identity and OAuth after the Worker, tool breadth parallel to the team platform | ADR-0016 |
 | 2026-12-14 | Phase 6 first; experimental writes if no writable instance; opt-in accounting group; per-tool shop scope; all three write waves | pending-decisions/phase-2.md |
+| 2026-12-19 | Opt-in writes: approval in the client or on the panel, per-workspace policy; offer writes built with extra guards; writes ship experimental | ADR-0024, pending-decisions/phase-7.md |

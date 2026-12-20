@@ -21,16 +21,30 @@ import { USER_AGENT } from '../version.ts';
 import { authorization, forgetToken } from './auth.ts';
 import type { Connection, Role } from './connection.ts';
 import { trimTrailingSlashes } from './endpoints.ts';
-import type { Operation, ParamSpec } from './operations.ts';
+import { isWriteOperation, type Operation, type ParamSpec } from './operations.ts';
 
 export type QueryValue = string | number | boolean | readonly (string | number)[] | undefined;
+
+/**
+ * The body of a write operation (ADR-0024): a JSON document, or `multipart/form-data` with one JSON part named `part`.
+ * Its kind must match the operation's declared `body`.
+ */
+export type WriteBody =
+  | { readonly kind: 'json'; readonly value: unknown }
+  | { readonly kind: 'multipart'; readonly part: string; readonly value: unknown };
 
 export interface CallInput {
   /** Values for `{name}` segments of the path. */
   readonly path?: Readonly<Record<string, string | number>>;
   /** Query parameters; `undefined` values are left out. */
   readonly query?: Readonly<Record<string, QueryValue>>;
+  /** Write operations only (ADR-0024). */
+  readonly body?: WriteBody;
 }
+
+/** Largest JSON body a write may send. */
+export const MAX_WRITE_BODY_BYTES: number = 256 * 1024;
+const PART_NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
 
 /** A sanitised upstream message: redacted, truncated, only known fields. Never the raw body. */
 export interface UpstreamMessage {
@@ -185,9 +199,37 @@ export function apiBaseFor(ctx: ToolContext, conn: Connection): string {
     : `${trimTrailingSlashes(ctx.endpointOverride)}/api`;
 }
 
+/** The encoded body of a write, checked against the operation's declared kind; undefined for reads and `none`. */
+function encodeBody(
+  op: Operation,
+  body: WriteBody | undefined,
+): { body: string | FormData; contentType?: string } | undefined {
+  const declared = op.body ?? 'none';
+  if (!isWriteOperation(op) || declared === 'none') {
+    if (body !== undefined) throw new Error(`${op.code}: this operation takes no body`);
+    return undefined;
+  }
+  if (body === undefined || body.kind !== declared)
+    throw new Error(`${op.code}: the body must be ${declared}`);
+  const json = JSON.stringify(body.value);
+  if (json === undefined || new TextEncoder().encode(json).byteLength > MAX_WRITE_BODY_BYTES) {
+    throw new MbError(ErrorCode.InputInvalid, `The change for ${op.code} is too large to send.`, {
+      hint: 'Change fewer items in one call.',
+    });
+  }
+  if (body.kind === 'json') return { body: json, contentType: 'application/json' };
+  if (!PART_NAME_RE.test(body.part)) throw new Error(`${op.code}: bad multipart part name`);
+  const form = new FormData();
+  form.append(body.part, new Blob([json], { type: 'application/json' }));
+  // fetch sets the multipart content type with its boundary.
+  return { body: form };
+}
+
 /**
- * Sends one operation for one connection. Retries only 429, 502, 503, 504 and network failures, at most 3 attempts
- * with full-jitter backoff, each attempt spending the call's budget (ADR-0009). Timeouts and 4xx are not retried.
+ * Sends one operation for one connection. Reads retry only 429, 502, 503, 504 and network failures, at most 3
+ * attempts with full-jitter backoff, each attempt spending the call's budget (ADR-0009). Timeouts and 4xx are not
+ * retried. **Writes are never retried** (ADR-0024): one attempt, whatever `maxAttempts` says, because Mirakl offers no
+ * idempotency key and a lost answer may hide an applied change.
  */
 export async function callMirakl<T = unknown>(
   ctx: ToolContext,
@@ -208,7 +250,8 @@ export async function callMirakl<T = unknown>(
   if (conn.locale !== undefined && op.params['locale'] !== undefined && query['locale'] === undefined)
     query['locale'] = conn.locale;
   const url = buildUrl(apiBaseFor(ctx, conn), op, conn.role, { ...input, query });
-  const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  const encoded = encodeBody(op, input.body);
+  const maxAttempts = isWriteOperation(op) ? 1 : (options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
   const sleep = options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const jitter = options.jitter ?? Math.random;
   const log = ctx.logger.child({ op: op.code, connection: conn.name });
@@ -227,7 +270,7 @@ export async function callMirakl<T = unknown>(
       try {
         throwIfStopped(ctx.signal);
         ctx.budget.spend(1, `Mirakl ${op.code}`);
-        return await attemptOnce(ctx, conn, op, url, attempt, log, auth);
+        return await attemptOnce(ctx, conn, op, url, attempt, log, auth, encoded);
       } finally {
         await release?.();
       }
@@ -264,7 +307,9 @@ function statusError(
   switch (status) {
     case 400:
       return new MbError(ErrorCode.UpstreamRejected, `Mirakl rejected the ${op.code} request (HTTP 400).`, {
-        hint: 'A filter value is probably not valid for this instance (an unknown state code, a date range that is too long, too many ids). See the message in details.',
+        hint: isWriteOperation(op)
+          ? 'Mirakl refused the change, so nothing was changed: the order or offer is probably not in a state that allows it, or a value is not valid. See the message in details and read the current state.'
+          : 'A filter value is probably not valid for this instance (an unknown state code, a date range that is too long, too many ids). See the message in details.',
         ...withMessages,
       });
     case 401:
@@ -311,6 +356,7 @@ async function attemptOnce(
   attempt: number,
   log: Logger,
   auth: string,
+  encoded?: { body: string | FormData; contentType?: string },
 ): Promise<Attempt> {
   const timeoutMs = ctx.limits.requestTimeoutMs;
   const controller = new AbortController();
@@ -329,7 +375,9 @@ async function attemptOnce(
         Authorization: auth,
         'User-Agent': USER_AGENT,
         'X-Request-Id': uuidV4(ctx.random),
+        ...(encoded?.contentType === undefined ? {} : { 'Content-Type': encoded.contentType }),
       },
+      ...(encoded === undefined ? {} : { body: encoded.body }),
       signal,
     });
   } catch (cause) {

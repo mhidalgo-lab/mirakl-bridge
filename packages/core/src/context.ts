@@ -8,6 +8,7 @@ import type { ToolGrants } from './grants.ts';
 import type { Logger } from './logger.ts';
 import type { ConnectionSet } from './mirakl/connection.ts';
 import type { FetchLike } from './outbound.ts';
+import type { WriteApprovals } from './writes/types.ts';
 
 export interface Clock {
   now(): number;
@@ -153,6 +154,11 @@ export interface ToolContext {
   readonly signal?: AbortSignal;
   /** Test-only upstream override (loopback only, checked by the host). */
   readonly endpointOverride?: string;
+  /**
+   * The host's write pipeline for this caller (ADR-0024). Absent: writes are off, and write tools refuse before any
+   * request.
+   */
+  readonly writes?: WriteApprovals;
 }
 
 export function freezeContext(ctx: ToolContext): ToolContext {

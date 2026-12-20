@@ -2,13 +2,16 @@
 // pnpm eval:router [--update]: scores the router over the dataset and compares with baseline.json. A drop below the
 // baseline fails; --update records a new baseline (do that in the same change that improves the descriptions).
 import { readFileSync, writeFileSync } from 'node:fs';
-import { route } from './router.ts';
+import { CORE_TOOLS } from '../../packages/core/src/index.ts';
+import { corpus, route } from './router.ts';
 
 interface Case {
   readonly q: string;
   readonly tool: string;
   /** Other first calls that are a legitimate step (finding a SKU, reading option ids, looking up a group). */
   readonly also?: readonly string[];
+  /** A write question (ADR-0024): routed over every tool, as a server with writes on lists them all. */
+  readonly writes?: boolean;
 }
 
 const here = new URL('./', import.meta.url);
@@ -19,8 +22,10 @@ export function score(all: readonly Case[]): { top1: number; top3: number; misse
   let top1 = 0;
   let top3 = 0;
   const misses: string[] = [];
+  const reads = corpus();
+  const everything = corpus(CORE_TOOLS);
   for (const c of all) {
-    const ranked = route(c.q);
+    const ranked = route(c.q, c.writes === true ? everything : reads);
     const accepted = [c.tool, ...(c.also ?? [])];
     if (accepted.includes(ranked[0] ?? '')) top1++;
     else misses.push(`"${c.q}" → ${ranked[0]} (want ${c.tool})`);

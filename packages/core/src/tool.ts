@@ -3,16 +3,18 @@ import type { ToolAnnotations } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
 import type { ToolContext } from './context.ts';
 import type { Role } from './mirakl/connection.ts';
+import type { WriteSpec } from './writes/types.ts';
 
 /**
- * Tool classification (docs/dev/tool-conventions.md): v1 registers `read` tools only (ADR-0010). `write` and
- * `destructive` exist so the registry can refuse them until the write pipeline is built.
+ * Tool classification (docs/dev/tool-conventions.md). `write` and `destructive` tools change the marketplace: they
+ * exist only in the `writes` group, with a `write` spec, and run through the write runner (ADR-0024).
  */
 export type ToolKind = 'read' | 'write' | 'destructive';
 
 /**
- * Catalogue groups. `writes` is reserved and empty in v1 (docs/ROADMAP.md). `accounting` is off unless a connection
- * opts in (ADR-0017); `reports` holds composite tools that read through other tools' operations.
+ * Catalogue groups. `writes` holds the write tools of ADR-0024, served only when every write switch is on (never
+ * through group lists). `accounting` is off unless a connection opts in (ADR-0017); `reports` holds composite tools
+ * that read through other tools' operations.
  */
 export const TOOL_GROUPS = [
   'core',
@@ -30,8 +32,8 @@ export const TOOL_GROUPS = [
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
 /**
- * Groups served unless configuration turns them off. `writes` is reserved; `accounting` is added only when a
- * connection opts in to accounting data (ADR-0017).
+ * Groups served unless configuration turns them off. `writes` is added only when the write switches are on
+ * (ADR-0024); `accounting` only when a connection opts in to accounting data (ADR-0017).
  */
 export const DEFAULT_GROUPS: readonly ToolGroup[] = Object.freeze([
   'core',
@@ -91,6 +93,11 @@ export interface ToolDefinition<I extends InputSchema = InputSchema, O = unknown
   /** Open output schema (extra properties allowed, ADR-0008). */
   readonly outputSchema?: z.ZodType<O>;
   readonly handler: (input: z.infer<I>, ctx: ToolContext) => Promise<ToolOutput<O>>;
+  /**
+   * Write tools only (kind `write` or `destructive`, group `writes`): how the change is planned and previewed. The
+   * server runs such a tool through the write runner, never through `handler` (ADR-0024).
+   */
+  readonly write?: WriteSpec<z.infer<I>>;
 }
 
 /** Identity helper that keeps input types inferred at the definition site. */
@@ -111,5 +118,24 @@ export function annotationsFor(def: Pick<ToolDefinition, 'kind' | 'title'>): Too
     destructiveHint: def.kind === 'destructive',
     idempotentHint: def.kind === 'read',
     openWorldHint: true,
+  };
+}
+
+/**
+ * Defines a write tool (ADR-0024): kind `write` or `destructive`, group `writes`, a `write` spec. Its `handler` only
+ * refuses: the server runs write tools through the write runner, which plans, asks a person, and sends once.
+ */
+export function defineWriteTool<I extends InputSchema>(
+  def: Omit<ToolDefinition<I>, 'handler' | 'group' | 'write'> & {
+    readonly kind: 'write' | 'destructive';
+    readonly write: WriteSpec<z.infer<I>>;
+  },
+): ToolDefinition<I> {
+  return {
+    ...def,
+    group: 'writes',
+    handler: async () => {
+      throw new Error(`${def.name} is a write tool: it runs through the write runner only.`);
+    },
   };
 }

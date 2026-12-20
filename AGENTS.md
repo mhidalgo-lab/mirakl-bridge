@@ -21,7 +21,8 @@ Rules for anyone changing this repository, human or coding agent. They hold unle
 | `scripts/` | Repository checks, release, evals, smoke tests, `check:guide`. |
 | `docs/` | Roadmap, architecture, ADRs, research, threat model, security inventories, guides, task files. |
 
-Built (docs/ROADMAP.md): OAuth 2.1 for MCP clients (Phase 5, ADR-0023; off unless `MB_OAUTH=true`).
+Built (docs/ROADMAP.md): OAuth 2.1 for MCP clients (Phase 5, ADR-0023; off unless `MB_OAUTH=true`). In progress:
+opt-in writes (Phase 7, ADR-0024; experimental, off unless every write switch is on).
 
 ## Commands
 
@@ -43,8 +44,8 @@ pnpm docs:tools    # regenerate docs/reference/tools.md after changing a tool
 1. **Core is web-only** (ADR-0004). No `node:*`, `process`, `Buffer` or `require` in `packages/core/src`;
    `scripts/check-runtime-imports.ts` enforces it. Node-only code lives in `apps/`.
 2. **Typed operations only** (ADR-0007). Every Mirakl call goes through an `Operation` made with `defineOperation`
-   (GET only in v1, declared parameters, declared roles). No tool takes a raw path, URL or query string; values are
-   validated before they reach a URL.
+   (GET, plus the write operations listed in ADR-0024; declared parameters, roles and body kind). No tool takes a raw
+   path, URL or query string; values are validated before they reach a URL.
 3. **No module-level request state.** Everything a call needs arrives in its frozen `ToolContext`. Caches shared
    across calls live in `SharedServices` and are keyed by credential.
 4. **No secrets as tool arguments.** Credentials come from configuration only; the registry refuses secret-like
@@ -59,7 +60,11 @@ pnpm docs:tools    # regenerate docs/reference/tools.md after changing a tool
    (ADR-0022), and the client-metadata fetch of OAuth, only for a signed-in person, https only (ADR-0023).
 8. **Declared cost is a ceiling** (ADR-0009). A tool's `cost` is the most upstream requests one call can make
    (retries and OAuth token exchanges spend the budget but are not counted in it); tests assert it.
-9. **Read-only in v1** (ADR-0010). The `writes` group is reserved; the registry refuses write kinds.
+9. **Writes are opt-in and approved by a person** (ADR-0024, superseding ADR-0010 for its operations). Only the
+   write operations listed there exist. Every write tool is made with `defineWriteTool` and runs through the write
+   runner (`packages/core/src/writes/runner.ts`): plan and preview, a person approves that one attempt (bound to the
+   caller and the request's fingerprint), audit intent before and outcome after, daily limits, one attempt and never
+   a retry. The registry refuses a write tool without the pipeline; writes are off unless every switch is on.
 10. **Roles are explicit** (ADR-0006). Every tool declares the credential roles it supports (`operator`, `seller`);
     operator-only arguments are refused for seller connections before any request.
 11. **No third-party references.** This is an open-source project: no names, identifiers, instance URLs, shop names,

@@ -28,6 +28,16 @@ export const ErrorCode = {
   ShopNotGranted: 'MB_SHOP_NOT_GRANTED',
   /** A limit of this server (per person, device or credential), with when to retry (ADR-0018). */
   RateLimited: 'MB_RATE_LIMITED',
+  /** A write tool called where writes are off (ADR-0024). */
+  WritesOff: 'MB_WRITES_OFF',
+  /** No way to ask a person for approval: the client cannot elicit and there is no approval page (ADR-0024). */
+  ApprovalUnavailable: 'MB_APPROVAL_UNAVAILABLE',
+  /** An approval that is unknown, expired, used, declined, someone else's, or for another change (ADR-0024). */
+  ApprovalInvalid: 'MB_APPROVAL_INVALID',
+  /** The daily write allowance of the grant or the deployment is used up (ADR-0024). */
+  WriteLimit: 'MB_WRITE_LIMIT',
+  /** The write was sent but its outcome is unknown (timeout, network failure, 5xx): read the state back (ADR-0024). */
+  WriteOutcomeUnknown: 'MB_WRITE_OUTCOME_UNKNOWN',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -55,6 +65,11 @@ const FAULT: Readonly<Record<ErrorCode, FaultClass>> = {
   MB_INTERNAL: 'server',
   MB_SHOP_NOT_GRANTED: 'caller',
   MB_RATE_LIMITED: 'caller',
+  MB_WRITES_OFF: 'caller',
+  MB_APPROVAL_UNAVAILABLE: 'caller',
+  MB_APPROVAL_INVALID: 'caller',
+  MB_WRITE_LIMIT: 'caller',
+  MB_WRITE_OUTCOME_UNKNOWN: 'upstream',
 };
 
 export const faultClass = (code: string): FaultClass => FAULT[code as ErrorCode] ?? 'server';

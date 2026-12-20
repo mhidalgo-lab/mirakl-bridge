@@ -19,7 +19,8 @@ import { connect } from './helpers.ts';
 const MAX_RESOURCE_CHARS = 8_000;
 
 async function read(uri: string): Promise<string> {
-  const t = await connect(new FakeMirakl());
+  // The full catalogue, writes included, so the resources describe every tool.
+  const t = await connect(new FakeMirakl(), undefined, { tools: CORE_TOOLS });
   const r = await t.client.readResource({ uri });
   return r.contents.map((c) => ('text' in c ? c.text : '')).join('\n');
 }

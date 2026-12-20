@@ -30,6 +30,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | [`report_import_triage`](#report_import_triage) | reports | operator, seller | filter | 8 |
 | [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | filter | 4 |
 | [`report_what_changed`](#report_what_changed) | reports | operator, seller | filter | 6 |
+| [`confirm_order_shipment`](#confirm_order_shipment) | writes | operator, seller | check | 3 |
 
 ## whoami
 
@@ -343,3 +344,13 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | `limit` | integer |  | Rows per page (1-100), e.g. 50. |
 | `cursor` | string |  | nextCursor from the previous page. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
+
+## confirm_order_shipment
+
+**Confirm an order shipped.** Experimental (unverified on a real Mirakl instance). Mark one order in SHIPPING as shipped (Mirakl OR24): Mirakl moves it to SHIPPED and tells the customer. get_order shows whether the order is in SHIPPING. Nothing is sent until a person approves this exact change: the client asks them to confirm, or the call returns an approval link; never approve on their behalf. Up to 3 Mirakl requests: read the order, the write, read it back.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
+| `order_id` | string | yes | The order to confirm as shipped (one seller order, e.g. ORD-1001-A). |
+| `approval_id` | string |  | Only when calling again after a person approved this change on the approval page: the approval_id the first call returned. Leave it out on the first call. |

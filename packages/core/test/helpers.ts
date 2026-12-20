@@ -3,9 +3,9 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import {
   buildMcpServer,
-  CORE_TOOLS,
   type Connection,
   type Limits,
+  READ_TOOLS,
   type ToolContext,
   type ToolDefinition,
 } from '../src/index.ts';
@@ -29,7 +29,7 @@ export interface CallResult {
 export interface ConnectOptions {
   /** A fixed clock (epoch ms) for tools that depend on the time. Default: the real clock. */
   readonly now?: number;
-  /** The tools served (and so granted to composites). Default: every core tool. */
+  /** The tools served (and so granted to composites). Default: every read tool (write tools need a write pipeline). */
   readonly tools?: readonly ToolDefinition[];
   readonly limits?: Partial<Limits>;
 }
@@ -41,7 +41,7 @@ export async function connect(
 ): Promise<Connected> {
   const contexts: ToolContext[] = [];
   const server = buildMcpServer({
-    tools: options.tools ?? CORE_TOOLS,
+    tools: options.tools ?? READ_TOOLS,
     contextFor: () => {
       const ctx = testContext({
         fetch: fake.fetch,

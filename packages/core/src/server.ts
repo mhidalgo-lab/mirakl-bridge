@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   type CallToolResult,
+  CLIENT_CAPABILITIES_META_KEY,
+  type ClientCapabilities,
   completable,
+  type InputRequiredResult,
   McpServer,
+  PROTOCOL_VERSION_META_KEY,
+  type ServerContext,
   type StandardSchemaWithJSON,
 } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -17,6 +22,8 @@ import { resourcesFor } from './resources.ts';
 import { annotationsFor, type ToolDefinition, type ToolOutput } from './tool.ts';
 import { CORE_TOOLS } from './tools/index.ts';
 import { VERSION } from './version.ts';
+import { PENDING_ID_RE, runWrite } from './writes/runner.ts';
+import type { WriteRound } from './writes/types.ts';
 
 export interface ServerInfo {
   readonly name: string;
@@ -77,6 +84,12 @@ export interface BuildServerOptions {
    * method can reach is registered, which saves the CPU of building the rest (P3-13). Absent: everything.
    */
   readonly scope?: RequestScope;
+  /**
+   * The transport keeps a session, so the SDK can serve multi-round-trip `input_required` results to 2025-era clients
+   * by asking them itself (stdio). False on stateless HTTP: there, 2025-era clients are never asked through
+   * elicitation, and write approvals go through the panel (ADR-0024). Default false.
+   */
+  readonly sessionful?: boolean;
 }
 
 /** What one request asks for: its JSON-RPC method and, for `tools/call`, the tool name. */
@@ -209,6 +222,40 @@ function argumentNames(def: ToolDefinition, input: unknown): readonly string[] {
   return [...names].sort();
 }
 
+/** How the client of this request can be asked: 2026-era capabilities ride on the request, 2025-era ones on the session. */
+export function writeRoundOf(
+  server: McpServer,
+  sdk: ServerContext | undefined,
+  sessionful: boolean,
+): WriteRound {
+  const envelope = sdk?.mcpReq.envelope as Record<string, unknown> | undefined;
+  const modern = envelope !== undefined && typeof envelope[PROTOCOL_VERSION_META_KEY] === 'string';
+  const caps = (
+    modern
+      ? envelope[CLIENT_CAPABILITIES_META_KEY]
+      : sessionful
+        ? server.server.getClientCapabilities()
+        : undefined
+  ) as ClientCapabilities | undefined;
+  const elicitation = caps?.elicitation as { form?: unknown; url?: unknown } | undefined;
+  // An empty `elicitation: {}` means form mode (the spec's backwards-compatible reading).
+  const canElicitForm =
+    elicitation !== undefined && (elicitation.form !== undefined || elicitation.url === undefined);
+  const canElicitUrl = elicitation?.url !== undefined;
+  let state: unknown;
+  try {
+    state = sdk?.mcpReq.requestState();
+  } catch {
+    state = undefined;
+  }
+  return {
+    canElicitForm,
+    canElicitUrl,
+    ...(typeof state === 'string' ? { requestState: state } : {}),
+    ...(sdk?.mcpReq.inputResponses === undefined ? {} : { inputResponses: sdk.mcpReq.inputResponses }),
+  };
+}
+
 export function toCallToolResult(out: ToolOutput): CallToolResult {
   return {
     content: [{ type: 'text', text: out.text }],
@@ -231,11 +278,24 @@ export function buildMcpServer({
   budgetReason,
   toolsAdvice,
   scope,
+  sessionful = false,
 }: BuildServerOptions): McpServer {
   const parts = partsFor(scope);
   const server = new McpServer(
     { name: info.name, version: info.version },
-    { capabilities: { tools: { listChanged: false } }, instructions: SERVER_INSTRUCTIONS },
+    {
+      capabilities: { tools: { listChanged: false } },
+      instructions: SERVER_INSTRUCTIONS,
+      // Write approvals (ADR-0024): a stateless server cannot ask a 2025-era client itself.
+      inputRequired: { legacyShim: sessionful, maxRounds: 4 },
+      requestState: {
+        // The state is a pending write id: a random capability the host binds to the caller and checks again.
+        // Anything else is refused before the handler runs.
+        verify: (state: string) => {
+          if (!PENDING_ID_RE.test(state)) throw new Error('not a pending write id');
+        },
+      },
+    },
   );
   const granted = tools.map((t) => t.name);
   const grants: ToolGrants = Object.freeze({
@@ -255,7 +315,7 @@ export function buildMcpServer({
         inputSchema: advertisedSchema(def.inputSchema as unknown as StandardSchemaWithJSON),
         annotations: annotationsFor(def),
       },
-      async (input: unknown): Promise<CallToolResult> => {
+      async (input: unknown, sdk?: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
         let ctx: ToolContext;
         try {
           ctx = freezeContext({ ...contextFor(), grantedTools: granted, grants });
@@ -298,6 +358,16 @@ export function buildMcpServer({
           }
         };
         try {
+          if (def.write !== undefined) {
+            const out = await runWrite(
+              def,
+              parseInput(def, input),
+              ctx,
+              writeRoundOf(server, sdk, sessionful),
+            );
+            observe('ok', null);
+            return 'resultType' in out ? out : toCallToolResult(out);
+          }
           const out = await def.handler(parseInput(def, input), ctx);
           logger.debug('tool ok', { ms: ctx.clock.now() - started, requests: ctx.budget.used });
           observe('ok', null);
