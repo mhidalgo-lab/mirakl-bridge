@@ -128,6 +128,11 @@ export type ClaimResult = 'claimed' | 'not_approved' | 'mismatch' | 'expired';
 export interface WriteApprovals {
   /** `panel`: approvals only on the panel page; `client`: elicitation when the client can, the panel otherwise. */
   readonly policy: ApprovalRoute;
+  /**
+   * `update_offers` flags a price change above this percentage for its own confirmation (`MB_WRITE_PRICE_CHANGE_PCT`,
+   * default 20).
+   */
+  readonly priceChangePct?: number;
   /** The approval page of a pending write (team server); absent: no panel (stdio). */
   approvalUrl?(id: string): string;
   /** Stores a pending write (nothing charged, nothing sent). Writes the `write.proposed` audit row. */

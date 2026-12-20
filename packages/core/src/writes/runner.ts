@@ -141,6 +141,15 @@ export async function runWrite(
 
   const plan = await spec.plan(input as never, ctx);
   checkPlan(def, plan);
+  if (plan.connection.writes !== true) {
+    throw new MbError(
+      ErrorCode.WritesOff,
+      `Writes are off on connection "${plan.connection.name}"; nothing was sent.`,
+      {
+        hint: 'Writes are opt-in per connection (ADR-0024): on stdio set MB_WRITES=true (or writes: true on the connection in MB_CONFIG) and MB_WRITES_EXPERIMENTAL=true; on a team server an owner turns them on for the workspace and the grant.',
+      },
+    );
+  }
   const fp = await fingerprint(def.name, plan);
 
   if (given === undefined) {

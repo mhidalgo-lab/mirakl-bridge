@@ -20,6 +20,7 @@ export const ENDED_RETENTION_MS: number = 24 * 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_PENDING = 100;
 export const DEFAULT_WRITE_LIMIT: number = 20;
+export const DEFAULT_PRICE_CHANGE_PCT: number = 20;
 
 export interface MemoryApprovalsOptions {
   readonly clock: Clock;
@@ -31,6 +32,8 @@ export interface MemoryApprovalsOptions {
   readonly policy?: ApprovalRoute;
   /** An approval page (tests of the panel route). */
   readonly approvalUrl?: (id: string) => string;
+  /** `MB_WRITE_PRICE_CHANGE_PCT`. Default 20. */
+  readonly priceChangePct?: number;
 }
 
 type Stored = PendingWrite & { readonly endedAt?: number };
@@ -38,6 +41,7 @@ type Stored = PendingWrite & { readonly endedAt?: number };
 export class MemoryWriteApprovals implements WriteApprovals {
   readonly policy: ApprovalRoute;
   readonly approvalUrl?: (id: string) => string;
+  readonly priceChangePct: number;
   readonly #o: MemoryApprovalsOptions;
   readonly #pending = new Map<string, Stored>();
   readonly #charged: number[] = [];
@@ -45,6 +49,7 @@ export class MemoryWriteApprovals implements WriteApprovals {
   constructor(options: MemoryApprovalsOptions) {
     this.#o = options;
     this.policy = options.policy ?? 'client';
+    this.priceChangePct = options.priceChangePct ?? DEFAULT_PRICE_CHANGE_PCT;
     if (options.approvalUrl !== undefined) this.approvalUrl = options.approvalUrl;
   }
 

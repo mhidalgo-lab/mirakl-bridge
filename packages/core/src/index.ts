@@ -126,6 +126,7 @@ export { USER_AGENT, VERSION } from './version.ts';
 export { APPROVAL_SENTENCE, approvalIdArg, EXPERIMENTAL_PREFIX } from './writes/common.ts';
 export { canonicalJson, canonicalRequest, fingerprint } from './writes/fingerprint.ts';
 export {
+  DEFAULT_PRICE_CHANGE_PCT,
   DEFAULT_WRITE_LIMIT,
   type MemoryApprovalsOptions,
   MemoryWriteApprovals,

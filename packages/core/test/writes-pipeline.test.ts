@@ -91,7 +91,10 @@ async function setup(
       contextFor: (): ToolContext => ({
         ...testContext({
           fetch: fake.fetch,
-          ...(options.connections === undefined ? {} : { connections: options.connections }),
+          connections: options.connections ?? [
+            { ...operatorConnection(), writes: true },
+            { ...sellerConnection(), writes: true },
+          ],
         }),
         clock: { now: () => clock.now },
         ...(options.writes === false ? {} : { writes: approvals }),
@@ -211,6 +214,14 @@ describe('write pipeline: approval in the client', () => {
     expect(puts(s.fake)).toHaveLength(0);
   });
 
+  it('is refused with MB_WRITES_OFF on a connection without writes, before proposing', async () => {
+    const s = await setup({ connections: [operatorConnection()] });
+    const r = await s.call({ order_id: 'ORD-1002-A' });
+    expect(r.text).toMatch(/^MB_WRITES_OFF: Writes are off on connection "default"/);
+    expect(s.elicitations).toHaveLength(0);
+    expect(puts(s.fake)).toHaveLength(0);
+  });
+
   it('is refused with MB_WRITES_OFF where the host gives no write pipeline', async () => {
     const s = await setup({ writes: false });
     const r = await s.call({ order_id: 'ORD-1002-A' });
@@ -225,6 +236,7 @@ describe('write pipeline: approval in the client', () => {
       role: 'operator',
       auth: { kind: 'bearer', secret: new Secret(FAKE_OPERATOR_KEY) },
       shopAllowlist: [2002],
+      writes: true,
     });
     const s = await setup({ connections: [scoped] });
     const r = await s.call({ order_id: 'ORD-1002-A' });
@@ -234,7 +246,7 @@ describe('write pipeline: approval in the client', () => {
   });
 
   it('works for a seller connection on its own order', async () => {
-    const s = await setup({ connections: [sellerConnection('default')] });
+    const s = await setup({ connections: [{ ...sellerConnection('default'), writes: true }] });
     const r = await s.call({ order_id: 'ORD-1002-A' });
     expect(r.structured?.['status'], r.text).toBe('done');
     expect(puts(s.fake)[0]?.headers['authorization']).not.toMatch(/^Bearer/);
