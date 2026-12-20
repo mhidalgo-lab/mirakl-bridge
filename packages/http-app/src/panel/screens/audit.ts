@@ -60,8 +60,8 @@ const MAX_VALUE_LENGTH = 200;
 const ID_RE = /^[a-z]{2,8}_[a-z0-9_]{1,64}$/;
 const NAME_RE = /^[A-Za-z0-9_.()-]{1,64}$/;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const KINDS = ['tool', 'admin', 'auth'] as const;
-const OUTCOMES = ['ok', 'error', 'refused'] as const;
+const KINDS = ['tool', 'admin', 'auth', 'write'] as const;
+const OUTCOMES = ['ok', 'error', 'refused', 'unknown'] as const;
 
 const MSG = {
   choice: 'Choose one of the listed values.',

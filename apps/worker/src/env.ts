@@ -17,7 +17,14 @@ import {
   type Limits,
   MAX_CONCURRENCY,
 } from '@mirakl-bridge/core';
-import type { AppConfig, OAuthConfig } from '@mirakl-bridge/http-app';
+import {
+  type AppConfig,
+  DEFAULT_WRITE_LIMIT_DEPLOYMENT,
+  DEFAULT_WRITE_LIMIT_GRANT,
+  DEFAULT_WRITE_PRICE_CHANGE_PCT,
+  type OAuthConfig,
+  type WritesConfig,
+} from '@mirakl-bridge/http-app';
 import type { D1DatabaseLike } from '@mirakl-bridge/storage-d1';
 import { budgetReason, isPlanName, PLANS, type PlanPreset } from './plans.ts';
 
@@ -55,6 +62,12 @@ export const WORKER_ENV_KEYS = [
   // OAuth for MCP clients (ADR-0023).
   'MB_OAUTH',
   'MB_OAUTH_CLIENT_HOSTS',
+  // Opt-in writes (ADR-0024).
+  'MB_WRITES',
+  'MB_WRITES_EXPERIMENTAL',
+  'MB_WRITE_LIMIT_GRANT',
+  'MB_WRITE_LIMIT_DEPLOYMENT',
+  'MB_WRITE_PRICE_CHANGE_PCT',
 ] as const;
 
 /** `serve` settings that have no meaning on Workers, with the reason given to the operator. */
@@ -229,6 +242,33 @@ function oauthFrom(env: WorkerEnv): OAuthConfig {
   }
 }
 
+/** Opt-in writes (ADR-0024): both switches off unless set; the limits are bounded. */
+function writesFrom(env: WorkerEnv, plan: PlanPreset): WritesConfig {
+  return {
+    maxCost: plan.writeCostCeiling,
+    enabled: flag('MB_WRITES', text(env, 'MB_WRITES')),
+    experimental: flag('MB_WRITES_EXPERIMENTAL', text(env, 'MB_WRITES_EXPERIMENTAL')),
+    limitPerGrant: int(
+      'MB_WRITE_LIMIT_GRANT',
+      text(env, 'MB_WRITE_LIMIT_GRANT'),
+      DEFAULT_WRITE_LIMIT_GRANT,
+      1000,
+    ),
+    limitPerDeployment: int(
+      'MB_WRITE_LIMIT_DEPLOYMENT',
+      text(env, 'MB_WRITE_LIMIT_DEPLOYMENT'),
+      DEFAULT_WRITE_LIMIT_DEPLOYMENT,
+      10_000,
+    ),
+    priceChangePct: int(
+      'MB_WRITE_PRICE_CHANGE_PCT',
+      text(env, 'MB_WRITE_PRICE_CHANGE_PCT'),
+      DEFAULT_WRITE_PRICE_CHANGE_PCT,
+      1000,
+    ),
+  };
+}
+
 /** Reads and validates the Worker's settings. Throws `WorkerConfigError`; messages name settings, never values. */
 export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
   const names = Object.keys(env).filter((k) => k.startsWith('MB_'));
@@ -280,6 +320,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', text(env, 'MB_AUDIT_RETENTION_DAYS'), 90, 3650),
     identity: identityFrom(env, testMode),
     oauth: oauthFrom(env),
+    writes: writesFrom(env, plan),
   };
   return {
     app,

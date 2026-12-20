@@ -36,6 +36,28 @@ describe('presets', () => {
   });
 });
 
+describe('the write path (ADR-0024)', () => {
+  it('caps the cost of a write tool so its heaviest call fits the invocation limits, 429s included', () => {
+    expect(PLANS.free.writeCostCeiling).toBe(4);
+    for (const plan of Object.values(PLANS)) {
+      const n = plan.writeCostCeiling;
+      expect(n, plan.name).toBeLessThanOrEqual(plan.maxCallBudget);
+      const d1 = D1_COST.fixed + D1_COST.firstCallExtra + n * D1_COST.perRequestWorst + D1_COST.writeExtra;
+      expect(d1, plan.name).toBeLessThanOrEqual(plan.platform.d1Queries);
+      expect(d1 + n, `${plan.name} subrequests`).toBeLessThanOrEqual(plan.platform.subrequests);
+    }
+  });
+
+  it('serves every write tool within the Free ceiling today, and the Worker passes the ceiling on', () => {
+    for (const t of CORE_TOOLS.filter((x) => x.kind !== 'read'))
+      expect(t.cost, t.name).toBeLessThanOrEqual(PLANS.free.writeCostCeiling);
+    expect(parseWorkerEnv(base).app.writes?.maxCost).toBe(4);
+    expect(parseWorkerEnv({ ...base, MB_PLAN: 'paid' }).app.writes?.maxCost).toBe(
+      PLANS.paid.writeCostCeiling,
+    );
+  });
+});
+
 describe('budget reason', () => {
   it('is worded for the preset default, a tighter explicit value and the ceiling', () => {
     const reason = (e: Record<string, unknown>) => parseWorkerEnv({ ...base, ...e }).app.budgetReason;

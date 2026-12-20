@@ -33,7 +33,17 @@ describe('migration 3 on D1', () => {
     const s = createSqlStorage(d);
     expect(await s.migrate()).toEqual({ from: 2, to: SCHEMA_VERSION });
 
-    expect(await d.all({ sql: 'SELECT * FROM workspaces ORDER BY id ASC' })).toEqual(before);
+    // Step 5 added the write switches, all off: the other columns are what they were.
+    const after = await d.all({ sql: 'SELECT * FROM workspaces ORDER BY id ASC' });
+    const strip = (r: Record<string, unknown>) => {
+      const { writes, writes_experimental, approval_policy, ...rest } = r;
+      return rest;
+    };
+    expect(after.map(strip)).toEqual(before.map(strip));
+    expect(after.map((r) => [r['writes'], r['writes_experimental'], r['approval_policy']])).toEqual([
+      [0, 0, 'panel'],
+      [0, 0, 'panel'],
+    ]);
     const grants = await s.grants.list({ limit: 10 });
     expect(grants.items.map((g) => [g.id, g.workspaceId, g.userId, g.shopIds, g.credentialId])).toEqual([
       ['grt_a', 'wsp_a', 'usr_b', [1, 2], undefined],

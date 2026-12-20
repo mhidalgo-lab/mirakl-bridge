@@ -75,7 +75,15 @@ describe('tokens', () => {
     }
   });
 
-  const base: TokenRecord = { id: 't', kind: 'device', userId: 'u', name: 'n', hash: 'h', createdAt: 0 };
+  const base: TokenRecord = {
+    id: 't',
+    kind: 'device',
+    userId: 'u',
+    name: 'n',
+    hash: 'h',
+    createdAt: 0,
+    writes: false,
+  };
   it('isLive checks revocation and expiry', () => {
     expect(isLive(base, 10)).toBe(true);
     expect(isLive({ ...base, expiresAt: 11 }, 10)).toBe(true);

@@ -293,6 +293,75 @@ export const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX tokens_oauth_client ON tokens (oauth_client_id)`,
     ],
   },
+  {
+    // ADR-0024: opt-in writes. The switches (all off), the pending writes a person decides on, and the audit kinds and
+    // outcomes writes need. Adding a column with a CHECK is plain DDL; the audit table is rebuilt because SQLite cannot
+    // alter its CHECKs (nothing references it, so no foreign key gets in the way, and `seq` is carried over).
+    version: 5,
+    statements: [
+      `ALTER TABLE workspaces ADD COLUMN writes INTEGER NOT NULL DEFAULT 0 CHECK (writes IN (0,1))`,
+      `ALTER TABLE workspaces ADD COLUMN writes_experimental INTEGER NOT NULL DEFAULT 0 CHECK (writes_experimental IN (0,1))`,
+      `ALTER TABLE workspaces ADD COLUMN approval_policy TEXT NOT NULL DEFAULT 'panel' CHECK (approval_policy IN ('panel','client'))`,
+      `ALTER TABLE grants ADD COLUMN writes INTEGER NOT NULL DEFAULT 0 CHECK (writes IN (0,1))`,
+      `ALTER TABLE tokens ADD COLUMN writes INTEGER NOT NULL DEFAULT 0 CHECK (writes IN (0,1))`,
+
+      // Transient: never exported (ADR-0021 bundles), purged 24 hours after a write ends. It holds the exact request
+      // (possibly reply text), so it has no foreign keys: deleting a person or workspace must not wait for it.
+      `CREATE TABLE pending_writes (
+        id TEXT PRIMARY KEY NOT NULL,
+        user_id TEXT NOT NULL,
+        token_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL,
+        grant_id TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        connection TEXT NOT NULL,
+        operation TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        changes_json TEXT NOT NULL,
+        confirmations_json TEXT NOT NULL,
+        notes_json TEXT NOT NULL,
+        targets_json TEXT NOT NULL,
+        request_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending','approved','declined','executing','done')),
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        approved_via TEXT CHECK (approved_via IN ('client','panel')),
+        approved_at INTEGER,
+        outcome TEXT CHECK (outcome IN ('ok','error','unknown')),
+        error_code TEXT,
+        ended_at INTEGER
+      )`,
+      `CREATE INDEX pending_writes_user ON pending_writes (user_id, status, expires_at)`,
+      `CREATE INDEX pending_writes_expiry ON pending_writes (expires_at)`,
+      `CREATE INDEX pending_writes_ended ON pending_writes (ended_at)`,
+
+      `CREATE TABLE audit_v5 (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('tool','admin','auth','write')),
+        action TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('ok','error','refused','unknown')),
+        user_id TEXT,
+        token_id TEXT,
+        workspace_id TEXT,
+        target_id TEXT,
+        arg_names TEXT,
+        error_code TEXT,
+        upstream_requests INTEGER,
+        duration_ms INTEGER,
+        request_id TEXT,
+        pass_through INTEGER CHECK (pass_through IN (0,1))
+      )`,
+      `INSERT INTO audit_v5 (seq, at, kind, action, outcome, user_id, token_id, workspace_id, target_id, arg_names, error_code, upstream_requests, duration_ms, request_id, pass_through)
+        SELECT seq, at, kind, action, outcome, user_id, token_id, workspace_id, target_id, arg_names, error_code, upstream_requests, duration_ms, request_id, pass_through FROM audit`,
+      `DROP TABLE audit`,
+      `ALTER TABLE audit_v5 RENAME TO audit`,
+      `CREATE INDEX audit_at ON audit (at)`,
+      `CREATE INDEX audit_workspace ON audit (workspace_id, seq)`,
+      `CREATE INDEX audit_user ON audit (user_id, seq)`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

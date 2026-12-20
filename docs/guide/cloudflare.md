@@ -132,6 +132,13 @@ address is `https://<your-worker>/auth/callback/<provider>`), who may sign in, r
   Worker the team and the application's AUD tag. Do not put `/w/` or `/admin/api/` behind Access.
 - Sessions and identities live in D1; expired sessions are purged by the daily scheduled run with the audit rows.
 
+## Opt-in writes (experimental)
+
+Writes are off. They need `MB_WRITES` and `MB_WRITES_EXPERIMENTAL` set to `"true"` as `vars`, plus the workspace, grant
+and device-token switches ([ADR-0024](../adr/0024-opt-in-writes.md)). `MB_WRITE_LIMIT_GRANT` (default 20 a day),
+`MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. The write path costs a call
+up to 5 more D1 queries ([limits](cloudflare-limits.md#writes)) and the daily purge also deletes ended pending writes.
+
 ## OAuth for MCP clients
 
 With at least one sign-in provider configured, the Worker also lets claude.ai, the Claude mobile apps and IDEs connect
@@ -187,7 +194,7 @@ A Worker invocation on the Free plan has 10 ms of CPU and 50 subrequests (Cloudf
 
 - Scheduled work is split into small steps. The daily run purges audit rows older than `MB_AUDIT_RETENTION_DAYS` and
   expired limiter rows in batches of 500 (at most 10 batches per kind and run) and deletes an expired setup code; a
-  rotation step re-wraps at most 8 credentials. Together they stay under 45 D1 queries.
+  rotation step re-wraps at most 8 credentials. Together they stay under 50 D1 queries.
 - `MB_PLAN` (default `free`) sets the per-call budget to what fits one invocation: on Free, 5 upstream requests a call,
   so that even the worst case (every request retried, a first OAuth exchange) stays under 50 subrequests including D1
   queries; tools that may need more are hidden and `whoami` names them (on Free, three of the reports). On Paid, 20 by
