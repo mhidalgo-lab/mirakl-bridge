@@ -101,6 +101,11 @@ export class FakeMirakl {
   readonly writes: AppliedWrite[] = [];
   /** Orders as changed by writes; starts as a deep copy of the marketplace's orders. */
   readonly #orders: Mutable[] = structuredClone(ORDERS) as Mutable[];
+  /** Threads and offers as changed by writes (M12, OF24). */
+  readonly #threads: Mutable[] = structuredClone(THREADS) as Mutable[];
+  readonly #offers: Mutable[] = structuredClone(OFFERS) as Mutable[];
+  #nextImportId = 9001;
+  #nextMessage = 1;
   readonly #opts: FakeOptions;
   #failures = 0;
   tokenExchanges = 0;
@@ -282,9 +287,146 @@ export class FakeMirakl {
     }
     // ---- OR21: accept or refuse order lines (wave 1) ----
     // ---- OR23: update tracking (wave 1) ----
-    // ---- M12: reply to a thread (wave 2) ----
-    // ---- OR62 / OR63: open or close an incident (wave 2) ----
-    // ---- OF24: update offers (wave 3) ----
+    // ---- M12: reply to a thread ----
+    m = /^\/inbox\/threads\/([^/]+)\/message$/.exec(path);
+    if (m !== null && method === 'POST') {
+      const t = this.#threads.find(
+        (x) =>
+          x['id'] === decodeURIComponent(m?.[1] ?? '') &&
+          (who.role === 'operator' || x['shop_id'] === who.shopId),
+      );
+      if (t === undefined) return json({ status: 404, message: 'Thread not found' }, 404);
+      const parts = (body ?? {}) as Record<string, unknown>;
+      if (Object.keys(parts).join() !== 'message_input')
+        return bad('Only the message_input part is accepted');
+      const input = parts['message_input'] as Record<string, unknown> | null;
+      if (input === null || typeof input !== 'object') return bad('message_input must be an object');
+      const unknown = Object.keys(input).filter((k) => !['body', 'to', 'topic'].includes(k));
+      if (unknown.length > 0) return bad(`Unknown field ${unknown[0]} in message_input`);
+      if (typeof input['body'] !== 'string' || input['body'].trim() === '') return bad('body is required');
+      const to = input['to'];
+      if (!Array.isArray(to) || to.length === 0) return bad('to must list at least one recipient');
+      for (const r of to) {
+        const rec = r as Record<string, unknown>;
+        if (
+          rec === null ||
+          typeof rec !== 'object' ||
+          !['OPERATOR', 'SHOP', 'CUSTOMER'].includes(String(rec['type']))
+        )
+          return bad('to[].type must be OPERATOR, SHOP or CUSTOMER');
+      }
+      const messages = t['messages'] as Mutable[];
+      messages.push({
+        id: `msg-new-${this.#nextMessage++}`,
+        date_created: new Date(Date.parse('2026-12-01T10:00:00Z')).toISOString(),
+        from: who.role === 'operator' ? { type: 'OPERATOR' } : { type: 'SHOP', id: String(who.shopId) },
+        to,
+        body: input['body'],
+        attachments: [],
+      });
+      (t['metadata'] as Mutable)['total_count'] = messages.length;
+      return json({ id: (messages[messages.length - 1] as Mutable)['id'] }, 201);
+    }
+    // ---- OR62 / OR63: open or close an incident ----
+    m = /^\/orders\/([^/]+)\/lines\/([^/]+)\/(open|close)_incident$/.exec(path);
+    if (m !== null && method === 'PUT') {
+      const o = this.#order(decodeURIComponent(m[1] ?? ''), who);
+      if (o === undefined) return notFound();
+      const line = (o['order_lines'] as Mutable[]).find(
+        (l) => l['order_line_id'] === decodeURIComponent(m?.[2] ?? ''),
+      );
+      if (line === undefined) return json({ status: 404, message: 'Order line not found' }, 404);
+      const opening = m[3] === 'open';
+      const input = body as Record<string, unknown> | null;
+      if (input === null || typeof input !== 'object' || Object.keys(input).join() !== 'reason_code')
+        return bad('The body must be {reason_code}');
+      const type = opening ? 'INCIDENT_OPEN' : 'INCIDENT_CLOSE';
+      if (!REASONS.some((r) => r['code'] === input['reason_code'] && r['type'] === type))
+        return bad(`reason_code is not an ${type} reason`);
+      const state = String(line['order_line_state']);
+      if (
+        opening
+          ? ['INCIDENT_OPEN', 'SHIPPING', 'WAITING_ACCEPTANCE'].includes(state)
+          : state !== 'INCIDENT_OPEN'
+      )
+        return bad(`Line is in state ${state}`);
+      line['order_line_state'] = opening ? 'INCIDENT_OPEN' : 'INCIDENT_CLOSED';
+      line['order_line_state_reason_code'] = input['reason_code'];
+      return new Response(null, { status: 204 });
+    }
+    // ---- OF24: update offers (seller only; fields not sent are reset) ----
+    if (path === '/offers' && method === 'POST') {
+      if (who.role !== 'seller') return json({ status: 403, message: 'Forbidden: seller API' }, 403);
+      const input = body as { offers?: unknown } | null;
+      if (
+        input === null ||
+        typeof input !== 'object' ||
+        Object.keys(input).join() !== 'offers' ||
+        !Array.isArray(input.offers) ||
+        input.offers.length === 0
+      )
+        return bad('The body must be {offers: [...]}');
+      const optional = [
+        'description',
+        'internal_description',
+        'price_additional_info',
+        'min_quantity_alert',
+        'available_start_date',
+        'available_end_date',
+        'leadtime_to_ship',
+        'logistic_class',
+        'min_order_quantity',
+        'max_order_quantity',
+        'package_quantity',
+        'discount',
+        'allow_quote_requests',
+        'product_tax_code',
+        'favorite_rank',
+        'channels',
+        'additional_fields',
+        'prices',
+      ];
+      const required = [
+        'shop_sku',
+        'product_id',
+        'product_id_type',
+        'price',
+        'quantity',
+        'state_code',
+        'update_delete',
+      ];
+      const staged: Array<[Mutable, Mutable]> = [];
+      for (const raw of input.offers) {
+        const offer = raw as Mutable;
+        if (offer === null || typeof offer !== 'object') return bad('Each offer must be an object');
+        const extra = Object.keys(offer).filter((k) => !optional.includes(k) && !required.includes(k));
+        if (extra.length > 0) return bad(`Unknown offer field ${extra[0]}`);
+        const missing = required.filter((k) => offer[k] === undefined);
+        if (missing.length > 0) return bad(`Missing offer field ${missing[0]}`);
+        if (offer['update_delete'] !== 'update') return bad('update_delete must be "update"');
+        if (typeof offer['price'] !== 'number' || offer['price'] <= 0)
+          return bad('price must be a positive number');
+        if (!Number.isInteger(offer['quantity']) || (offer['quantity'] as number) < 0)
+          return bad('quantity must be a non-negative integer');
+        if (typeof offer['state_code'] !== 'string') return bad('state_code must be a string');
+        const stored = this.#offers.find(
+          (x) => x['shop_sku'] === offer['shop_sku'] && x['shop_id'] === who.shopId,
+        );
+        if (stored === undefined) return bad(`Unknown offer ${String(offer['shop_sku'])}`);
+        staged.push([stored, offer]);
+      }
+      for (const [stored, offer] of staged) {
+        for (const f of optional) {
+          if (offer[f] === undefined) delete stored[f];
+          else stored[f] = offer[f];
+        }
+        stored['price'] = offer['price'];
+        delete stored['applicable_pricing'];
+        stored['quantity'] = offer['quantity'];
+        stored['state_code'] = offer['state_code'];
+      }
+      return json({ import_id: this.#nextImportId++ }, 201);
+    }
     m = null;
     return json({ status: 501, message: `The fake does not implement ${method} ${path}` }, 501);
   }
@@ -361,7 +503,7 @@ export class FakeMirakl {
         if (skus.length > 100) return json({ status: 400, message: 'Too many product ids' }, 400);
         const all = q.get('all_offers') === 'true';
         const shops = csv(q.get('shop_ids'))?.map(Number);
-        const offers = this.#poison(OFFERS).filter(
+        const offers = this.#poison(this.#offers).filter(
           (o) =>
             ownShop(o['shop_id']) &&
             (all || o['active'] === true) &&
@@ -442,7 +584,7 @@ export class FakeMirakl {
           return json({ status: 400, message: 'entity_type is required with entity_id' }, 400);
         const since = q.get('updated_since');
         const withMessages = q.get('with_messages') === 'true';
-        const rows = this.#poison(THREADS)
+        const rows = this.#poison(this.#threads)
           .filter(
             (t) =>
               ownShop(t['shop_id']) &&
@@ -507,7 +649,7 @@ export class FakeMirakl {
       }
       case '/offers': {
         if (operator) return json({ status: 404, message: 'Not found' }, 404);
-        const rows = this.#poison(OFFERS).filter((o) => ownShop(o['shop_id']));
+        const rows = this.#poison(this.#offers).filter((o) => ownShop(o['shop_id']));
         return json({ ...this.#offsetPage('offers', rows, q), total_count: rows.length });
       }
       case '/offers/export': {
@@ -585,7 +727,7 @@ export class FakeMirakl {
     }
     const thread = /^\/inbox\/threads\/([0-9a-f-]+)$/.exec(path);
     if (thread) {
-      const t = this.#poison(THREADS).find((x) => x['id'] === thread[1] && ownShop(x['shop_id']));
+      const t = this.#poison(this.#threads).find((x) => x['id'] === thread[1] && ownShop(x['shop_id']));
       if (t === undefined) return json({ status: 404, message: 'Thread not found' }, 404);
       const { shop_id: _s, ...rest } = t;
       return json(rest);
@@ -617,7 +759,9 @@ export class FakeMirakl {
     }
     const offer = /^\/offers\/(\d+)$/.exec(path);
     if (offer) {
-      const o = this.#poison(OFFERS).find((x) => x['offer_id'] === Number(offer[1]) && ownShop(x['shop_id']));
+      const o = this.#poison(this.#offers).find(
+        (x) => x['offer_id'] === Number(offer[1]) && ownShop(x['shop_id']),
+      );
       return o === undefined ? json({ status: 404, message: 'Offer not found' }, 404) : json(o);
     }
     const imp = /^\/(products)\/imports\/(\d+)(\/error_report|\/transformation_error_report)?$/.exec(path);

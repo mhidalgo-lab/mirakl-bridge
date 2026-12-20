@@ -225,6 +225,28 @@ portal sign-in; the facts below are documented behaviour). Pages:
 - `GET /promotions` (PR01) exists for operators and sellers (states, types, dates, offset paging). **Verified.** Not
   used in Phase 6.
 
+## Phase 7 write APIs, wave 2 and 3 (M12, OR62, OR63, OF24)
+
+Source: the public Mirakl developer portal (developer.mirakl.com). The portal asks for a sign-in when a page is fetched
+by a script, so these points come from its published descriptions as recalled, not from a fresh read, and are **to
+verify** on a writable instance (P7-09). Confidence is stated per point.
+
+- **M12, reply to a thread.** `POST /inbox/threads/{thread_id}/message`, `multipart/form-data` with a JSON part named
+  `message_input` holding the text (`body`), the recipients (`to`, objects with a `type` of OPERATOR, SHOP or CUSTOMER)
+  and optionally a topic; files are further parts (not used here). Answers 201 with the new message. Confidence:
+  medium-high.
+- **OR62 and OR63, open and close an incident.** `PUT /orders/{order_id}/lines/{line_id}/open_incident` and
+  `.../close_incident`, JSON body with a `reason_code` taken from the reasons list (RE01) whose type is INCIDENT_OPEN or
+  INCIDENT_CLOSE. The line states are INCIDENT_OPEN and, after closing, INCIDENT_CLOSED. Which line states accept an
+  incident is not stated precisely: the tool refuses only lines clearly not shipped or already ended and lets Mirakl
+  decide the rest. The exact paths are an assumption: confidence medium. The operator side is unverified.
+- **OF24, update offers.** `POST /offers`, JSON body `{offers: [...]}`, seller API. An offer is identified by its shop
+  SKU plus a product reference and type; every field is replaced, so a field not sent is reset. `update_delete` is
+  `update` (never `delete` here). Fields used: shop_sku, product_id, product_id_type (assumed `MIRAKL_PRODUCT_SKU` when
+  the offer read does not say), price, quantity, state_code and the optional fields the offer read returned under the
+  same names. The names of the optional fields and of the product reference are an assumption: confidence low-medium.
+  The call is asynchronous and answers an import id, tracked with OF02 (`get_import_status`, kind offers).
+
 ## Cloudflare platform limits (Phase 3)
 
 Read in Cloudflare's public documentation in December 2026; they change, so the plan presets keep them in one place
