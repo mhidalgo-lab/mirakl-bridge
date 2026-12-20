@@ -4,7 +4,7 @@
   "description": "Unofficial, read-only MCP server for Mirakl marketplaces \u2014 monorepo root",
   "license": "Apache-2.0",
   "type": "module",
-  "packageManager": "pnpm@12.29.0",
+  "packageManager": "pnpm@12.30.1",
   "engines": {
     "node": ">=24"
   },
