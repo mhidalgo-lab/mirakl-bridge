@@ -120,6 +120,8 @@ Catalogue imports (hierarchies, attributes, value lists) belong to no shop and s
 | `open_order_incident` | check | Write (ADR-0024): the order is read first and its shop checked before anything is proposed; outside the grant it is "not found". |
 | `close_order_incident` | check | Write (ADR-0024): as `open_order_incident`. |
 | `update_offers` | check | Write (ADR-0024): every offer is read first and its `shop_id` checked before anything is proposed; outside the grant it is "not found". |
+| `decide_order_lines` | check | Write (ADR-0024): the order is read first and its shop checked before anything is proposed; outside the grant it is "not found". |
+| `update_order_tracking` | check | Write (ADR-0024): the order is read first and its shop checked before anything is proposed; outside the grant it is "not found". |
 
 ## Composite tools
 

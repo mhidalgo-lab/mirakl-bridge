@@ -218,15 +218,12 @@ export const TOOL_OPERATIONS: Readonly<Record<string, readonly string[]>> = Obje
   open_order_incident: ['OR11', 'RE01', 'OR62'],
   close_order_incident: ['OR11', 'RE01', 'OR63'],
   update_offers: ['OF22', 'OF24'],
+  decide_order_lines: ['OR11', 'OR21'],
+  update_order_tracking: ['OR11', 'OR23'],
 });
 
 /** Defined operations no tool calls yet (the glossary lists them only for a caller who holds every tool). */
-export const UNUSED_OPERATIONS: readonly string[] = Object.freeze([
-  'DO01',
-  // Write operations whose tools come in the next steps of Phase 7.
-  'OR21',
-  'OR23',
-]);
+export const UNUSED_OPERATIONS: readonly string[] = Object.freeze(['DO01']);
 
 const opRows = (ops: readonly Operation[]): string =>
   [...ops]

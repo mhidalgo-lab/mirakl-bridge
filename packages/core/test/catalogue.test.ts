@@ -20,7 +20,7 @@ const MAX_DESCRIPTION_CHARS = 600;
  * 24 KB for the Phase 6 tools (owner decision, 2026-12-14). */
 const TOOLS_LIST_BUDGET_BYTES = 40_000;
 /** tools/list with every write tool too (writes on, ADR-0024). */
-const TOOLS_LIST_WITH_WRITES_BUDGET_BYTES = 50_000;
+const TOOLS_LIST_WITH_WRITES_BUDGET_BYTES = 55_000;
 
 describe('catalogue', () => {
   it('registers cleanly', () => {

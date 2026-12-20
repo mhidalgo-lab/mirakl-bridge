@@ -84,7 +84,7 @@ function cannotRebuild(id: number, what: string): MbError {
 export const updateOffers: ToolDefinition = defineWriteTool({
   name: 'update_offers',
   title: 'Update offer price, quantity or state',
-  description: `${EXPERIMENTAL_PREFIX} Change the price, quantity or state of up to ${MAX_OFFERS_PER_CALL} of the shop's offers by offer_id (Mirakl OF24, seller only; never deletes). Each offer is read first and sent back whole; fields Mirakl's read does not return may be reset. A large price change or a quantity set to 0 needs its own confirmation. Asynchronous: get_import_status (kind offers) tracks it. ${APPROVAL_SENTENCE} Cold call: up to ${MAX_OFFERS_PER_CALL + 1} Mirakl requests.`,
+  description: `${EXPERIMENTAL_PREFIX} Change the price, stock or state of up to ${MAX_OFFERS_PER_CALL} of the shop's offers by offer_id (Mirakl OF24, seller only; never deletes). Each offer is read first and sent back whole; fields Mirakl's read does not return may be reset. A large price change or a quantity set to 0 needs its own confirmation. Asynchronous: get_import_status (kind offers) tracks it. ${APPROVAL_SENTENCE} Cold call: up to ${MAX_OFFERS_PER_CALL + 1} Mirakl requests.`,
   kind: 'write',
   shopScope: 'check',
   roles: ROLES,

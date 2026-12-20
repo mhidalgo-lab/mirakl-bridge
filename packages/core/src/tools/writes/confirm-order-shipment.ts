@@ -34,7 +34,7 @@ async function currentOrder(ctx: ToolContext, args: z.infer<typeof input>) {
 export const confirmOrderShipment: ToolDefinition = defineWriteTool({
   name: 'confirm_order_shipment',
   title: 'Confirm an order shipped',
-  description: `${EXPERIMENTAL_PREFIX} Mark one order in SHIPPING as shipped (Mirakl OR24): Mirakl moves it to SHIPPED and tells the customer. get_order shows whether the order is in SHIPPING. ${APPROVAL_SENTENCE} Up to 3 Mirakl requests: read the order, the write, read it back.`,
+  description: `${EXPERIMENTAL_PREFIX} Confirm the shipment of one order in SHIPPING once the parcel has left (Mirakl OR24): Mirakl marks it SHIPPED and tells the customer. get_order shows whether the order is in SHIPPING. ${APPROVAL_SENTENCE} Up to 3 Mirakl requests: read the order, the write, read it back.`,
   kind: 'write',
   shopScope: 'check',
   roles: ROLES,
