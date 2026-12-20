@@ -490,7 +490,7 @@ function writesFrom(env: Env, connections: readonly Connection[]): { writes?: Wr
     'MB_WRITE_PRICE_CHANGE_PCT',
     env['MB_WRITE_PRICE_CHANGE_PCT'],
     DEFAULT_PRICE_CHANGE_PCT,
-    100,
+    50,
   );
   return connections.some((c) => c.writes === true) ? { writes: { dailyLimit, priceChangePct } } : {};
 }

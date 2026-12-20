@@ -20,7 +20,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_WRITES` | `false` | `true` offers the experimental write tools on this connection. Needs `MB_WRITES_EXPERIMENTAL=true`. See "Writes (experimental)" below. |
 | `MB_WRITES_EXPERIMENTAL` | `false` | `true` accepts that write tools are experimental and unverified against a real marketplace. Without it, `MB_WRITES` (or `writes: true` in the file) stops the server at startup. |
 | `MB_WRITE_LIMIT` | `20` | Approved writes per rolling day for this process (1 to 200). |
-| `MB_WRITE_PRICE_CHANGE_PCT` | `20` | A price change above this percentage needs its own confirmation (1 to 100). |
+| `MB_WRITE_PRICE_CHANGE_PCT` | `20` | A price change above this percentage needs its own confirmation (1 to 50). |
 | `MB_TOOLS` | all | Comma-separated tool names to offer. |
 | `MB_GROUPS` | `core,orders,offers,shops,catalog,imports,diagnostics,messages,reports` (plus `accounting` and `writes` when a connection turns them on) | Comma-separated tool groups to offer. `writes` cannot be listed here: it follows `MB_WRITES`. |
 | `MB_CALL_BUDGET` | `20` | Most Mirakl requests one tool call may make (max 100). Tools that need more are hidden. |

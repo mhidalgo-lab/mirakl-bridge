@@ -10,7 +10,7 @@ import { defineWriteTool, type ToolDefinition } from '../../tool.ts';
 import { APPROVAL_SENTENCE, approvalIdArg, EXPERIMENTAL_PREFIX } from '../../writes/common.ts';
 import type { WritePlan } from '../../writes/types.ts';
 import { assertShopGranted, connectionArg, orderIdArg, resolveConnection } from '../common.ts';
-import { fetchOrders } from '../orders/fetch.ts';
+import { fetchOrderById } from '../orders/fetch.ts';
 
 const ROLES = ['operator', 'seller'] as const;
 
@@ -25,7 +25,7 @@ const input = z.object({
 /** The order as it is now: one OR11 request; refuses an order outside the grant or not in SHIPPING. */
 async function currentOrder(ctx: ToolContext, args: z.infer<typeof input>) {
   const conn = resolveConnection(ctx, args, ROLES);
-  const [order] = await fetchOrders(ctx, conn, { order_id: args.order_id });
+  const order = await fetchOrderById(ctx, conn, args.order_id);
   const row = orderRow(order);
   assertShopGranted(conn, row.shop_id, 'order');
   return { conn, row };
@@ -70,7 +70,7 @@ export const confirmOrderShipment: ToolDefinition = defineWriteTool({
       };
     },
     readBack: async (plan, _response, ctx) => {
-      const [order] = await fetchOrders(ctx, plan.connection, { order_id: plan.targets[0] ?? '' });
+      const order = await fetchOrderById(ctx, plan.connection, plan.targets[0] ?? '');
       return [{ label: 'Order state', after: orderRow(order).state ?? null }];
     },
   },

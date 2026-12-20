@@ -128,6 +128,7 @@ export { canonicalJson, canonicalRequest, fingerprint } from './writes/fingerpri
 export {
   DEFAULT_PRICE_CHANGE_PCT,
   DEFAULT_WRITE_LIMIT,
+  MAX_OPEN_PROPOSALS,
   type MemoryApprovalsOptions,
   MemoryWriteApprovals,
   PENDING_TTL_MS,

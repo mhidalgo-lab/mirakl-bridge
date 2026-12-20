@@ -328,8 +328,9 @@ async function execute(
   const spec = def.write;
   const approvals = ctx.writes;
   if (spec === undefined || approvals === undefined) throw new Error('unreachable');
-  // Refuse before claiming, so a call without budget does not use up the approval.
-  if (!ctx.budget.canSpend(1)) {
+  // Refuse before claiming, so a call without budget does not use up the approval. An OAuth connection may need one
+  // more request for a token exchange.
+  if (!ctx.budget.canSpend(plan.connection.auth.kind === 'oauth2' ? 2 : 1)) {
     throw new MbError(
       ErrorCode.BudgetExhausted,
       'This call has no upstream request left for the write; nothing was sent.',
@@ -391,26 +392,46 @@ async function execute(
       notes.push('No request was left to read the state back; check it with a read tool.');
     }
   }
-  const extra = spec.result?.(plan, response);
-  notes.push(...(extra?.notes ?? []));
-  return shapeResult(ctx, {
-    summary: `Done: ${plan.summary}`,
-    notes,
-    blocks: [
-      { source: 'applied change', rows: previewRows(plan.changes), columns: PREVIEW_COLUMNS },
-      ...(after === undefined
-        ? []
-        : [{ source: 'state after the write', rows: previewRows(after), columns: PREVIEW_COLUMNS }]),
-    ],
-    structured: {
-      status: 'done',
-      approvalId: pending.id,
-      operation: plan.operation.code,
-      targets: plan.targets,
-      items: previewRows(plan.changes),
-      ...(after === undefined ? {} : { readBack: previewRows(after) }),
-      ...(extra?.data ?? {}),
-    },
-    meta: { write: { status: 'done', operation: plan.operation.code } },
-  });
+  // The write is applied: a failure from here on must not read as "nothing changed".
+  try {
+    const extra = spec.result?.(plan, response);
+    notes.push(...(extra?.notes ?? []));
+    return shapeResult(ctx, {
+      summary: `Done: ${plan.summary}`,
+      notes,
+      blocks: [
+        { source: 'applied change', rows: previewRows(plan.changes), columns: PREVIEW_COLUMNS },
+        ...(after === undefined
+          ? []
+          : [{ source: 'state after the write', rows: previewRows(after), columns: PREVIEW_COLUMNS }]),
+      ],
+      structured: {
+        status: 'done',
+        approvalId: pending.id,
+        operation: plan.operation.code,
+        targets: plan.targets,
+        items: previewRows(plan.changes),
+        ...(after === undefined ? {} : { readBack: previewRows(after) }),
+        ...(extra?.data ?? {}),
+      },
+      meta: { write: { status: 'done', operation: plan.operation.code } },
+    });
+  } catch (error) {
+    ctx.logger.error('write result not shaped', { approvalId: pending.id, error });
+    return shapeResult(ctx, {
+      summary: `Done: ${plan.summary}`,
+      notes: [
+        EXPERIMENTAL_LINE,
+        'The change was sent and accepted, but its result could not be shown; check it with a read tool.',
+      ],
+      blocks: [],
+      structured: {
+        status: 'done',
+        approvalId: pending.id,
+        operation: plan.operation.code,
+        targets: plan.targets,
+      },
+      meta: { write: { status: 'done', operation: plan.operation.code } },
+    });
+  }
 }

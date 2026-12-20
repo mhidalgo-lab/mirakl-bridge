@@ -84,7 +84,7 @@ function cannotRebuild(id: number, what: string): MbError {
 export const updateOffers: ToolDefinition = defineWriteTool({
   name: 'update_offers',
   title: 'Update offer price, quantity or state',
-  description: `${EXPERIMENTAL_PREFIX} Change the price, stock or state of up to ${MAX_OFFERS_PER_CALL} of the shop's offers by offer_id (Mirakl OF24, seller only; never deletes). Each offer is read first and sent back whole; fields Mirakl's read does not return may be reset. A large price change or a quantity set to 0 needs its own confirmation. Asynchronous: get_import_status (kind offers) tracks it. ${APPROVAL_SENTENCE} Cold call: up to ${MAX_OFFERS_PER_CALL + 1} Mirakl requests.`,
+  description: `${EXPERIMENTAL_PREFIX} Change the price, stock or state of up to ${MAX_OFFERS_PER_CALL} of the shop's offers by offer_id (Mirakl OF24, seller only; never deletes). Each offer is read first and its known fields sent back; other fields may be reset. A large price change or a quantity set to 0 needs its own confirmation. Asynchronous: get_import_status (kind offers) tracks it. ${APPROVAL_SENTENCE} Cold call: up to ${MAX_OFFERS_PER_CALL + 1} Mirakl requests.`,
   kind: 'write',
   shopScope: 'check',
   roles: ROLES,
@@ -124,7 +124,8 @@ export const updateOffers: ToolDefinition = defineWriteTool({
         assertShopGranted(conn, num(o['shop_id']), 'offer');
         const shopSku = str(o['shop_sku']) ?? str(o['sku']);
         const productId = str(o['product_sku']) ?? str(o['product_id']);
-        const oldPrice = num(o['price']) ?? num(obj(o['applicable_pricing'])['price']);
+        // The base price only: an applicable (discounted, volume, channel) price sent back would change the base price.
+        const oldPrice = num(o['price']);
         const oldQuantity = num(o['quantity']);
         const oldState = str(o['state_code']);
         if (shopSku === undefined) throw cannotRebuild(id, 'the offer SKU');
@@ -186,7 +187,7 @@ export const updateOffers: ToolDefinition = defineWriteTool({
         changes,
         confirmations,
         notes: [
-          'Experimental: OF24 replaces the whole offer. Each offer was read and sent back whole, but any field the read does not return may be reset by Mirakl; check the offers afterwards.',
+          'Experimental: OF24 replaces the whole offer. Each offer was read and its known fields sent back, but any other field (including ones the read does not return) may be reset by Mirakl; check the offers afterwards.',
           'Mirakl processes the update asynchronously and may still reject lines: the import id comes back after sending, and get_import_status (kind offers) shows the result.',
         ],
         targets: ids.map(String),

@@ -121,6 +121,13 @@ export class FakeMirakl {
     o['order_state'] = state;
   }
 
+  /** Sets an offer's base price (write tests: the marketplace moves between approval and send). */
+  setOfferPrice(offerId: number, price: number): void {
+    const o = this.#offers.find((x) => x['offer_id'] === offerId);
+    if (o === undefined) throw new Error(`no offer ${offerId}`);
+    o['price'] = price;
+  }
+
   /** Adds a line to an order (write tests that need an order with several lines). */
   addOrderLine(orderId: string, lineId: string, state: string, title = 'Ceramic table lamp'): void {
     const o = this.#orders.find((x) => x['order_id'] === orderId);

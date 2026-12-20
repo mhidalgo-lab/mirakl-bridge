@@ -399,7 +399,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 
 ## update_offers
 
-**Update offer price, quantity or state.** Experimental (unverified on a real Mirakl instance). Change the price, stock or state of up to 10 of the shop's offers by offer_id (Mirakl OF24, seller only; never deletes). Each offer is read first and sent back whole; fields Mirakl's read does not return may be reset. A large price change or a quantity set to 0 needs its own confirmation. Asynchronous: get_import_status (kind offers) tracks it. Nothing is sent until a person approves this exact change: the client asks them to confirm, or the call returns an approval link; never approve on their behalf. Cold call: up to 11 Mirakl requests.
+**Update offer price, quantity or state.** Experimental (unverified on a real Mirakl instance). Change the price, stock or state of up to 10 of the shop's offers by offer_id (Mirakl OF24, seller only; never deletes). Each offer is read first and its known fields sent back; other fields may be reset. A large price change or a quantity set to 0 needs its own confirmation. Asynchronous: get_import_status (kind offers) tracks it. Nothing is sent until a person approves this exact change: the client asks them to confirm, or the call returns an approval link; never approve on their behalf. Cold call: up to 11 Mirakl requests.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|

@@ -100,9 +100,9 @@ describe('loadConfig (env)', () => {
         /MB_WRITE_LIMIT must be an integer from 1 to 200/,
       );
     }
-    for (const bad of ['0', '101', 'x']) {
+    for (const bad of ['0', '51', 'x']) {
       expect(() => loadConfig({ ...w, MB_WRITE_PRICE_CHANGE_PCT: bad })).toThrow(
-        /MB_WRITE_PRICE_CHANGE_PCT must be an integer from 1 to 100/,
+        /MB_WRITE_PRICE_CHANGE_PCT must be an integer from 1 to 50/,
       );
     }
   });

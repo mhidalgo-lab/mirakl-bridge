@@ -7,6 +7,8 @@ import { ErrorCode, isMbError, MbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import { arr, obj } from '../../mirakl/normalize.ts';
 import { REPLY_TO_THREAD, THREAD } from '../../mirakl/operations.ts';
+import { neutralise } from '../../output/envelope.ts';
+import { cleanText } from '../../output/text.ts';
 import { defineWriteTool, type ToolDefinition } from '../../tool.ts';
 import { APPROVAL_SENTENCE, approvalIdArg, EXPERIMENTAL_PREFIX } from '../../writes/common.ts';
 import type { PreviewChange, WritePlan } from '../../writes/types.ts';
@@ -29,6 +31,11 @@ const input = z.object({
     .min(1)
     .max(MAX_REPLY_CHARS)
     .refine((s) => s.trim() !== '', 'the reply cannot be blank')
+    // Sent exactly as the person saw it in the approval: nothing the preview would strip or rewrite.
+    .refine(
+      (s) => neutralise(cleanText(s)) === s,
+      'plain text only: line breaks as \n, no control, bidirectional or zero-width characters, no untrusted-data markers',
+    )
     .describe('The exact reply text, sent as written (1 to 5000 characters).'),
   to: z
     .array(z.enum(RECIPIENT_TYPES))

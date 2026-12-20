@@ -21,7 +21,8 @@ export function quoteValue(value: PreviewValue | undefined): string {
   if (value === undefined || value === null) return '(none)';
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   const flat = neutralise(cleanText(value)).replace(/\s+/g, ' ').trim();
-  const cut = flat.length > MAX_QUOTED_CHARS ? `${flat.slice(0, MAX_QUOTED_CHARS)}…` : flat;
+  const chars = Array.from(flat);
+  const cut = chars.length > MAX_QUOTED_CHARS ? `${chars.slice(0, MAX_QUOTED_CHARS).join('')}…` : flat;
   return JSON.stringify(cut);
 }
 

@@ -13,22 +13,14 @@ import { defineWriteTool, type ToolDefinition } from '../../tool.ts';
 import { APPROVAL_SENTENCE, approvalIdArg, EXPERIMENTAL_PREFIX } from '../../writes/common.ts';
 import type { WritePlan } from '../../writes/types.ts';
 import { assertShopGranted, connectionArg, orderIdArg, resolveConnection } from '../common.ts';
-import { fetchOrders } from '../orders/fetch.ts';
+import { fetchOrderById } from '../orders/fetch.ts';
 
 const ROLES = ['operator', 'seller'] as const;
 const LINE_ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
 const REASON_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
 
-/** States from which Mirakl does not take an incident: not shipped yet, or over without a delivery. */
-const NO_INCIDENT_STATES: ReadonlySet<string> = new Set([
-  'WAITING_ACCEPTANCE',
-  'STAGING',
-  'WAITING_DEBIT',
-  'WAITING_DEBIT_PAYMENT',
-  'SHIPPING',
-  'REFUSED',
-  'CANCELED',
-]);
+/** States in which a line takes an incident: shipped or delivered (an allow-list: an unknown state is refused). */
+const INCIDENT_STATES: ReadonlySet<string> = new Set(['SHIPPED', 'TO_COLLECT', 'RECEIVED', 'CLOSED']);
 
 const baseInput = {
   connection: connectionArg,
@@ -59,7 +51,7 @@ async function currentLine(
   args: { connection?: string | undefined; order_id: string; line_id: string },
 ) {
   const conn = resolveConnection(ctx, args, ROLES);
-  const [order] = await fetchOrders(ctx, conn, { order_id: args.order_id });
+  const order = await fetchOrderById(ctx, conn, args.order_id);
   const row = orderRow(order);
   assertShopGranted(conn, row.shop_id, 'order');
   const line = orderLineRows(order).find((l) => l.line_id === args.line_id);
@@ -93,7 +85,7 @@ const OPEN: Kind = {
         state,
         'Close it first with close_order_incident, or leave it.',
       );
-    if (state === undefined || NO_INCIDENT_STATES.has(state))
+    if (state === undefined || !INCIDENT_STATES.has(state))
       refuseState(
         `Line ${line} is not in a state that takes an incident; nothing was sent.`,
         state,
@@ -177,7 +169,7 @@ function makeTool(kind: Kind, description: string): ToolDefinition {
         };
       },
       readBack: async (plan, _response, ctx) => {
-        const [order] = await fetchOrders(ctx, plan.connection, { order_id: plan.targets[0] ?? '' });
+        const order = await fetchOrderById(ctx, plan.connection, plan.targets[0] ?? '');
         const line = orderLineRows(order).find((l) => l.line_id === plan.targets[1]);
         return [{ label: 'Line state', after: line?.state ?? null }];
       },

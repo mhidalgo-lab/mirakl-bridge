@@ -3,6 +3,7 @@
 // for 10 minutes and are forgotten 24 hours after they end; approved writes are counted against one allowance per
 // rolling day. Audit events go to the logger (stderr on stdio): names, ids and counts, never values.
 import type { Clock, Random, ToolContext } from '../context.ts';
+import { ErrorCode, MbError } from '../errors.ts';
 import type { Logger } from '../logger.ts';
 import type {
   ApprovalRoute,
@@ -19,6 +20,8 @@ export const PENDING_TTL_MS: number = 10 * 60_000;
 export const ENDED_RETENTION_MS: number = 24 * 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_PENDING = 100;
+/** Proposals waiting for an answer at once (ADR-0024): bounds approval prompts an agent can raise. */
+export const MAX_OPEN_PROPOSALS: number = 5;
 export const DEFAULT_WRITE_LIMIT: number = 20;
 export const DEFAULT_PRICE_CHANGE_PCT: number = 20;
 
@@ -80,10 +83,28 @@ export class MemoryWriteApprovals implements WriteApprovals {
   async propose(p: Proposal, _ctx: ToolContext): Promise<{ id: string; expiresAt: number }> {
     const now = this.#o.clock.now();
     this.#prune(now);
+    const open = [...this.#pending.values()].filter(
+      (r) => r.status === 'pending' && r.expiresAt > now,
+    ).length;
+    if (open >= MAX_OPEN_PROPOSALS) {
+      throw new MbError(
+        ErrorCode.WriteLimit,
+        `${MAX_OPEN_PROPOSALS} changes are already waiting for an answer; nothing was proposed.`,
+        { hint: 'Answer or let the waiting approvals expire (10 minutes) before proposing more.' },
+      );
+    }
     if (this.#pending.size >= MAX_PENDING) {
-      // Drop the oldest record to stay bounded; it can no longer be approved.
-      const oldest = this.#pending.keys().next().value;
-      if (oldest !== undefined) this.#pending.delete(oldest);
+      // Stay bounded by dropping the oldest record that has ended (never one that is live).
+      const ended = [...this.#pending.values()].find(
+        (r) =>
+          r.status === 'done' || r.status === 'declined' || (r.status === 'pending' && r.expiresAt <= now),
+      );
+      if (ended === undefined) {
+        throw new MbError(ErrorCode.WriteLimit, 'Too many writes are in progress; nothing was proposed.', {
+          hint: 'Try again in a few minutes.',
+        });
+      }
+      this.#pending.delete(ended.id);
     }
     const id = Array.from(this.#o.random.bytes(16), (b) => b.toString(16).padStart(2, '0')).join('');
     const record: Stored = {

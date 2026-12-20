@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMcpServer,
   CORE_TOOLS,
+  MAX_OPEN_PROPOSALS,
   type MemoryWriteApprovals,
   makeConnection,
   PENDING_TTL_MS,
@@ -267,6 +268,18 @@ describe('write pipeline: outcomes', () => {
       expect(puts(s.fake), String(status)).toHaveLength(1);
       expect(s.logs.find((l) => l.msg === 'write.outcome')?.fields['outcome']).toBe('unknown');
     }
+  });
+});
+
+describe('write pipeline: open proposals', () => {
+  it('refuses a sixth change while five wait for an answer', async () => {
+    const s = await setup({ policy: 'panel', panel: true, elicitation: false });
+    for (let i = 0; i < MAX_OPEN_PROPOSALS; i++) {
+      const r = await s.call({ order_id: 'ORD-1002-A' });
+      expect(r.structured?.['status']).toBe('approval_required');
+    }
+    const r = await s.call({ order_id: 'ORD-1002-A' });
+    expect(r.text).toMatch(/^MB_WRITE_LIMIT: 5 changes are already waiting/);
   });
 });
 

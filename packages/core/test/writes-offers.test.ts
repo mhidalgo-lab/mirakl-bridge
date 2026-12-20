@@ -90,6 +90,17 @@ describe('update_offers', () => {
     expect(puts(ok.fake)).toHaveLength(1);
   });
 
+  it('asks again when the marketplace moved under an unchanged request (the preview is part of the fingerprint)', async () => {
+    const s = await setup({ policy: 'panel', panel: true, elicitation: false });
+    const first = await s.call({ connection: S, offers: [{ offer_id: 3002, price: 33 }] }, TOOL); // +10 %
+    const id = String(first.structured?.['approvalId']);
+    expect(s.approvals.approveOnPanel(id)).toBe('ok');
+    s.fake.setOfferPrice(3002, 300); // now a 89 % cut that would need its own confirmation
+    const r = await s.call({ connection: S, offers: [{ offer_id: 3002, price: 33 }], approval_id: id }, TOOL);
+    expect(r.text).toMatch(/^MB_APPROVAL_INVALID: The change is not the one that was approved/);
+    expect(puts(s.fake)).toHaveLength(0);
+  });
+
   it('does not ask for a price confirmation at exactly the threshold', async () => {
     const s = await setup();
     await s.call({ connection: S, offers: [{ offer_id: 3002, price: 36 }] }, TOOL); // +20 %

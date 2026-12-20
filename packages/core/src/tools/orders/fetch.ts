@@ -169,3 +169,18 @@ export async function fetchReturns(
   const body = obj(data);
   return { returns: arr(body['data']), unavailable: false, nextToken: str(body['next_page_token']) };
 }
+
+/**
+ * Exactly the order with this id, for a write (ADR-0024): the state checks of a write must be made on the order the
+ * caller named, never on another row of the answer.
+ */
+export async function fetchOrderById(ctx: ToolContext, conn: Connection, orderId: string): Promise<unknown> {
+  const rows = await fetchOrders(ctx, conn, { order_id: orderId });
+  const order = rows.find((o) => obj(o)['order_id'] === orderId);
+  if (order === undefined) {
+    throw new MbError(ErrorCode.NotFound, `No order found for this order id on connection "${conn.name}".`, {
+      hint: 'get_order looks the order up by order id or commercial id.',
+    });
+  }
+  return order;
+}
