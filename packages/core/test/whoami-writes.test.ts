@@ -19,7 +19,13 @@ describe('whoami: writes', () => {
     expect(r.text).toContain('experimental and unverified');
     expect(r.text).toContain('This client can ask you to confirm');
     expect(r.text).toContain('7 for you');
-    expect(r.structured?.['writes']).toEqual({ experimental: true, approval: 'client', remainingToday: 7 });
+    expect(r.structured?.['writes']).toEqual({
+      on: true,
+      experimental: true,
+      approvalPolicy: 'client',
+      approval: 'client',
+      remainingToday: 7,
+    });
     expect(s.fake.requests).toHaveLength(0);
   });
 

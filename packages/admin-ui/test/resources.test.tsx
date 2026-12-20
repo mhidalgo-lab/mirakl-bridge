@@ -45,6 +45,9 @@ const workspace = {
   groups: [HOSTILE],
   customerData: true,
   accounting: false,
+  writes: false,
+  writesExperimental: false,
+  approvalPolicy: 'panel' as const,
   locale: HOSTILE,
   createdAt: 1_800_000_000_000,
 };
@@ -55,6 +58,7 @@ const grant = {
   groups: [HOSTILE],
   customerData: true,
   accounting: true,
+  writes: false,
   shopIds: [1, 2],
   createdAt: 1_800_000_000_000,
 };
@@ -106,6 +110,7 @@ const all: Record<string, string> = {
   }),
   workspaceDetail: pages.workspaceDetail({
     ...base,
+    deploymentWrites: { enabled: true, experimental: false },
     workspace,
     mcpUrl: HOSTILE,
     isOwner: true,
@@ -115,6 +120,7 @@ const all: Record<string, string> = {
   }),
   workspaceDetailAdmin: pages.workspaceDetail({
     ...base,
+    deploymentWrites: { enabled: true, experimental: false },
     user: adminUser,
     workspace,
     mcpUrl: 'u',
@@ -125,6 +131,7 @@ const all: Record<string, string> = {
   }),
   grantNewSearch: pages.grantNew({
     ...base,
+    deploymentWrites: { enabled: true, experimental: true },
     workspace,
     isOwner: true,
     groupChoices: ['core'],
@@ -133,6 +140,7 @@ const all: Record<string, string> = {
   }),
   grantNewFound: pages.grantNew({
     ...base,
+    deploymentWrites: { enabled: true, experimental: true },
     workspace,
     isOwner: false,
     groupChoices: ['core'],
@@ -143,6 +151,7 @@ const all: Record<string, string> = {
   }),
   grantNewMissing: pages.grantNew({
     ...base,
+    deploymentWrites: { enabled: true, experimental: true },
     workspace,
     isOwner: true,
     groupChoices: [],
@@ -152,6 +161,7 @@ const all: Record<string, string> = {
   }),
   grantNewTaken: pages.grantNew({
     ...base,
+    deploymentWrites: { enabled: true, experimental: true },
     workspace,
     isOwner: true,
     groupChoices: [],
@@ -160,9 +170,18 @@ const all: Record<string, string> = {
     alreadyGranted: true,
     picker: { kind: 'none' },
   }),
-  grantEdit: pages.grantEdit({ ...base, workspace, grant, isOwner: true, groupChoices: [HOSTILE], picker }),
+  grantEdit: pages.grantEdit({
+    ...base,
+    deploymentWrites: { enabled: false, experimental: false },
+    workspace,
+    grant,
+    isOwner: true,
+    groupChoices: [HOSTILE],
+    picker,
+  }),
   grantEditUnavailable: pages.grantEdit({
     ...base,
+    deploymentWrites: { enabled: true, experimental: true },
     workspace,
     grant: { ...grant, person: undefined },
     isOwner: false,
@@ -214,6 +233,21 @@ describe('resource pages', () => {
     expect(admin).not.toContain('name="accounting"');
     const owner = all['workspaceDetail'] as string;
     expect(owner).toContain('name="accounting"');
+  });
+
+  it('show the write switches, the experimental warning and the deployment state', () => {
+    const owner = all['workspaceDetail'] as string;
+    expect(owner).toContain('name="writes"');
+    expect(owner).toContain('name="writesExperimental"');
+    expect(owner).toContain('name="approvalPolicy"');
+    expect(owner).toContain('unverified on a real Mirakl instance');
+    expect(owner).toContain('MB_WRITES_EXPERIMENTAL=true');
+    expect(owner).not.toContain('MB_WRITES=true and');
+    const admin = all['workspaceDetailAdmin'] as string;
+    expect(admin).not.toContain('name="writes"');
+    expect(admin).not.toContain('name="approvalPolicy"');
+    expect(all['grantNewSearch'] as string).not.toContain('MB_WRITES_EXPERIMENTAL=true');
+    expect(all['grantEdit'] as string).toContain('MB_WRITES=true and');
   });
 
   it('show owner-only controls to owners only', () => {

@@ -20,6 +20,7 @@ import {
 } from './schemas.ts';
 
 const SWITCHES = 'turn on customer data or accounting documents';
+const WRITE_SWITCHES = 'turn on writes (experimental), or let a client approve its own writes';
 
 export type WorkspaceCreateInput = z.output<typeof PanelWorkspaceCreate>;
 
@@ -27,6 +28,8 @@ export type WorkspaceCreateInput = z.output<typeof PanelWorkspaceCreate>;
 export async function createWorkspace(q: OpContext, body: WorkspaceCreateInput): Promise<WorkspaceRecord> {
   const { storage, config } = q.deps;
   if (body.customerData || body.accounting) q.requireOwner(SWITCHES);
+  if (body.writes || body.writesExperimental || body.approvalPolicy === 'client')
+    q.requireOwner(WRITE_SWITCHES);
   if ((await storage.instances.get(body.instanceId)) === undefined)
     throw invalid('instanceId', 'no instance has that id');
   let role: 'operator' | 'seller';
@@ -69,6 +72,9 @@ export async function createWorkspace(q: OpContext, body: WorkspaceCreateInput):
       groups: body.groups,
       customerData: body.customerData,
       accounting: body.accounting,
+      writes: body.writes,
+      writesExperimental: body.writesExperimental,
+      approvalPolicy: body.approvalPolicy,
       ...(body.locale === undefined ? {} : { locale: body.locale }),
     },
     q.now,
@@ -90,7 +96,20 @@ export async function updateWorkspace(
     (body.accounting === true && !current.accounting)
   )
     q.requireOwner(SWITCHES);
-  return storage.workspaces.update(id, defined(body), { audit: q.audit({ targetId: id, workspaceId: id }) });
+  // Turning a write switch on, or letting the client approve its own writes, is owner-only; turning one off is not.
+  const writeChange =
+    (body.writes !== undefined && body.writes !== current.writes) ||
+    (body.writesExperimental !== undefined && body.writesExperimental !== current.writesExperimental) ||
+    (body.approvalPolicy !== undefined && body.approvalPolicy !== current.approvalPolicy);
+  if (
+    (body.writes === true && !current.writes) ||
+    (body.writesExperimental === true && !current.writesExperimental) ||
+    (body.approvalPolicy === 'client' && current.approvalPolicy !== 'client')
+  )
+    q.requireOwner(WRITE_SWITCHES);
+  return storage.workspaces.update(id, defined(body), {
+    audit: q.audit({ targetId: id, workspaceId: id, ...(writeChange ? { action: 'workspace.writes' } : {}) }),
+  });
 }
 
 /** Deletes a workspace with its grants; its device tokens are revoked in the same batch. */
@@ -104,6 +123,7 @@ export async function deleteWorkspace(q: OpContext, id: string): Promise<void> {
 export async function createGrant(q: OpContext, body: z.output<typeof GrantCreate>): Promise<GrantRecord> {
   const { storage } = q.deps;
   if (body.customerData || body.accounting) q.requireOwner(SWITCHES);
+  if (body.writes) q.requireOwner(WRITE_SWITCHES);
   const workspace = await storage.workspaces.get(body.workspaceId);
   if (workspace === undefined) throw invalid('workspaceId', 'no workspace has that id');
   if ((await storage.users.get(body.userId)) === undefined) throw invalid('userId', 'no user has that id');
@@ -116,6 +136,7 @@ export async function createGrant(q: OpContext, body: z.output<typeof GrantCreat
       groups: body.groups,
       customerData: body.customerData,
       accounting: body.accounting,
+      writes: body.writes,
       ...(body.shopIds === undefined ? {} : { shopIds: [...body.shopIds].sort((a, b) => a - b) }),
     },
     q.now,
@@ -137,6 +158,7 @@ export async function updateGrant(
     (body.accounting === true && !current.accounting)
   )
     q.requireOwner(SWITCHES);
+  if (body.writes === true && !current.writes) q.requireOwner(WRITE_SWITCHES);
   if (body.shopIds != null) {
     const workspace = await storage.workspaces.get(current.workspaceId);
     if (workspace?.role !== 'operator')
@@ -151,7 +173,13 @@ export async function updateGrant(
         ? {}
         : { shopIds: shopIds === null ? null : [...shopIds].sort((a, b) => a - b) }),
     },
-    { audit: q.audit({ targetId: id, workspaceId: current.workspaceId }) },
+    {
+      audit: q.audit({
+        targetId: id,
+        workspaceId: current.workspaceId,
+        ...(body.writes !== undefined && body.writes !== current.writes ? { action: 'grant.writes' } : {}),
+      }),
+    },
   );
 }
 

@@ -22,6 +22,9 @@ export const OAUTH_REFRESH_GRACE_MS: number = 30_000;
 export const OAUTH_REQUEST_TTL_MS: number = 10 * 60_000;
 export const MAX_DCR_CLIENTS = 500;
 export const OAUTH_SCOPE = 'mirakl:read';
+/** The scope of opt-in writes (ADR-0024): asked for by the client, granted only by a ticked box on the consent page. */
+export const OAUTH_WRITE_SCOPE = 'mirakl:write';
+export const OAUTH_SCOPES_SUPPORTED: readonly string[] = [OAUTH_SCOPE, OAUTH_WRITE_SCOPE];
 
 const SECRET_PATTERN = /^(mbc_|mbo_|mbr_|mbs_)[A-Za-z0-9_-]{43}$/;
 const DCR_CLIENT_ID_PATTERN = /^dcr_[A-Za-z0-9_-]{22}$/;
@@ -54,7 +57,15 @@ export async function newDeviceHash(random: Random = webCryptoRandom): Promise<s
   return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 }
 
-/** The scope a token carries: always `mirakl:read`; unknown or absent requested scopes are ignored (ADR-0023). */
-export function grantedScope(_requested?: string): string {
-  return OAUTH_SCOPE;
+/**
+ * The scope a token carries: `mirakl:read`, plus `mirakl:write` only when the person allowed writes at consent (the
+ * device row's `writes`). A requested scope never grants anything by itself; unknown ones are ignored (ADR-0023, 0024).
+ */
+export function grantedScope(_requested?: string, writes = false): string {
+  return writes ? `${OAUTH_SCOPE} ${OAUTH_WRITE_SCOPE}` : OAUTH_SCOPE;
+}
+
+/** Whether a requested scope string names `mirakl:write` (syntax only: asking changes nothing by itself). */
+export function requestsWrite(requested: string | undefined): boolean {
+  return requested?.split(' ').includes(OAUTH_WRITE_SCOPE) === true;
 }

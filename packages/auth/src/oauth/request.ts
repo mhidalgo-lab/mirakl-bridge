@@ -5,7 +5,13 @@ import { isCimdClientId } from './client-id.ts';
 import { isValidCodeChallenge, isValidCodeVerifier } from './pkce.ts';
 import { validateRedirectUri } from './redirect-uri.ts';
 import { slugFromResource } from './resource.ts';
-import { isDcrClientId, OAUTH_SCOPE, type OAuthSecretKind, oauthSecretKind } from './tokens.ts';
+import {
+  isDcrClientId,
+  OAUTH_SCOPE,
+  type OAuthSecretKind,
+  oauthSecretKind,
+  requestsWrite,
+} from './tokens.ts';
 
 export const MAX_STATE_LENGTH = 512;
 export const MAX_SCOPE_LENGTH = 512;
@@ -44,6 +50,8 @@ export interface AuthorizationRequest {
   readonly slug: string;
   /** Always `mirakl:read`: the requested scope is read for syntax only. */
   readonly scope: string;
+  /** The client asked for `mirakl:write` too. Only a ticked box on the consent page can grant it (ADR-0024). */
+  readonly wantsWrite: boolean;
 }
 
 export type PageErrorReason =
@@ -160,6 +168,7 @@ export function parseAuthorizationRequest(
       resource: rs.value,
       slug,
       scope: OAUTH_SCOPE,
+      wantsWrite: sc.kind === 'value' && requestsWrite(sc.value),
     },
   };
 }

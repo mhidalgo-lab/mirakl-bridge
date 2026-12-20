@@ -119,7 +119,8 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
     return grant === undefined ? undefined : { workspace, grant };
   };
 
-  const connectView = (w: WorkspaceRecord, hasKey: boolean): ConnectView => ({
+  const connectView = (w: WorkspaceRecord, hasKey: boolean, canWrite = false): ConnectView => ({
+    ...(canWrite ? { canWrite: true } : {}),
     slug: w.slug,
     name: w.name,
     mode: w.mode,
@@ -153,7 +154,7 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
   app.get('/account/connect/:slug', g.requireSession, async (c) => {
     const found = await myWorkspace(c, c.req.param('slug'));
     if (found === undefined) return notFound();
-    const v = connectView(found.workspace, found.grant.credentialId !== undefined);
+    const v = connectView(found.workspace, found.grant.credentialId !== undefined, found.grant.writes);
     return htmlResponse(
       accountPages.connect({
         ...view(c),
@@ -181,6 +182,10 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
     const s = who(c);
     const now = clock.now();
     const requestId = newRequestId(deps.random);
+    // A token may write only when asked for and the grant allows it (ADR-0024); a forged box on a grant without
+    // writes is refused, not ignored.
+    const writes = form['writes'] !== undefined && form['writes'] !== '';
+    if (writes && !grant.writes) return back(here, 'invalid');
     const text = newToken('device', deps.random);
     const expiresAt = now + DEFAULT_DEVICE_TOKEN_TTL_MS;
     try {
@@ -199,10 +204,13 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
           name,
           hash: await hashToken(text),
           expiresAt,
+          ...(writes ? { writes: true } : {}),
         },
         now,
         {
-          audit: auditRow(c, 'token.create', requestId, { workspaceId: workspace.id }),
+          audit: auditRow(c, writes ? 'token.create_writes' : 'token.create', requestId, {
+            workspaceId: workspace.id,
+          }),
           maxLive: MAX_LIVE_DEVICE_TOKENS_PER_USER,
         },
       );
@@ -210,7 +218,7 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
       if (isStorageError(e) && e.code === 'conflict') return back(here, 'token_limit');
       throw e;
     }
-    const v = connectView(workspace, true);
+    const v = connectView(workspace, true, grant.writes);
     return htmlResponse(
       accountPages.connect({
         user: { name: s.name, role: s.role, csrf: s.csrf },
@@ -267,6 +275,7 @@ export function registerAccountScreens(app: App, kit: PanelKit, g: PanelGuards):
       lastUsedAt: t.lastUsedAt,
       expiresAt: t.expiresAt,
       revoked: t.revokedAt !== undefined,
+      ...(t.writes ? { writes: true } : {}),
       expired: t.expiresAt !== undefined && t.expiresAt <= now,
     }));
     return htmlResponse(

@@ -114,6 +114,10 @@ export const WorkspaceCreate = z.strictObject({
   groups,
   customerData: z.boolean().default(false),
   accounting: z.boolean().default(false),
+  /** Opt-in writes (ADR-0024), owner-only to turn on. */
+  writes: z.boolean().default(false),
+  writesExperimental: z.boolean().default(false),
+  approvalPolicy: z.enum(['panel', 'client']).default('panel'),
   locale: locale.optional(),
 });
 
@@ -126,6 +130,9 @@ export const WorkspacePatch = z
     groups: groups.optional(),
     customerData: z.boolean().optional(),
     accounting: z.boolean().optional(),
+    writes: z.boolean().optional(),
+    writesExperimental: z.boolean().optional(),
+    approvalPolicy: z.enum(['panel', 'client']).optional(),
     locale: locale.optional(),
   })
   .refine((o) => Object.keys(o).length > 0, { message: 'send at least one field to change' });
@@ -136,6 +143,7 @@ export const GrantCreate = z.strictObject({
   groups,
   customerData: z.boolean().default(false),
   accounting: z.boolean().default(false),
+  writes: z.boolean().default(false),
   shopIds: shopIds.optional(),
 });
 
@@ -144,6 +152,7 @@ export const GrantPatch = z
     groups: groups.optional(),
     customerData: z.boolean().optional(),
     accounting: z.boolean().optional(),
+    writes: z.boolean().optional(),
     /** `null` clears the allowlist (every shop). */
     shopIds: shopIds.nullable().optional(),
   })
@@ -154,6 +163,8 @@ export const TokenCreate = z.strictObject({
   userId: id,
   workspaceId: id.optional(),
   name: text(100),
+  /** A device token may write only when asked for (ADR-0024); the grant must allow writes. */
+  writes: z.boolean().default(false),
   expiresInDays: z.number().int().min(1).max(365).optional(),
 });
 

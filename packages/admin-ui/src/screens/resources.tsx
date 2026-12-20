@@ -133,6 +133,101 @@ function Switches(props: {
   );
 }
 
+/** What the deployment's environment allows of writes (ADR-0024): both `MB_WRITES` and `MB_WRITES_EXPERIMENTAL`. */
+export interface DeploymentWrites {
+  readonly enabled: boolean;
+  readonly experimental: boolean;
+}
+
+function DeploymentNote(props: { readonly deployment: DeploymentWrites }): Child {
+  const d = props.deployment;
+  const missing = [
+    ...(d.enabled ? [] : ['MB_WRITES=true']),
+    ...(d.experimental ? [] : ['MB_WRITES_EXPERIMENTAL=true']),
+  ];
+  return missing.length === 0 ? (
+    <p class="hint">
+      This deployment allows writes (<code>MB_WRITES</code> and <code>MB_WRITES_EXPERIMENTAL</code> are on).
+    </p>
+  ) : (
+    <p class="hint">
+      Writes are off for this whole deployment: the server owner must also set{' '}
+      <code>{missing.join(' and ')}</code>. These switches have no effect until then.
+    </p>
+  );
+}
+
+/**
+ * The write switches (ADR-0024, experimental). Like the data switches, turning one on needs an owner: an admin sees a
+ * switch that is off as text, and one that is on as a box they can clear. Writes are unverified on a real Mirakl
+ * instance, so the warning sits next to the switches.
+ */
+function WriteSwitches(props: {
+  readonly isOwner: boolean;
+  readonly prefix: string;
+  readonly deployment: DeploymentWrites;
+  readonly writes: boolean;
+  /** Workspace only. */
+  readonly workspace?: { readonly writesExperimental: boolean; readonly approvalPolicy: 'panel' | 'client' };
+}): Child {
+  const box = (name: string, label: string, on: boolean): Child =>
+    props.isOwner || on ? (
+      <Checkbox
+        name={name}
+        id={`${props.prefix}-${name}`}
+        label={label}
+        checked={on}
+        {...(props.isOwner ? {} : { hint: 'You can turn this off; only an owner can turn it on.' })}
+      />
+    ) : (
+      <p>
+        {label}: <Badge tone="muted">off</Badge> <span class="hint">Only an owner can turn this on.</span>
+      </p>
+    );
+  const ws = props.workspace;
+  return (
+    <fieldset class="field">
+      <legend>Writes (experimental)</legend>
+      <p class="hint">
+        Experimental: writes are unverified on a real Mirakl instance. Every change is previewed and approved
+        by a person, one attempt at a time.
+      </p>
+      <DeploymentNote deployment={props.deployment} />
+      {box(
+        'writes',
+        ws === undefined ? 'This person may propose writes' : 'Allow writes on this workspace',
+        props.writes,
+      )}
+      {ws === undefined
+        ? null
+        : box(
+            'writesExperimental',
+            'I understand writes are unverified on a real instance',
+            ws.writesExperimental,
+          )}
+      {ws === undefined ? null : props.isOwner || ws.approvalPolicy === 'client' ? (
+        <SelectField
+          name="approvalPolicy"
+          label="Who approves a write"
+          value={ws.approvalPolicy}
+          options={[
+            { value: 'panel', label: 'The person, in the panel (recommended)' },
+            { value: 'client', label: "The person, in their AI client (the client's confirmation prompt)" },
+          ]}
+          {...(props.isOwner
+            ? {}
+            : { hint: 'You can set this back to the panel; only an owner can choose the client.' })}
+        />
+      ) : (
+        <p>
+          Who approves a write: <Badge tone="muted">the panel</Badge>{' '}
+          <span class="hint">Only an owner can let the client approve.</span>
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Instances
 // ---------------------------------------------------------------------------------------------------------------
@@ -490,6 +585,9 @@ export interface WorkspaceRow {
   readonly groups: readonly string[];
   readonly customerData: boolean;
   readonly accounting: boolean;
+  readonly writes: boolean;
+  readonly writesExperimental: boolean;
+  readonly approvalPolicy: 'panel' | 'client';
   readonly locale?: string | undefined;
   readonly createdAt: number;
 }
@@ -625,6 +723,7 @@ export interface GrantRow {
   readonly groups: readonly string[];
   readonly customerData: boolean;
   readonly accounting: boolean;
+  readonly writes: boolean;
   readonly shopIds?: readonly number[] | undefined;
   readonly createdAt: number;
 }
@@ -634,6 +733,7 @@ export interface WorkspaceDetailProps extends Common {
   /** `<public url>/w/<slug>/mcp`, shown as text. */
   readonly mcpUrl: string;
   readonly isOwner: boolean;
+  readonly deploymentWrites: DeploymentWrites;
   readonly groupChoices: readonly string[];
   readonly grants: readonly GrantRow[];
   readonly nextGrants: string | null;
@@ -676,6 +776,8 @@ export function WorkspaceDetailPage(props: WorkspaceDetailProps): Child {
           ['Tool groups', groupList(w.groups)],
           ['Customer data', yesNo(w.customerData)],
           ['Accounting', yesNo(w.accounting)],
+          ['Writes (experimental)', yesNo(w.writes && w.writesExperimental)],
+          ['Write approval', w.approvalPolicy === 'client' ? 'the AI client' : 'the panel'],
           ['Locale', w.locale ?? 'none'],
           ['Added', <Time at={w.createdAt} />],
         ]}
@@ -690,6 +792,13 @@ export function WorkspaceDetailPage(props: WorkspaceDetailProps): Child {
             customerData={w.customerData}
             accounting={w.accounting}
             prefix="edit"
+          />
+          <WriteSwitches
+            isOwner={props.isOwner}
+            prefix="edit"
+            deployment={props.deploymentWrites}
+            writes={w.writes}
+            workspace={{ writesExperimental: w.writesExperimental, approvalPolicy: w.approvalPolicy }}
           />
           <TextField
             name="locale"
@@ -724,6 +833,7 @@ export function WorkspaceDetailPage(props: WorkspaceDetailProps): Child {
             { header: 'Groups', cell: (g) => groupList(g.groups) },
             { header: 'Customer data', cell: (g) => yesNo(g.customerData) },
             { header: 'Accounting', cell: (g) => yesNo(g.accounting) },
+            { header: 'Writes', cell: (g) => yesNo(g.writes) },
             {
               header: 'Shops',
               cell: (g) => (g.shopIds === undefined ? 'all' : `${g.shopIds.length} allowed`),
@@ -806,6 +916,7 @@ export interface PersonView {
 }
 
 export interface GrantNewProps extends Common {
+  readonly deploymentWrites: DeploymentWrites;
   readonly workspace: WorkspaceRow;
   readonly isOwner: boolean;
   readonly groupChoices: readonly string[];
@@ -848,6 +959,12 @@ export function GrantNewPage(props: GrantNewProps): Child {
           </p>
           <GroupBoxes choices={props.groupChoices} selected={w.groups} prefix="grant" />
           <Switches isOwner={props.isOwner} customerData={false} accounting={false} prefix="grant" />
+          <WriteSwitches
+            isOwner={props.isOwner}
+            prefix="grant"
+            deployment={props.deploymentWrites}
+            writes={false}
+          />
           <ShopFields picker={props.picker} />
           <Button>Add person</Button>
         </Form>
@@ -857,6 +974,7 @@ export function GrantNewPage(props: GrantNewProps): Child {
 }
 
 export interface GrantEditProps extends Common {
+  readonly deploymentWrites: DeploymentWrites;
   readonly workspace: WorkspaceRow;
   readonly grant: GrantRow;
   readonly isOwner: boolean;
@@ -888,6 +1006,12 @@ export function GrantEditPage(props: GrantEditProps): Child {
           customerData={g.customerData}
           accounting={g.accounting}
           prefix="grant"
+        />
+        <WriteSwitches
+          isOwner={props.isOwner}
+          prefix="grant"
+          deployment={props.deploymentWrites}
+          writes={g.writes}
         />
         <ShopFields picker={props.picker} />
         <Button>Save</Button>
