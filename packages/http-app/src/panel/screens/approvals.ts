@@ -150,7 +150,13 @@ export function registerApprovalScreens(app: App, kit: PanelKit, g: PanelGuards)
     );
     return back(
       here,
-      result === 'ok' ? 'approval_approved' : result === 'limit' ? 'approval_limit' : 'approval_gone',
+      result === 'ok'
+        ? 'approval_approved'
+        : result === 'limit'
+          ? 'approval_limit'
+          : result === 'writes_off'
+            ? 'approval_writes_off'
+            : 'approval_gone',
     );
   });
 }

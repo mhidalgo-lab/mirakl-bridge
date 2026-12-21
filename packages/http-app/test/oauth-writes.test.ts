@@ -149,6 +149,8 @@ describe('a read-only OAuth token that calls a write tool', () => {
     const t = await exchange(s.p, await grant(s.ada, { scope: BOTH }));
     const access = String(t.json['access_token']);
     expect((await call(s, access, 'no_such_tool')).status).not.toBe(403);
+    // update_offers is for sellers: on this operator workspace a new consent would not offer it either.
+    expect((await call(s, access, 'update_offers')).status).not.toBe(403);
 
     const off = await scene({ config: { writes: WRITES_ON }, writes: { workspace: false } });
     const t2 = await exchange(off.p, await grant(off.ada));

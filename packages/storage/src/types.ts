@@ -429,7 +429,7 @@ export interface WriteAllowanceLeft {
 }
 
 /** What `decide` did. `limit`: an allowance is used up (nothing changed); `not_pending`: unknown, someone else's, decided or expired. */
-export type PendingDecision = 'ok' | 'not_pending' | 'limit';
+export type PendingDecision = 'ok' | 'not_pending' | 'limit' | 'writes_off';
 export type PendingClaim = 'claimed' | 'not_approved' | 'mismatch' | 'expired';
 
 /**

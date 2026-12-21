@@ -177,5 +177,10 @@ that fails half way may or may not have changed the marketplace.
 | T57 | **Write audit gaps.** A write happens with no trace, or the trace leaks values. | Audit rows of kind `write`: proposed, approved or declined (with the route), intent before the send (fail closed: no row, no send) and outcome after (`ok`, `error` or `unknown`). Rows hold the tool, operation code, connection, record ids, counts and the fingerprint, never values or message text. On stdio the same events go to the redacting stderr logger. Pending rows are deleted 24 hours after they end. | `packages/http-app/test/writes.test.ts`, `writes-intent.test.ts`, `packages/storage/test/pending-writes-contract.ts` |
 | T58 | **Forged panel approval.** A hostile page makes the person's browser approve a write, or another member approves someone else's. | The approval page is the panel's: session required, a sign-in under ten minutes old to approve, POST with the per-session CSRF token and Origin check, `frame-ancestors 'none'`; the pending write must belong to the signed-in person, otherwise "not found"; every extra confirmation is checked on the server; an expired, used or declined approval cannot be approved; invisible characters in values are shown as visible marks. *Residual:* a stolen session cookie (T35). | `packages/http-app/test/writes.test.ts` |
 
+An export bundle carries the write switches of workspaces, grants and tokens as they are (never pending writes or the
+daily counters); writes still need `MB_WRITES` and `MB_WRITES_EXPERIMENTAL` on the server that imports it. A panel
+approval checks in the same guarded step that the workspace, grant and token still allow writes, so a switch turned off
+after a proposal approves and charges nothing.
+
 **Not covered in this version:** verification against a real writable instance (P7-09), attachments on replies, price
 or stock imports by file, and any write not listed in ADR-0024.

@@ -97,6 +97,10 @@ export const FLASH_MESSAGES = {
     kind: 'error',
     text: 'The daily allowance of approved writes is used up. Nothing was approved; try again tomorrow or ask an owner to raise the limit.',
   },
+  approval_writes_off: {
+    kind: 'error',
+    text: 'Writes are now off for this workspace, grant or device, so this change cannot be approved. Nothing changed.',
+  },
   approval_gone: {
     kind: 'error',
     text: 'That change can no longer be approved: it was already decided, used or has expired. Nothing changed.',

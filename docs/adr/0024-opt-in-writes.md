@@ -46,9 +46,11 @@ The `writes` group is never listed in `MB_GROUPS`, workspace or grant groups: li
 switches are on. `whoami` reports `writes: on|off`, the approval route and the remaining write allowance.
 
 **Tokens.** OAuth tokens carry the scope `mirakl:read` and, only when the client asked for it and the person ticked
-an unticked box on the consent page, `mirakl:write`. Consent is never remembered. A read-only OAuth token still lists
-write tools its grant allows; calling one answers HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope",
-scope="mirakl:read mirakl:write"`, so the client steps up through a new authorization instead of reconnecting. Device
+an unticked box on the consent page, `mirakl:write`. Consent is never remembered. A read-only OAuth token does not list
+write tools (amended during the Phase 7 review: an agent should not be offered tools it cannot use); a client that calls
+one that a new consent would offer gets HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope",
+scope="mirakl:read mirakl:write"`, so it steps up through a new authorization instead of reconnecting. A token that may
+write is inert while any switch is off and writes again when it is back on; revoking the device ends it. Device
 tokens (`mbd_`) are read-only unless made with `writes`; a read-only device token does not see write tools.
 
 **The pipeline.** Every write tool is a `WriteToolDefinition`: the registry refuses a write tool without a `plan`

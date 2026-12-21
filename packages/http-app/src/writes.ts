@@ -214,7 +214,8 @@ export function storageWriteApprovals(o: StorageApprovalsOptions): WriteApproval
 
     async claim(id, fingerprint, ctx) {
       const now = clock.now();
-      const p = await known(id).catch(() => undefined);
+      // Unknown is "not approved"; a storage failure surfaces as an error (nothing is sent either way).
+      const p = await storage.pendingWrites.get(id, scope);
       if (p === undefined) return 'not_approved';
       // The intent row is part of the claim's own batch: when it cannot be written the claim does not happen, so the
       // request is not sent (fail closed). A storage failure here surfaces as an error to the runner.

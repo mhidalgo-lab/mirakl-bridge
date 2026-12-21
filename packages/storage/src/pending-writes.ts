@@ -24,6 +24,13 @@ import {
 export const DAY_MS: number = 24 * 60 * 60_000;
 /** A write that ended (or expired) this long ago is deleted. */
 export const ENDED_RETENTION_MS: number = DAY_MS;
+/** The workspace, grant and token of a pending write still allow writes (ADR-0024); the token is live. One parameter: now. */
+const STILL_WRITABLE = ` AND EXISTS (SELECT 1 FROM workspaces w, grants gr, tokens t
+  WHERE w.id = pending_writes.workspace_id AND w.writes = 1 AND w.writes_experimental = 1
+  AND gr.id = pending_writes.grant_id AND gr.workspace_id = w.id AND gr.writes = 1
+  AND t.id = pending_writes.token_id AND t.writes = 1 AND t.revoked_at IS NULL
+  AND (t.expires_at IS NULL OR t.expires_at > ?))`;
+
 const HEX32 = /^[0-9a-f]{32}$/;
 
 /** Limit-window keys (shared `limit_windows` table): per grant per day, and per deployment per day. */
@@ -186,9 +193,11 @@ export function createPendingWriteStore(deps: PendingWriteDeps): PendingWriteSto
       const rooms = guards.map((x) => ` AND ${x.sql}`).join('');
       const res = await run([
         {
+          // The switches must still allow writes when the person answers (an owner may have turned them off since
+          // the change was proposed): otherwise nothing is approved and nothing is charged.
           sql: `UPDATE pending_writes SET status = 'approved', approved_via = ?, approved_at = ?
-            WHERE ${g.sql} AND status = 'pending' AND expires_at > ?${rooms}`,
-          params: [via, now, ...g.params, now, ...guards.flatMap((x) => x.params)],
+            WHERE ${g.sql} AND status = 'pending' AND expires_at > ?${rooms}${STILL_WRITABLE}`,
+          params: [via, now, ...g.params, now, ...guards.flatMap((x) => x.params), now],
         },
         ...(limits.grant === undefined ? [] : [charge(grantWindowKey(limits.grantId), now)]),
         ...(limits.deployment === undefined ? [] : [charge(DEPLOYMENT_WINDOW_KEY, now)]),
@@ -196,9 +205,12 @@ export function createPendingWriteStore(deps: PendingWriteDeps): PendingWriteSto
       ]);
       if ((res[0]?.changes ?? 0) > 0) return 'ok';
       const now_ = await read(id, scope);
-      return now_ !== undefined && now_.status === 'pending' && now_.expiresAt > now
-        ? 'limit'
-        : ('not_pending' satisfies PendingDecision);
+      if (now_ === undefined || now_.status !== 'pending' || now_.expiresAt <= now) return 'not_pending';
+      const [open] = await driver.all({
+        sql: `SELECT COUNT(*) AS n FROM pending_writes WHERE id = ?${STILL_WRITABLE}`,
+        params: [id, now],
+      });
+      return Number(open?.['n'] ?? 0) > 0 ? 'limit' : ('writes_off' satisfies PendingDecision);
     },
 
     async claim(id, scope, fingerprint, now, opts) {
@@ -242,8 +254,9 @@ export function createPendingWriteStore(deps: PendingWriteDeps): PendingWriteSto
       const [res] = await run([
         {
           sql: `DELETE FROM pending_writes WHERE id IN (
-            SELECT id FROM pending_writes WHERE COALESCE(ended_at, expires_at) < ? LIMIT ?)`,
-          params: [now - ENDED_RETENTION_MS, max],
+            SELECT id FROM pending_writes
+            WHERE ended_at < ? OR (ended_at IS NULL AND expires_at < ?) LIMIT ?)`,
+          params: [now - ENDED_RETENTION_MS, now - ENDED_RETENTION_MS, max],
         },
       ]);
       return res?.changes ?? 0;

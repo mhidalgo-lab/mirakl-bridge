@@ -118,7 +118,8 @@ export interface WriteAllowance {
   readonly deployment?: number;
 }
 
-export type DecideResult = 'ok' | 'not_pending' | 'limit' | 'policy';
+/** `writes_off`: a switch was turned off after the change was proposed; nothing approved or charged. */
+export type DecideResult = 'ok' | 'not_pending' | 'limit' | 'policy' | 'writes_off';
 export type ClaimResult = 'claimed' | 'not_approved' | 'mismatch' | 'expired';
 
 /**

@@ -58,19 +58,28 @@ export function describePendingWritesContract(name: string, make: () => Promise<
           groups: ['orders'],
           customerData: false,
           accounting: false,
+          writes: true,
+          writesExperimental: true,
         },
         T0,
       );
       const grant = await s.grants.create(
-        { workspaceId: ws.id, userId: ada.id, groups: ['orders'], customerData: false, accounting: false },
+        {
+          workspaceId: ws.id,
+          userId: ada.id,
+          groups: ['orders'],
+          customerData: false,
+          accounting: false,
+          writes: true,
+        },
         T0,
       );
       const tok = await s.tokens.create(
-        { kind: 'device', userId: ada.id, workspaceId: ws.id, name: 'laptop', hash: hex(1) },
+        { kind: 'device', userId: ada.id, workspaceId: ws.id, name: 'laptop', hash: hex(1), writes: true },
         T0,
       );
       const tok2 = await s.tokens.create(
-        { kind: 'device', userId: ada.id, workspaceId: ws.id, name: 'phone', hash: hex(2) },
+        { kind: 'device', userId: ada.id, workspaceId: ws.id, name: 'phone', hash: hex(2), writes: true },
         T0,
       );
       const scope: PendingWriteScope = { userId: ada.id, tokenId: tok.id, workspaceId: ws.id };
@@ -111,11 +120,53 @@ export function describePendingWritesContract(name: string, make: () => Promise<
       );
 
     describe('switches', () => {
+      it('approves nothing and charges nothing once a switch is off (writes_off)', async () => {
+        const w = await world();
+        await propose(w, 1);
+        await s.grants.update(w.grant.id, { writes: false });
+        expect(await approve(w, 1, { l: limits(w, 1, 2) })).toBe('writes_off');
+        expect(await s.pendingWrites.remaining(limits(w, 1, 2), T0 + MIN)).toMatchObject({
+          grant: 1,
+          deployment: 2,
+        });
+      });
+
       it('defaults to off and round-trips through create and update', async () => {
         const w = await world();
-        expect(w.ws).toMatchObject({ writes: false, writesExperimental: false, approvalPolicy: 'panel' });
-        expect(w.grant.writes).toBe(false);
-        expect(w.tok.writes).toBe(false);
+        const inst = await s.instances.create(
+          { name: 'plain', apiBase: 'https://plain.example.test/api' },
+          T0,
+        );
+        const plain = await s.workspaces.create(
+          {
+            slug: 'plain',
+            name: 'Plain',
+            mode: 'pass-through',
+            instanceId: inst.id,
+            role: 'operator',
+            groups: ['orders'],
+            customerData: false,
+            accounting: false,
+          },
+          T0,
+        );
+        expect(plain).toMatchObject({ writes: false, writesExperimental: false, approvalPolicy: 'panel' });
+        const plainGrant = await s.grants.create(
+          {
+            workspaceId: plain.id,
+            userId: w.bob.id,
+            groups: ['orders'],
+            customerData: false,
+            accounting: false,
+          },
+          T0,
+        );
+        expect(plainGrant.writes).toBe(false);
+        const plainTok = await s.tokens.create(
+          { kind: 'device', userId: w.bob.id, workspaceId: plain.id, name: 'b', hash: hex(99) },
+          T0,
+        );
+        expect(plainTok.writes).toBe(false);
         const ws = await s.workspaces.update(w.ws.id, {
           writes: true,
           writesExperimental: true,
@@ -277,11 +328,12 @@ export function describePendingWritesContract(name: string, make: () => Promise<
             groups: ['orders'],
             customerData: false,
             accounting: false,
+            writes: true,
           },
           T0,
         );
         const t3 = await s.tokens.create(
-          { kind: 'device', userId: carol.id, workspaceId: w.ws.id, name: 'c', hash: hex(3) },
+          { kind: 'device', userId: carol.id, workspaceId: w.ws.id, name: 'c', hash: hex(3), writes: true },
           T0,
         );
         await propose(w, 1);

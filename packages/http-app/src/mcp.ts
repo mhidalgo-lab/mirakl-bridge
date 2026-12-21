@@ -406,10 +406,15 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       writesEnabled({ ...row, token: { ...row.token, writes: true } }, deploymentWrites(config))
     ) {
       const offered = new Set(tools.map((t) => t.name));
-      const wanted = unofferedToolCalls(parsedBody, offered).filter((n) => {
-        const t = catalogue.get(n);
-        return t !== undefined && t.kind !== 'read';
-      });
+      // Only a tool the step-up would really offer (role, shop scope, budget and write ceiling included): otherwise a
+      // new consent would not help, and the answer stays not-found.
+      const afterStepUp = new Set(
+        catalogue
+          .select({ ...selection, groups: [...new Set([...selection.groups, 'writes'])], writes: true })
+          .filter((t) => t.kind !== 'read' && !tooCostly(t))
+          .map((t) => t.name),
+      );
+      const wanted = unofferedToolCalls(parsedBody, offered).filter((n) => afterStepUp.has(n));
       if (wanted.length > 0) {
         await Promise.allSettled(pending);
         return errorResponse(403, 'MB_INSUFFICIENT_SCOPE', 'This token may not use write tools.', {

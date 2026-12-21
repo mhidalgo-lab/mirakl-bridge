@@ -231,6 +231,15 @@ export async function runWrite(
           hint: 'Try again tomorrow, or ask an owner to raise the write limits.',
         });
       }
+      if (r === 'writes_off') {
+        throw new MbError(
+          ErrorCode.WritesOff,
+          'Writes were turned off since this change was proposed; nothing was sent.',
+          {
+            hint: 'An owner turns writes on for the workspace and the grant (ADR-0024).',
+          },
+        );
+      }
     }
     pending = (await approvals.get(pending.id)) ?? pending;
   }

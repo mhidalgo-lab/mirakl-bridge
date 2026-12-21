@@ -30,14 +30,13 @@ export const D1_COST = Object.freeze({
   /** The first call of a token in a minute also records the token's use and writes more rows. */
   firstCallExtra: 2,
   /**
-   * What the write path adds to one call, when writes are on (ADR-0024; the tools that run it only exist then): the
-   * approval lookup, the remaining allowance, the pending write (insert and read), the claim and the outcome. The
-   * writes themselves and their reads are upstream requests and cost `perRequest` each. The worst call (the second
-   * round, after a person approved) is: lookup 1 + claim 1 + outcome 1 = 3; the first round: allowance 1 + propose 2 = 3;
-   * the client route adds the decision and a read: 1 + 1 + lookup + claim + outcome = 5. The per-person limits and the
-   * audit row of a tool call are in `fixed` already.
+   * What the write path adds to one call, when writes are on (ADR-0024; the tools that run it only exist then). The
+   * writes themselves and their reads are upstream requests and cost `perRequest` each. Counted per D1 statement or
+   * batch: the first round is allowance 1 + propose 2 = 3; the panel's second round is the runner's lookup 1 + claim
+   * (read, batch) 2 + outcome (read, batch) 2 = 5; the client's second round adds the decision (read, batch) 2 and a
+   * lookup 1 = 8, the worst. The per-person limits and the audit row of a tool call are in `fixed` already.
    */
-  writeExtra: 5,
+  writeExtra: 8,
 });
 
 export interface PlanPreset {

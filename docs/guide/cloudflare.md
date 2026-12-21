@@ -137,7 +137,7 @@ address is `https://<your-worker>/auth/callback/<provider>`), who may sign in, r
 Writes are off. They need `MB_WRITES` and `MB_WRITES_EXPERIMENTAL` set to `"true"` as `vars`, plus the workspace, grant
 and device-token switches ([ADR-0024](../adr/0024-opt-in-writes.md)). `MB_WRITE_LIMIT_GRANT` (default 20 a day),
 `MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. The write path costs a call
-up to 5 more D1 queries ([limits](cloudflare-limits.md#writes)) and the daily purge also deletes ended pending writes.
+up to 8 more D1 queries ([limits](cloudflare-limits.md#writes)) and the daily purge also deletes ended pending writes.
 
 ## OAuth for MCP clients
 
@@ -323,7 +323,8 @@ dump you can load into a new `serve` database if you ever need to leave.
   without it.
 - **Upgrades.** Pull the new version, `pnpm install`, and run `pnpm cf:setup` again (it redeploys). The Worker migrates
   its database on its first request; a database written by a newer version makes an older Worker answer 503 and log
-  why.
+  why. Migration 5 (opt-in writes) copies the audit table once: on the Free plan with a large audit history, lower
+  `MB_AUDIT_RETENTION_DAYS` and let the daily purge run before upgrading, so the copy stays within D1's limits.
 - **503 `MB_SERVER_BUSY` on every request.** The Worker could not start: read `wrangler tail`. Messages name settings,
   never values (a missing `MB_MASTER_KEY`, a malformed `MB_PUBLIC_URL`, a D1 binding that is not `DB`).
 - **421 `MB_HOST_REFUSED`.** The address you use is not `MB_PUBLIC_URL`. Fix the address, or set `--public-url` and run
