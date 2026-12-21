@@ -59,7 +59,9 @@ async function describeWrites(
   return {
     note: `Writes are on: experimental and unverified against a real marketplace. Nothing is sent without your approval of the exact change. ${route} ${left}`,
     structured: {
+      on: true,
       experimental: true,
+      approvalPolicy: writes.policy,
       approval: approvalRoute,
       ...(allowance.grant === undefined ? {} : { remainingToday: allowance.grant }),
       ...(allowance.deployment === undefined ? {} : { remainingDeploymentToday: allowance.deployment }),

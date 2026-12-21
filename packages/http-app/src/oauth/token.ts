@@ -4,12 +4,12 @@
 // authentication-failure limit.
 import {
   type GracePair,
+  grantedScope,
   hashToken,
   newOAuthSecret,
   OAUTH_ACCESS_TTL_MS,
   OAUTH_REFRESH_GRACE_MS,
   OAUTH_REFRESH_TTL_MS,
-  OAUTH_SCOPE,
   openGrace,
   parseRevocationRequest,
   parseTokenRequest,
@@ -61,13 +61,13 @@ async function mint(kit: OAuthKit, now: number): Promise<Minted> {
   };
 }
 
-function tokenResponse(p: GracePair, now: number): Response {
+function tokenResponse(p: GracePair, now: number, writes: boolean): Response {
   return oauthJson(200, {
     access_token: p.accessToken,
     token_type: 'Bearer',
     expires_in: Math.max(0, Math.floor((p.accessExpiresAt - now) / 1000)),
     refresh_token: p.refreshToken,
-    scope: OAUTH_SCOPE,
+    scope: grantedScope(undefined, writes),
   });
 }
 
@@ -248,7 +248,7 @@ export function mountToken(app: OAuthApp, kit: OAuthKit): void {
           );
         if (done.outcome !== 'redeemed') return refuse('invalid_grant', bucket, requestId, now);
         await storage.oauth.clients.touch(client.id, now);
-        return tokenResponse(minted.grace, now);
+        return tokenResponse(minted.grace, now, device.writes);
       }
 
       // refresh_token
@@ -276,11 +276,11 @@ export function mountToken(app: OAuthApp, kit: OAuthKit): void {
       );
       if (out.outcome === 'rotated') {
         await storage.oauth.clients.touch(client.id, now);
-        return tokenResponse(minted.grace, now);
+        return tokenResponse(minted.grace, now, device.writes);
       }
       if (out.outcome === 'grace') {
         const pair = await openGrace(deps.keyring, out.graceSealed, oldHash, now);
-        if (pair !== undefined) return tokenResponse(pair, now);
+        if (pair !== undefined) return tokenResponse(pair, now, device.writes);
       }
       return refuse('invalid_grant', bucket, requestId, now);
     }),

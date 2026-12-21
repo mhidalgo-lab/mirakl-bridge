@@ -25,7 +25,7 @@ export interface OpContext {
   readonly requestId: string;
   readonly isOwner: boolean;
   /** The audit row of this mutation (outcome ok), to pass to the storage call. */
-  audit(extra?: { targetId?: string; workspaceId?: string }): NewAuditRecord;
+  audit(extra?: { targetId?: string; workspaceId?: string; action?: string }): NewAuditRecord;
   requireOwner(what: string): void;
 }
 
@@ -54,7 +54,7 @@ export function makeOpContext(input: OpContextInput): OpContext {
       return {
         at: now,
         kind: 'admin',
-        action: input.action ?? 'admin.unknown',
+        action: extra.action ?? input.action ?? 'admin.unknown',
         outcome: 'ok',
         userId: user.id,
         ...(token === undefined ? {} : { tokenId: token.id }),

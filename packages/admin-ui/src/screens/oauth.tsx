@@ -9,6 +9,7 @@ import { renderPage } from '../auth-pages.tsx';
 import {
   Badge,
   Button,
+  Checkbox,
   DangerForm,
   DataTable,
   Facts,
@@ -88,6 +89,11 @@ export interface ConsentPageProps {
   /** Operator grant narrowed to some shops. */
   readonly shopsNarrowed: boolean;
   readonly person: { readonly name: string; readonly email: string };
+  /**
+   * The app asked for `mirakl:write` and the grant, workspace and deployment all allow writes (ADR-0024): the page
+   * shows an UNTICKED box. Consent is never remembered, so the box is unticked every time.
+   */
+  readonly offerWrites?: boolean;
   /** POST fields: `_csrf` (the panel's field), `request`, `decision` = `approve` | `deny`. */
   readonly form: { readonly action: string; readonly csrf: string; readonly request: string };
 }
@@ -96,6 +102,8 @@ export interface ConsentPageProps {
 export const REQUEST_FIELD = 'request';
 /** Name of the decision buttons. */
 export const DECISION_FIELD = 'decision';
+/** Name of the unticked "also allow changes" box. */
+export const WRITES_FIELD = 'allow_writes';
 
 function returnsTo(r: ConsentPageProps['returnTo']): string {
   const label = plain(r.label);
@@ -166,6 +174,14 @@ export function ConsentPage(props: ConsentPageProps): JSX.Element {
       <p>It can do everything your access to this workspace allows, until you revoke it in your account.</p>
       <Form action={props.form.action} csrf={props.form.csrf} label="Your decision">
         <input type="hidden" name={REQUEST_FIELD} value={props.form.request} />
+        {props.offerWrites === true ? (
+          <Checkbox
+            name={WRITES_FIELD}
+            value="1"
+            label="Also allow changes (experimental writes, each approved by you)"
+            hint="Off unless you tick it, every time. Writes are unverified on a real Mirakl instance. The app can only propose a change; you approve each one separately and can revoke the app at any time."
+          />
+        ) : null}
         <div class="actions">
           <Button name={DECISION_FIELD} value="approve">
             Approve

@@ -2,7 +2,7 @@
 // The discovery documents of ADR-0023: RFC 8414 authorization server metadata, RFC 9728 protected resource metadata and
 // the `WWW-Authenticate` challenge of the MCP endpoints.
 import { isWorkspaceSlug, protectedResourceMetadataUrl, resourceFor } from './resource.ts';
-import { OAUTH_SCOPE } from './tokens.ts';
+import { OAUTH_SCOPE, OAUTH_SCOPES_SUPPORTED } from './tokens.ts';
 
 export function authorizationServerMetadata(
   origin: string,
@@ -20,7 +20,7 @@ export function authorizationServerMetadata(
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: methods,
     revocation_endpoint_auth_methods_supported: methods,
-    scopes_supported: [OAUTH_SCOPE],
+    scopes_supported: [...OAUTH_SCOPES_SUPPORTED],
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
   };
@@ -30,7 +30,7 @@ export function protectedResourceMetadata(origin: string, slug: string): Record<
   return {
     resource: resourceFor(origin, slug),
     authorization_servers: [origin],
-    scopes_supported: [OAUTH_SCOPE],
+    scopes_supported: [...OAUTH_SCOPES_SUPPORTED],
     bearer_methods_supported: ['header'],
   };
 }
@@ -53,4 +53,9 @@ export function wwwAuthenticate(
   }
   params.push(`scope=${quote(OAUTH_SCOPE)}`);
   return `Bearer ${params.join(', ')}`;
+}
+
+/** The `WWW-Authenticate` value of the 403 a read-only OAuth token gets for a write tool (RFC 6750 section 3.1). */
+export function insufficientScope(origin: string, slug: string): string {
+  return `Bearer error="insufficient_scope", scope="${OAUTH_SCOPES_SUPPORTED.join(' ')}", resource_metadata=${quote(protectedResourceMetadataUrl(origin, slug))}`;
 }

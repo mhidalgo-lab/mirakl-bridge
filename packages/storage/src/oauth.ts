@@ -309,6 +309,7 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
         now,
         input.deviceExpiresAt,
         clientRowId,
+        input.writes === true ? 1 : 0,
       ];
       const [, , device, code] = await write(
         [
@@ -323,7 +324,7 @@ export function createOAuthStore(deps: OAuthDeps): OAuthStore {
             params: [now, userId, workspaceId, clientRowId, now, ...allowed.params],
           },
           {
-            sql: `INSERT INTO tokens (id, kind, user_id, workspace_id, name, hash, created_at, expires_at, oauth_client_id) SELECT ${placeholders(deviceValues.length)} WHERE ${allowed.sql}`,
+            sql: `INSERT INTO tokens (id, kind, user_id, workspace_id, name, hash, created_at, expires_at, oauth_client_id, writes) SELECT ${placeholders(deviceValues.length)} WHERE ${allowed.sql}`,
             params: [...deviceValues, ...allowed.params],
           },
           {

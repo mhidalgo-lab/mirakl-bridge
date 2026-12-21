@@ -678,6 +678,8 @@ export interface OAuthStore {
       deviceHash: string;
       deviceExpiresAt: number;
       maxLiveDevices: number;
+      /** The device may write (ADR-0024): the person ticked the unticked box on the consent page. Default off. */
+      writes?: boolean;
       code: Omit<OAuthCodeRecord, 'deviceId' | 'clientRowId' | 'usedAt'>;
     },
     now: number,

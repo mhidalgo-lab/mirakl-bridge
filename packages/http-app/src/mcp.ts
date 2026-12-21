@@ -6,6 +6,7 @@
 import {
   bearerToken,
   hashToken,
+  insufficientScope,
   isLive,
   oauthSecretKind,
   passThroughSecret,
@@ -13,6 +14,7 @@ import {
   resolveAccess,
   timingSafeEqualHex,
   tokenKind,
+  writesEnabled,
   wwwAuthenticate,
 } from '@mirakl-bridge/auth';
 import {
@@ -392,6 +394,29 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       const offeredPrompts = new Set(availablePrompts(tools.map((t) => t.name)).map((p) => p.id));
       for (const call of unofferedPromptCalls(parsedBody, offeredPrompts))
         pending.push(appendAudit(storage, logger, unofferedPromptRow(call, access, clock.now(), requestId)));
+    }
+
+    // A read-only OAuth token that calls a write tool every other switch would allow: 403 `insufficient_scope`, so the
+    // client re-authorizes with `mirakl:write` (a new consent) instead of reconnecting (ADR-0024). Anything else that
+    // is not offered stays the normal not-found.
+    if (
+      parsedBody !== undefined &&
+      isOAuthAccess &&
+      !row.token.writes &&
+      writesEnabled({ ...row, token: { ...row.token, writes: true } }, deploymentWrites(config))
+    ) {
+      const offered = new Set(tools.map((t) => t.name));
+      const wanted = unofferedToolCalls(parsedBody, offered).filter((n) => {
+        const t = catalogue.get(n);
+        return t !== undefined && t.kind !== 'read';
+      });
+      if (wanted.length > 0) {
+        await Promise.allSettled(pending);
+        return errorResponse(403, 'MB_INSUFFICIENT_SCOPE', 'This token may not use write tools.', {
+          hint: 'Authorize again with the scope "mirakl:read mirakl:write" and tick the box that allows changes.',
+          headers: { 'www-authenticate': insufficientScope(new URL(config.publicUrl).origin, slug) },
+        });
+      }
     }
 
     // The SDK needs neither the device token nor the caller's Mirakl key: it never sees them.

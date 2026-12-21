@@ -189,6 +189,23 @@ mirakl-bridge admin workspace show harbor
 The role of a workspace is its credential's role: an operator workspace offers the marketplace-wide tools, a seller
 workspace only a shop's own data.
 
+### Writes (experimental)
+
+Write tools ([ADR-0024](../adr/0024-opt-in-writes.md)) are off and unverified on a real Mirakl instance. A person gets
+them only when **every** switch is on: `MB_WRITES=true` and `MB_WRITES_EXPERIMENTAL=true` for the deployment; `--writes`
+and `--writes-experimental` on the workspace; `--writes` on the person's grant; and a device token made with `--writes`.
+Turning any of them on, and `--approval-policy client` (the client's own confirmation prompt instead of the panel),
+needs an owner; an admin can turn them off and set the policy back to `panel`. In the panel they sit in a fieldset next
+to a warning that says what the deployment allows. Each change leaves an audit row (`workspace.writes`, `grant.writes`,
+`token.create_writes`).
+
+```sh
+mirakl-bridge admin workspace update harbor --writes --writes-experimental
+mirakl-bridge admin grant update "$GRANT_ID" --writes
+mirakl-bridge admin token create --user grace@example.com --workspace harbor --name writer --writes --token-only
+mirakl-bridge admin workspace update harbor --no-writes
+```
+
 ### Pass-through workspaces
 
 In a pass-through workspace the server stores no Mirakl key. Each request carries its own shop or operator key in
@@ -291,6 +308,9 @@ themselves only, and on a `personal` workspace (bring your own key) nobody makes
 creates their own under Account, because it runs on their own Mirakl key. Revoked and expired tokens are deleted when the
 audit retention has passed. Demoting an admin to member revokes their admin tokens. Disabling a user or removing a grant also stops their tokens at once, and deleting a workspace
 revokes its tokens.
+
+A device token is read-only unless it is made with `--writes` (the Connect page has an unticked box for it, offered only
+when the person's grant allows writes); `token list` and My devices show which tokens may write.
 
 Hand the token to the person through your own channel (a password manager's share, not chat or email), and ask them to
 keep it in an environment variable or their client's secret store, not in a repository.

@@ -62,6 +62,13 @@ A workspace in `personal` mode needs the person's own Mirakl key first (Account,
 the caller's key in an `X-Mirakl-Authorization` header on every request, which most OAuth clients cannot add: use a
 device token there if your client can send the header.
 
+**Writes.** An app that asks for the scope `mirakl:read mirakl:write` makes the consent page show an extra box, **unticked**:
+"Also allow changes (experimental writes, each approved by you)". It appears only when the deployment, the workspace and
+your grant all allow writes ([ADR-0024](../adr/0024-opt-in-writes.md)). Ticking it makes a token that may write; every
+change is still shown to you and approved one at a time. The box is unticked each time, because consent is never
+remembered, and a refresh keeps the scope of the first approval. A read-only token that calls a write tool gets HTTP 403
+`insufficient_scope`, which tells the app to ask again with the write scope (a new consent). Metadata lists both scopes.
+
 **Reconnecting.** Approving again for the same app and workspace replaces the person's earlier connection of that app:
 the earlier device is revoked.
 

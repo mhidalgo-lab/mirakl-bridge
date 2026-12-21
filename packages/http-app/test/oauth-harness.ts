@@ -3,7 +3,7 @@
 // and the steps a client and a person take (authorize, consent, token).
 import type { FetchLike } from '@mirakl-bridge/core';
 import type { AppConfig } from '../src/deps.ts';
-import type { Seeded } from './helpers.ts';
+import type { Seeded, SeedOptions } from './helpers.ts';
 import { ADA, type Browser, type Panel, PUBLIC_URL, panel } from './panel-harness.ts';
 
 export { ADA, PUBLIC_URL };
@@ -72,6 +72,8 @@ export async function scene(
     env?: Record<string, string>;
     signedIn?: boolean;
     clientAddress?: (request: Request) => string | undefined;
+    /** The write switches of the seeded rows (see `SeedOptions.writes`). */
+    writes?: SeedOptions['writes'];
   } = {},
 ): Promise<Scene> {
   const clients = new FakeClients();
@@ -82,7 +84,11 @@ export async function scene(
     clientAddress: o.clientAddress ?? ((req: Request) => req.headers.get('x-test-ip') ?? IP),
     ...(o.env === undefined ? {} : { env: o.env }),
   });
-  const seeded = await p.seed({ slug: 'harbor-lane', email: ADA.email });
+  const seeded = await p.seed({
+    slug: 'harbor-lane',
+    email: ADA.email,
+    ...(o.writes === undefined ? {} : { writes: o.writes }),
+  });
   const ada = p.browser();
   if (o.signedIn !== false) await ada.signIn('oidc', ADA);
   return { p, clients, seeded, ada };
@@ -97,6 +103,8 @@ export interface AuthorizeOptions {
   resource?: string | null;
   responseType?: string | null;
   extra?: Record<string, string>;
+  /** The scope parameter to send. */
+  scope?: string;
 }
 
 export function authorizePath(challenge: string, o: AuthorizeOptions = {}): string {
@@ -112,6 +120,7 @@ export function authorizePath(challenge: string, o: AuthorizeOptions = {}): stri
   set('code_challenge', o.challenge === undefined ? challenge : o.challenge);
   set('code_challenge_method', o.method, 'S256');
   set('resource', o.resource, `${PUBLIC_URL}/w/harbor-lane/mcp`);
+  set('scope', o.scope);
   for (const [k, v] of Object.entries(o.extra ?? {})) q.set(k, v);
   return `/oauth/authorize?${q.toString()}`;
 }
@@ -132,7 +141,7 @@ export interface Granted {
 /** Authorize, approve on the consent page, and return the code from the redirect. */
 export async function grant(
   b: Browser,
-  o: AuthorizeOptions & { decision?: 'approve' | 'deny' } = {},
+  o: AuthorizeOptions & { decision?: 'approve' | 'deny'; allowWrites?: boolean } = {},
 ): Promise<Granted> {
   const { verifier, challenge } = await pkce();
   const page = await b.fetch(authorizePath(challenge, o));
@@ -143,6 +152,7 @@ export async function grant(
       _csrf: field(page.text, '_csrf'),
       request: field(page.text, 'request'),
       decision: o.decision ?? 'approve',
+      ...(o.allowWrites === true ? { allow_writes: '1' } : {}),
     },
   });
   if (post.status !== 303 || post.location === null) throw new Error(`consent answered ${post.status}`);
