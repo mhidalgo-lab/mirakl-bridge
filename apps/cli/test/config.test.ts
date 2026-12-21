@@ -147,7 +147,7 @@ describe('loadConfig (env)', () => {
         MB_OAUTH_CLIENT_SECRET: 's',
         MB_OAUTH_TOKEN_URL: 'https://auth.example.com/oauth/token',
       }),
-    ).toThrow(/mirakl\.net/);
+    ).toThrow('the OAuth token URL must be on a mirakl.net host');
   });
 
   it('allows a test endpoint on loopback only', () => {

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// node apps/worker/bench/staging.ts --config <wrangler config> --url <worker url> --token-file <file> [--rounds N]
+// MB_BENCH_TOKEN=<seed secret> node apps/worker/bench/staging.ts --config <wrangler config> --url <worker url> [--rounds N]
 // Drives the staging bench Worker (bench/entry.ts) and reads CPU time per invocation from `wrangler tail`. Each request
 // is tagged with `?bench=<tool>.<round>` so its tail event can be matched. Prints a JSON report on stdout: cold-start
 // CPU and, per tool, p50/p95/max CPU and wall time. Needs `wrangler login`; never prints the bench token.
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { benchCases } from './cases.ts';
@@ -13,18 +12,18 @@ const { values } = parseArgs({
   options: {
     config: { type: 'string' },
     url: { type: 'string' },
-    'token-file': { type: 'string' },
     rounds: { type: 'string', default: '10' },
   },
 });
-if (values.config === undefined || values.url === undefined || values['token-file'] === undefined) {
+// The seed secret comes from the environment, never from a file or the command line (process lists show arguments).
+const benchToken = process.env['MB_BENCH_TOKEN']?.trim() ?? '';
+if (values.config === undefined || values.url === undefined || benchToken === '') {
   console.error(
-    'usage: node apps/worker/bench/staging.ts --config <file> --url <url> --token-file <file> [--rounds N]',
+    'usage: MB_BENCH_TOKEN=<secret> node apps/worker/bench/staging.ts --config <file> --url <url> [--rounds N]',
   );
   process.exit(2);
 }
 const base = values.url.replace(/\/$/, '');
-const benchToken = readFileSync(values['token-file'], 'utf8').trim();
 const rounds = Number(values.rounds);
 
 interface TailEvent {

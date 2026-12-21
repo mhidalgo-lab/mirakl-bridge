@@ -24,7 +24,7 @@ Two benches:
   against the fake marketplace on the shared app with a metered D1-shaped driver. Upstream requests and D1 queries per
   call must not grow past `apps/worker/bench/baseline.json`; CPU fails only far above it (3× + 3 ms, since shared
   runners are noisy). `BENCH_UPDATE=1` rewrites the baseline; commit it with the reason.
-- **Staging** (`node apps/worker/bench/staging.ts`): a bench Worker (`apps/worker/bench/entry.ts`: the real Worker with
+- **Staging** (`MB_BENCH_TOKEN=… node apps/worker/bench/staging.ts`): a bench Worker (`apps/worker/bench/entry.ts`: the real Worker with
   the fake marketplace inside, a seed route guarded by a secret) is deployed to a Cloudflare account. The driver tags
   each call and reads `cpuTime` and `wallTime` from `wrangler tail`. It is run by hand; the config is git-ignored.
 

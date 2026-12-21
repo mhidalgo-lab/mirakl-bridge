@@ -18,6 +18,13 @@ const read = (path: string): string => readFileSync(new URL(path, root), 'utf8')
 const cliPackage = JSON.parse(read('apps/cli/package.json')) as { name: string; version: string };
 const version = cliPackage.version;
 const serverJson = JSON.parse(read('server.json')) as { name: string; description: string };
+/** The MCP Registry name of this server. A constant (server.json must agree), so no file text reaches a request URL. */
+const SERVER_NAME = 'io.github.mhidalgo-lab/mirakl-bridge';
+if (serverJson.name !== SERVER_NAME) {
+  throw new Error(
+    `server.json names "${serverJson.name}", release.ts expects "${SERVER_NAME}"; make them agree.`,
+  );
+}
 const REGISTRY_URL = 'https://registry.modelcontextprotocol.io';
 /** The MCP Registry refuses longer descriptions (HTTP 422). */
 const REGISTRY_DESCRIPTION_MAX = 100;
@@ -95,7 +102,7 @@ function succeeds(command: string, args: string[]): boolean {
 /** Whether the MCP Registry lists this version. Unknown (network trouble) counts as not listed: listing is retried. */
 async function inRegistry(): Promise<boolean> {
   try {
-    const res = await fetch(`${REGISTRY_URL}/v0/servers/${encodeURIComponent(serverJson.name)}/versions`);
+    const res = await fetch(`${REGISTRY_URL}/v0/servers/${encodeURIComponent(SERVER_NAME)}/versions`);
     if (!res.ok) return false;
     const body = (await res.json()) as { servers?: Array<{ server?: { version?: string } }> };
     return (body.servers ?? []).some((s) => s.server?.version === version);
