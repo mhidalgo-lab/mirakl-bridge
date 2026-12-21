@@ -111,10 +111,34 @@ const COLUMNS: Record<string, readonly string[]> = {
     'groups',
     'customerData',
     'accounting',
+    'writes',
+    'writesExperimental',
+    'approvalPolicy',
     'createdAt',
   ],
-  grant: ['id', 'workspaceId', 'userId', 'groups', 'customerData', 'accounting', 'shopIds', 'createdAt'],
-  token: ['id', 'kind', 'userId', 'workspaceId', 'name', 'createdAt', 'expiresAt', 'revokedAt', 'lastUsedAt'],
+  grant: [
+    'id',
+    'workspaceId',
+    'userId',
+    'groups',
+    'customerData',
+    'accounting',
+    'writes',
+    'shopIds',
+    'createdAt',
+  ],
+  token: [
+    'id',
+    'kind',
+    'userId',
+    'workspaceId',
+    'name',
+    'writes',
+    'createdAt',
+    'expiresAt',
+    'revokedAt',
+    'lastUsedAt',
+  ],
   user: ['id', 'name', 'email', 'role', 'disabledAt', 'createdAt'],
   audit: ['seq', 'at', 'kind', 'action', 'outcome', 'userId', 'workspaceId', 'targetId', 'errorCode'],
   oauth: [
@@ -401,9 +425,12 @@ export const COMMANDS: Record<string, Command> = {
       groups: 'list',
       'customer-data': 'boolean',
       accounting: 'boolean',
+      writes: 'boolean',
+      'writes-experimental': 'boolean',
+      'approval-policy': 'string',
       locale: 'string',
     },
-    usage: `workspace add --slug SLUG --name NAME --instance <name|id> [--credential <name|id>] [--mode stored|pass-through|personal] [--role operator|seller] [--groups a,b] [--customer-data] [--accounting] [--locale en_US]  (${GROUP_HELP})`,
+    usage: `workspace add --slug SLUG --name NAME --instance <name|id> [--credential <name|id>] [--mode stored|pass-through|personal] [--role operator|seller] [--groups a,b] [--customer-data] [--accounting] [--writes] [--writes-experimental] [--approval-policy panel|client] [--locale en_US]  (${GROUP_HELP})`,
     async run(ctx, p) {
       noArgs(p);
       const instanceId = await resolve(ctx, 'instance', str(p, 'instance'), '--instance');
@@ -425,6 +452,9 @@ export const COMMANDS: Record<string, Command> = {
           groups: list(p, 'groups') ?? [...DEFAULT_GROUPS],
           customerData: bool(p, 'customerData'),
           accounting: bool(p, 'accounting'),
+          writes: bool(p, 'writes'),
+          writesExperimental: bool(p, 'writesExperimental'),
+          approvalPolicy: str(p, 'approvalPolicy'),
           locale: str(p, 'locale'),
         }),
       );
@@ -460,10 +490,13 @@ export const COMMANDS: Record<string, Command> = {
       groups: 'list',
       'customer-data': 'boolean',
       accounting: 'boolean',
+      writes: 'boolean',
+      'writes-experimental': 'boolean',
+      'approval-policy': 'string',
       locale: 'string',
     },
     usage:
-      'workspace update <slug|id> [--name NAME] [--groups a,b] [--customer-data|--no-customer-data] [--accounting|--no-accounting] [--locale en_US]',
+      'workspace update <slug|id> [--name NAME] [--groups a,b] [--customer-data|--no-customer-data] [--accounting|--no-accounting] [--writes|--no-writes] [--writes-experimental|--no-writes-experimental] [--approval-policy panel|client] [--locale en_US]',
     async run(ctx, p) {
       const id = await resolve(ctx, 'workspace', one(p, 'workspace'), 'workspace');
       const patch = defined({
@@ -471,6 +504,9 @@ export const COMMANDS: Record<string, Command> = {
         groups: list(p, 'groups'),
         customerData: bool(p, 'customerData'),
         accounting: bool(p, 'accounting'),
+        writes: bool(p, 'writes'),
+        writesExperimental: bool(p, 'writesExperimental'),
+        approvalPolicy: str(p, 'approvalPolicy'),
         locale: str(p, 'locale'),
       });
       showOne(ctx, 'workspace', await call(ctx, 'PATCH', `/workspaces/${id}`, patch));
@@ -493,10 +529,11 @@ export const COMMANDS: Record<string, Command> = {
       groups: 'list',
       'customer-data': 'boolean',
       accounting: 'boolean',
+      writes: 'boolean',
       'shop-ids': 'list',
     },
     usage:
-      "grant add --workspace <slug|id> --user <email|id> [--groups a,b] [--customer-data] [--accounting] [--shop-ids 1,2]  (default groups: the workspace's)",
+      "grant add --workspace <slug|id> --user <email|id> [--groups a,b] [--customer-data] [--accounting] [--writes] [--shop-ids 1,2]  (default groups: the workspace's)",
     async run(ctx, p) {
       noArgs(p);
       const workspaceId = await resolve(ctx, 'workspace', str(p, 'workspace'), '--workspace');
@@ -514,6 +551,7 @@ export const COMMANDS: Record<string, Command> = {
           groups,
           customerData: bool(p, 'customerData'),
           accounting: bool(p, 'accounting'),
+          writes: bool(p, 'writes'),
           shopIds: shopIds(p),
         }),
       );
@@ -546,11 +584,12 @@ export const COMMANDS: Record<string, Command> = {
       groups: 'list',
       'customer-data': 'boolean',
       accounting: 'boolean',
+      writes: 'boolean',
       'shop-ids': 'list',
       'all-shops': 'boolean',
     },
     usage:
-      'grant update <id> [--groups a,b] [--customer-data|--no-customer-data] [--accounting|--no-accounting] [--shop-ids 1,2 | --all-shops]',
+      'grant update <id> [--groups a,b] [--customer-data|--no-customer-data] [--accounting|--no-accounting] [--writes|--no-writes] [--shop-ids 1,2 | --all-shops]',
     async run(ctx, p) {
       const id = idArg(p, 'grant');
       if (bool(p, 'allShops') === true && list(p, 'shopIds') !== undefined)
@@ -559,6 +598,7 @@ export const COMMANDS: Record<string, Command> = {
         groups: list(p, 'groups'),
         customerData: bool(p, 'customerData'),
         accounting: bool(p, 'accounting'),
+        writes: bool(p, 'writes'),
         shopIds: bool(p, 'allShops') === true ? null : shopIds(p),
       });
       showOne(ctx, 'grant', await call(ctx, 'PATCH', `/grants/${id}`, patch));
@@ -580,11 +620,12 @@ export const COMMANDS: Record<string, Command> = {
       workspace: 'string',
       kind: 'string',
       name: 'string',
+      writes: 'boolean',
       'expires-days': 'number',
       'token-only': 'boolean',
     },
     usage:
-      'token create --user <email|id> --name LABEL [--workspace <slug|id>] [--kind device|admin] [--expires-days N] [--token-only]',
+      'token create --user <email|id> --name LABEL [--workspace <slug|id>] [--kind device|admin] [--writes] [--expires-days N] [--token-only]',
     async run(ctx, p) {
       noArgs(p);
       const kind = str(p, 'kind') ?? 'device';
@@ -599,7 +640,14 @@ export const COMMANDS: Record<string, Command> = {
         ctx,
         'POST',
         '/tokens',
-        defined({ kind, userId, workspaceId, name: need(p, 'name'), expiresInDays: num(p, 'expiresDays') }),
+        defined({
+          kind,
+          userId,
+          workspaceId,
+          name: need(p, 'name'),
+          writes: bool(p, 'writes'),
+          expiresInDays: num(p, 'expiresDays'),
+        }),
       )) as Row & { token: string };
       printToken(ctx, p, created);
     },

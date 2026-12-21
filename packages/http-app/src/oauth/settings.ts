@@ -24,6 +24,7 @@ export async function dcrEnabled(storage: Storage): Promise<boolean> {
 /** Audit actions of ADR-0023. */
 export const OAuthAudit = {
   consent: 'oauth.consent',
+  consentWrites: 'oauth.consent_writes',
   deny: 'oauth.deny',
   code: 'oauth.code',
   replay: 'oauth.replay',

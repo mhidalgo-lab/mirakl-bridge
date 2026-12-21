@@ -32,7 +32,7 @@ describe('discovery', () => {
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
       revocation_endpoint_auth_methods_supported: ['none'],
-      scopes_supported: ['mirakl:read'],
+      scopes_supported: ['mirakl:read', 'mirakl:write'],
       client_id_metadata_document_supported: true,
       authorization_response_iss_parameter_supported: true,
     });
@@ -62,7 +62,7 @@ describe('discovery', () => {
       expect(await json(r)).toEqual({
         resource: `${ORIGIN}/w/${slug}/mcp`,
         authorization_servers: [ORIGIN],
-        scopes_supported: ['mirakl:read'],
+        scopes_supported: ['mirakl:read', 'mirakl:write'],
         bearer_methods_supported: ['header'],
       });
     }

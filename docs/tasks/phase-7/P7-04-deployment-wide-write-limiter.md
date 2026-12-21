@@ -1,7 +1,7 @@
 ---
 id: P7-04
 title: Deployment-wide write limiter
-status: todo
+status: done
 priority: high
 depends: [P7-02]
 adr: []

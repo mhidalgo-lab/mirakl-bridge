@@ -18,6 +18,7 @@ import {
   TtlCache,
   UNQUEUED_LIMITERS,
   type UpstreamGate,
+  type WriteApprovals,
 } from '@mirakl-bridge/core';
 import type { AppDeps } from './deps.ts';
 
@@ -81,7 +82,12 @@ export function toolContext(
   deps: AppDeps,
   services: SharedServices,
   connections: readonly Connection[],
-  options: { readonly requestId?: string; readonly signal?: AbortSignal; readonly callerKey?: string } = {},
+  options: {
+    readonly requestId?: string;
+    readonly signal?: AbortSignal;
+    readonly callerKey?: string;
+    readonly writes?: WriteApprovals;
+  } = {},
 ): ToolContext {
   return {
     requestId: options.requestId ?? newRequestId(deps.random),
@@ -95,6 +101,7 @@ export function toolContext(
     grantedTools: [],
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.callerKey === undefined ? {} : { callerKey: options.callerKey }),
+    ...(options.writes === undefined ? {} : { writes: options.writes }),
     ...(deps.endpointOverride === undefined ? {} : { endpointOverride: deps.endpointOverride }),
   };
 }

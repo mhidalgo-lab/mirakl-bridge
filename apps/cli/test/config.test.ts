@@ -68,6 +68,56 @@ describe('loadConfig (env)', () => {
     expect(() => loadConfig({ ...SELLER, MB_GROUPS: 'core,accounting' })).toThrow(/no connection turns/);
   });
 
+  it('keeps writes off by default and needs MB_WRITES_EXPERIMENTAL to turn them on (ADR-0024)', () => {
+    const off = ready(loadConfig(SELLER));
+    expect(off.connections[0]?.writes).toBeUndefined();
+    expect(off.groups).not.toContain('writes');
+    expect(off.writes).toBeUndefined();
+    expect(selectTools(off).map((t) => t.name)).not.toContain('confirm_order_shipment');
+    expect(() => loadConfig({ ...SELLER, MB_WRITES: 'true' })).toThrow(/MB_WRITES_EXPERIMENTAL=true/);
+    expect(() => loadConfig({ ...SELLER, MB_WRITES: 'true', MB_WRITES_EXPERIMENTAL: 'false' })).toThrow(
+      /unverified/,
+    );
+    // The deployment switch alone turns nothing on.
+    expect(ready(loadConfig({ ...SELLER, MB_WRITES_EXPERIMENTAL: 'true' })).connections[0]?.writes).toBe(
+      undefined,
+    );
+    const on = ready(loadConfig({ ...SELLER, MB_WRITES: 'true', MB_WRITES_EXPERIMENTAL: 'true' }));
+    expect(on.connections[0]?.writes).toBe(true);
+    expect(on.groups).toContain('writes');
+    expect(on.writes).toEqual({ dailyLimit: 20, priceChangePct: 20 });
+    expect(selectTools(on).map((t) => t.name)).toContain('confirm_order_shipment');
+  });
+
+  it('validates MB_WRITE_LIMIT and MB_WRITE_PRICE_CHANGE_PCT', () => {
+    const w = { ...SELLER, MB_WRITES: 'true', MB_WRITES_EXPERIMENTAL: 'true' };
+    expect(ready(loadConfig({ ...w, MB_WRITE_LIMIT: '5', MB_WRITE_PRICE_CHANGE_PCT: '50' })).writes).toEqual({
+      dailyLimit: 5,
+      priceChangePct: 50,
+    });
+    for (const bad of ['0', '201', '1.5', 'many']) {
+      expect(() => loadConfig({ ...w, MB_WRITE_LIMIT: bad })).toThrow(
+        /MB_WRITE_LIMIT must be an integer from 1 to 200/,
+      );
+    }
+    for (const bad of ['0', '51', 'x']) {
+      expect(() => loadConfig({ ...w, MB_WRITE_PRICE_CHANGE_PCT: bad })).toThrow(
+        /MB_WRITE_PRICE_CHANGE_PCT must be an integer from 1 to 50/,
+      );
+    }
+  });
+
+  it('refuses to list writes in MB_GROUPS and points at the switches', () => {
+    const w = { ...SELLER, MB_WRITES: 'true', MB_WRITES_EXPERIMENTAL: 'true' };
+    expect(() => loadConfig({ ...w, MB_GROUPS: 'core,writes' })).toThrow(/MB_WRITES.*MB_WRITES_EXPERIMENTAL/);
+    expect(() => loadConfig({ ...SELLER, MB_GROUPS: 'core,writes' })).toThrow(/MB_WRITES/);
+    expect(ready(loadConfig({ ...w, MB_GROUPS: 'core,orders' })).groups).toEqual([
+      'core',
+      'orders',
+      'writes',
+    ]);
+  });
+
   it('starts in setup mode without an instance', () => {
     expect(loadConfig({}).kind).toBe('setup');
   });
@@ -116,7 +166,7 @@ describe('loadConfig (env)', () => {
         .map((t) => t.group)
         .every((x) => x === 'core' || x === 'orders'),
     ).toBe(true);
-    expect(() => loadConfig({ ...OPERATOR, MB_GROUPS: 'writes' })).toThrow(/Unknown group/);
+    expect(() => loadConfig({ ...OPERATOR, MB_GROUPS: 'writes' })).toThrow(/MB_WRITES/);
     expect(selectTools(ready(loadConfig(SELLER))).map((t) => t.name)).not.toContain('list_shops');
     expect(selectTools(ready(loadConfig(OPERATOR))).map((t) => t.name)).toContain('list_shops');
   });
@@ -201,6 +251,28 @@ defaultConnection: ops
     expect(() => loadConfig({ ...env, MB_CONFIG: '/x.yaml', MB_CUSTOMER_DATA: 'true' }, () => yaml)).toThrow(
       /would be ignored/,
     );
+  });
+
+  it('turns writes on per connection, and only with MB_WRITES_EXPERIMENTAL', () => {
+    const withWrites = yaml.replace('    locale: en_US', '    locale: en_US\n    writes: true');
+    expect(() => parseConfigFile(withWrites, env)).toThrow(/MB_WRITES_EXPERIMENTAL=true/);
+    const f = parseConfigFile(withWrites, { ...env, MB_WRITES_EXPERIMENTAL: 'true' });
+    expect(f.connections.map((c) => [c.name, c.writes === true])).toEqual([
+      ['ops', false],
+      ['shop-a', true],
+    ]);
+    const c = loadConfig(
+      { ...env, MB_WRITES_EXPERIMENTAL: 'true', MB_WRITE_LIMIT: '3', MB_CONFIG: '/x.yaml' },
+      () => withWrites,
+    );
+    expect(c.kind === 'ready' && c.groups).toContain('writes');
+    expect(c.kind === 'ready' && c.writes).toEqual({ dailyLimit: 3, priceChangePct: 20 });
+    expect(() =>
+      loadConfig(
+        { ...env, MB_WRITES: 'true', MB_WRITES_EXPERIMENTAL: 'true', MB_CONFIG: '/x.yaml' },
+        () => yaml,
+      ),
+    ).toThrow(/would be ignored/);
   });
 
   it('loads through MB_CONFIG and lets MB_CONNECTION pick the default', () => {

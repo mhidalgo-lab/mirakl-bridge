@@ -225,6 +225,28 @@ portal sign-in; the facts below are documented behaviour). Pages:
 - `GET /promotions` (PR01) exists for operators and sellers (states, types, dates, offset paging). **Verified.** Not
   used in Phase 6.
 
+## Phase 7 write APIs, wave 2 and 3 (M12, OR62, OR63, OF24)
+
+Source: the public Mirakl developer portal (developer.mirakl.com). The portal asks for a sign-in when a page is fetched
+by a script, so these points come from its published descriptions as recalled, not from a fresh read, and are **to
+verify** on a writable instance (P7-09). Confidence is stated per point.
+
+- **M12, reply to a thread.** `POST /inbox/threads/{thread_id}/message`, `multipart/form-data` with a JSON part named
+  `message_input` holding the text (`body`), the recipients (`to`, objects with a `type` of OPERATOR, SHOP or CUSTOMER)
+  and optionally a topic; files are further parts (not used here). Answers 201 with the new message. Confidence:
+  medium-high.
+- **OR62 and OR63, open and close an incident.** `PUT /orders/{order_id}/lines/{line_id}/open_incident` and
+  `.../close_incident`, JSON body with a `reason_code` taken from the reasons list (RE01) whose type is INCIDENT_OPEN or
+  INCIDENT_CLOSE. The line states are INCIDENT_OPEN and, after closing, INCIDENT_CLOSED. Which line states accept an
+  incident is not stated precisely: the tool refuses only lines clearly not shipped or already ended and lets Mirakl
+  decide the rest. The exact paths are an assumption: confidence medium. The operator side is unverified.
+- **OF24, update offers.** `POST /offers`, JSON body `{offers: [...]}`, seller API. An offer is identified by its shop
+  SKU plus a product reference and type; every field is replaced, so a field not sent is reset. `update_delete` is
+  `update` (never `delete` here). Fields used: shop_sku, product_id, product_id_type (assumed `MIRAKL_PRODUCT_SKU` when
+  the offer read does not say), price, quantity, state_code and the optional fields the offer read returned under the
+  same names. The names of the optional fields and of the product reference are an assumption: confidence low-medium.
+  The call is asynchronous and answers an import id, tracked with OF02 (`get_import_status`, kind offers).
+
 ## Cloudflare platform limits (Phase 3)
 
 Read in Cloudflare's public documentation in December 2026; they change, so the plan presets keep them in one place
@@ -256,6 +278,23 @@ Sources: <https://developers.cloudflare.com/workers/platform/limits/>,
 <https://developers.cloudflare.com/d1/platform/limits/>, <https://developers.cloudflare.com/workers/platform/pricing/>,
 <https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/>,
 <https://developers.cloudflare.com/durable-objects/best-practices/access-durable-objects-storage/>.
+
+## Order writes: OR21 and OR23 (Phase 7, wave 1)
+
+What `decide_order_lines` and `update_order_tracking` assume, from the public developer portal
+(<https://developer.mirakl.com/>). Every point is **to-verify** on a writable instance (P7-09).
+
+- OR21 (`PUT /api/orders/{order_id}/accept`) takes `{ "order_lines": [{ "id", "accepted" }] }`, works only on an order
+  in WAITING_ACCEPTANCE, and wants a decision for every line of the order; a missing decision is refused (error code
+  `ORDER_LINE_ACCEPTANCE_DECISION_MISSING`). It answers 204 with no body. A refused line is cancelled. Not sure: the
+  exact state each line moves to after acceptance (it depends on the payment flow), so the tool reads the order back
+  instead of predicting it.
+- OR23 (`PUT /api/orders/{order_id}/tracking`) takes a carrier and a tracking number: either `carrier_code`
+  (a code from the SH21 carrier list) or `carrier_name` with an optional `carrier_url`, plus `tracking_number`; it
+  answers 204. Fairly sure of the body, less sure of the states that accept it: the tool allows SHIPPING and SHIPPED
+  and leaves anything else to be refused up front.
+- The order (OR11) shows the current carrier and tracking in `shipping_carrier_code`, `shipping_company`,
+  `shipping_tracking` and `shipping_tracking_url`; the plan uses them as the "before" values.
 
 ## Open questions for the spike
 

@@ -66,7 +66,7 @@ describe('metadata', () => {
       grant_types_supported: ['authorization_code', 'refresh_token'],
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
-      scopes_supported: ['mirakl:read'],
+      scopes_supported: ['mirakl:read', 'mirakl:write'],
       client_id_metadata_document_supported: true,
       authorization_response_iss_parameter_supported: true,
     });
@@ -83,7 +83,7 @@ describe('metadata', () => {
     expect(protectedResourceMetadata(O, 'main')).toEqual({
       resource: `${O}/w/main/mcp`,
       authorization_servers: [O],
-      scopes_supported: ['mirakl:read'],
+      scopes_supported: ['mirakl:read', 'mirakl:write'],
       bearer_methods_supported: ['header'],
     });
   });

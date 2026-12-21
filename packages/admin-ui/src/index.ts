@@ -101,6 +101,17 @@ export {
   type WorkspaceMode,
 } from './screens/account.tsx';
 export {
+  APPROVAL_EXPERIMENTAL,
+  type ApprovalChangeView,
+  type ApprovalListItem,
+  type ApprovalState,
+  type ApprovalView,
+  approvalPages,
+  CONFIRM_PREFIX,
+  DECISION_FIELD as APPROVAL_DECISION_FIELD,
+  visible,
+} from './screens/approvals.tsx';
+export {
   AUDIT_RANGES,
   type AuditFilterErrors,
   type AuditFilterValues,
@@ -132,6 +143,7 @@ export {
   oauthPages,
   REQUEST_FIELD,
   sanitizeClientName,
+  WRITES_FIELD,
 } from './screens/oauth.tsx';
 export * from './screens/people.tsx';
 export * as resources from './screens/resources.tsx';

@@ -1,7 +1,7 @@
 ---
 id: P7-09
 title: Write verification on a writable instance
-status: todo
+status: blocked
 priority: high
 depends: [P7-06, P7-07, P7-08]
 adr: [0015]

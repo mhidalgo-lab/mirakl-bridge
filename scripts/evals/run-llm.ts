@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { buildMcpServer, CORE_TOOLS } from '../../packages/core/src/index.ts';
+import { buildMcpServer, READ_TOOLS } from '../../packages/core/src/index.ts';
 import { FakeMirakl, operatorConnection, testContext } from '../../packages/core/test/harness/index.ts';
 
 const PROVIDER = process.env['EVAL_PROVIDER'] ?? 'anthropic';
@@ -42,7 +42,7 @@ interface Session {
 
 async function open(fake: FakeMirakl): Promise<Session> {
   const server = buildMcpServer({
-    tools: CORE_TOOLS,
+    tools: READ_TOOLS,
     contextFor: () => testContext({ fetch: fake.fetch, connections: [operatorConnection()] }),
   });
   const [a, b] = InMemoryTransport.createLinkedPair();

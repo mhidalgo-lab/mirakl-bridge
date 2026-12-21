@@ -29,6 +29,14 @@ export const D1_COST = Object.freeze({
   perRequestWorst: 7,
   /** The first call of a token in a minute also records the token's use and writes more rows. */
   firstCallExtra: 2,
+  /**
+   * What the write path adds to one call, when writes are on (ADR-0024; the tools that run it only exist then). The
+   * writes themselves and their reads are upstream requests and cost `perRequest` each. Counted per D1 statement or
+   * batch: the first round is allowance 1 + propose 2 = 3; the panel's second round is the runner's lookup 1 + claim
+   * (read, batch) 2 + outcome (read, batch) 2 = 5; the client's second round adds the decision (read, batch) 2 and a
+   * lookup 1 = 8, the worst. The per-person limits and the audit row of a tool call are in `fixed` already.
+   */
+  writeExtra: 8,
 });
 
 export interface PlanPreset {
@@ -39,6 +47,8 @@ export interface PlanPreset {
   readonly callBudget: number;
   /** `MB_CALL_BUDGET` may tighten this, never exceed it. */
   readonly maxCallBudget: number;
+  /** Most upstream requests a write tool may declare on this plan (see `derivedWriteCostCeiling`). */
+  readonly writeCostCeiling: number;
   /** Default and ceiling of the upstream response cap, bytes. */
   readonly responseBytes: number;
   readonly maxResponseBytes: number;
@@ -60,6 +70,19 @@ export function derivedCallBudget(platform: PlanPlatformLimits): number {
   return Math.max(1, Math.min(byD1, bySubrequests));
 }
 
+/**
+ * The most upstream requests a WRITE tool may cost on a plan (ADR-0024): the same worst case as `derivedCallBudget`
+ * (every request answered 429) plus the `writeExtra` queries of the write path, with D1 queries and fetches counted
+ * together. On Free it is 4, one below the read budget: a write tool that could cost more is hidden, and `whoami`
+ * names it. Never above the plan's own call budget.
+ */
+export function derivedWriteCostCeiling(platform: PlanPlatformLimits): number {
+  const base = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.writeExtra;
+  const byD1 = Math.floor((platform.d1Queries - base) / D1_COST.perRequestWorst);
+  const bySubrequests = Math.floor((platform.subrequests - base) / (D1_COST.perRequestWorst + 1));
+  return Math.max(1, Math.min(byD1, bySubrequests));
+}
+
 const FREE_PLATFORM: PlanPlatformLimits = { d1Queries: 50, subrequests: 50, cpuMs: 10 };
 const PAID_PLATFORM: PlanPlatformLimits = { d1Queries: 1_000, subrequests: 10_000, cpuMs: 30_000 };
 
@@ -70,6 +93,7 @@ export const PLANS: Readonly<Record<PlanName, PlanPreset>> = Object.freeze({
     platform: FREE_PLATFORM,
     callBudget: derivedCallBudget(FREE_PLATFORM),
     maxCallBudget: derivedCallBudget(FREE_PLATFORM),
+    writeCostCeiling: Math.min(derivedWriteCostCeiling(FREE_PLATFORM), derivedCallBudget(FREE_PLATFORM)),
     // 10 ms of CPU per invocation: parsing a response is CPU. 1 MiB of JSON is the most that is sensible here.
     responseBytes: 1_048_576,
     maxResponseBytes: 1_048_576,
@@ -81,6 +105,7 @@ export const PLANS: Readonly<Record<PlanName, PlanPreset>> = Object.freeze({
     // The derived figure is above ADR-0009's own ceiling; the default stays the project default.
     callBudget: DEFAULT_LIMITS.callBudget,
     maxCallBudget: Math.min(derivedCallBudget(PAID_PLATFORM), HARD_LIMITS.callBudget),
+    writeCostCeiling: Math.min(derivedWriteCostCeiling(PAID_PLATFORM), HARD_LIMITS.callBudget),
     responseBytes: DEFAULT_LIMITS.maxResponseBytes,
     maxResponseBytes: HARD_LIMITS.maxResponseBytes,
   },

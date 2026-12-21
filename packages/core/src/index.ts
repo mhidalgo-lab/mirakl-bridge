@@ -94,11 +94,13 @@ export {
   SERVER_INSTRUCTIONS,
   type ToolCallEvent,
   toCallToolResult,
+  writeRoundOf,
 } from './server.ts';
 export {
   annotationsFor,
   DEFAULT_GROUPS,
   defineTool,
+  defineWriteTool,
   SHOP_SCOPES,
   type ShopScope,
   TOOL_GROUPS,
@@ -118,5 +120,25 @@ export {
   shopAllowlist,
 } from './tools/common.ts';
 export { checkOrder } from './tools/diagnostics/diagnose-order.ts';
-export { CORE_TOOLS } from './tools/index.ts';
+export { CORE_TOOLS, READ_TOOLS, WRITE_TOOLS } from './tools/index.ts';
 export { USER_AGENT, VERSION } from './version.ts';
+// Writes (ADR-0024).
+export { APPROVAL_SENTENCE, approvalIdArg, EXPERIMENTAL_PREFIX } from './writes/common.ts';
+export { canonicalJson, canonicalRequest, fingerprint } from './writes/fingerprint.ts';
+export {
+  DEFAULT_PRICE_CHANGE_PCT,
+  DEFAULT_WRITE_LIMIT,
+  MAX_OPEN_PROPOSALS,
+  type MemoryApprovalsOptions,
+  MemoryWriteApprovals,
+  PENDING_TTL_MS,
+} from './writes/memory.ts';
+export {
+  approvalMessage,
+  EXPERIMENTAL_LINE,
+  quoteValue,
+  renderChange,
+  verbatimBlock,
+} from './writes/render.ts';
+export { APPROVAL_INPUT_KEY, PENDING_ID_RE, runWrite } from './writes/runner.ts';
+export type * from './writes/types.ts';

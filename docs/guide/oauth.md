@@ -19,9 +19,9 @@ credential kind.
 - Each approval makes a **device** in the person's account, with the app's name on it. The person sees it under
   My devices and can revoke it. Admins see and can disable the app.
 - Device tokens keep working beside OAuth. Use whichever the client supports.
-- The read-only rule is unchanged. An OAuth token carries one scope, `mirakl:read`, and can do exactly what the
-  person's grant on that workspace allows: no more and no less. Approving cannot widen or narrow it. To narrow access,
-  change the grant.
+- An OAuth token carries the scope `mirakl:read`, and `mirakl:write` only when the person ticks the box for it (see
+  **Writes** below). It can do exactly what the person's grant on that workspace allows: no more and no less. Approving
+  cannot widen it. To narrow access, change the grant.
 
 ## 2. What you need
 
@@ -61,6 +61,15 @@ Ask the assistant to run `whoami`: it names the workspace, the role and what the
 A workspace in `personal` mode needs the person's own Mirakl key first (Account, My keys). A pass-through workspace needs
 the caller's key in an `X-Mirakl-Authorization` header on every request, which most OAuth clients cannot add: use a
 device token there if your client can send the header.
+
+**Writes.** An app that asks for the scope `mirakl:read mirakl:write` makes the consent page show an extra box, **unticked**:
+"Also allow changes (experimental writes, each approved by you)". It appears only when the deployment, the workspace and
+your grant all allow writes ([ADR-0024](../adr/0024-opt-in-writes.md)). Ticking it makes a token that may write; every
+change is still shown to you and approved one at a time. The box is unticked each time, because consent is never
+remembered, and a refresh keeps the scope of the first approval. A read-only token does not list write tools; one that
+calls a write tool anyway, which a new consent would offer, gets HTTP 403 `insufficient_scope`, which tells the app to ask
+again with the write scope (a new consent). Metadata lists both scopes. A token that may write stops writing while any
+switch is off and writes again when the switch is turned back on; revoke the device to end it for good.
 
 **Reconnecting.** Approving again for the same app and workspace replaces the person's earlier connection of that app:
 the earlier device is revoked.

@@ -62,9 +62,9 @@ export interface NamedId {
 export interface AuditRowView {
   readonly seq: number;
   readonly at: number;
-  readonly kind: 'tool' | 'admin' | 'auth';
+  readonly kind: 'tool' | 'admin' | 'auth' | 'write';
   readonly action: string;
-  readonly outcome: 'ok' | 'error' | 'refused';
+  readonly outcome: 'ok' | 'error' | 'refused' | 'unknown';
   readonly user?: NamedId | undefined;
   readonly workspace?: NamedId | undefined;
   readonly target?: NamedId | undefined;
@@ -110,7 +110,7 @@ function filterHref(f: AuditFilterValues, patch: Partial<AuditFilterValues>): st
   return localHref(s === '' ? '/admin/audit' : `/admin/audit?${s}`);
 }
 
-const TONE = { ok: 'ok', error: 'error', refused: 'muted' } as const;
+const TONE = { ok: 'ok', error: 'error', refused: 'muted', unknown: 'info' } as const;
 
 function Who(props: { readonly who: NamedId | undefined; readonly href?: string | undefined }): Child {
   const who = props.who;
@@ -194,6 +194,7 @@ export function AuditPage(props: AuditPageProps): JSX.Element {
             { value: 'tool', label: 'Tool calls' },
             { value: 'admin', label: 'Administration' },
             { value: 'auth', label: 'Authentication' },
+            { value: 'write', label: 'Writes' },
           ]}
         />
         <SelectField
@@ -206,6 +207,7 @@ export function AuditPage(props: AuditPageProps): JSX.Element {
             { value: 'ok', label: 'ok' },
             { value: 'error', label: 'error' },
             { value: 'refused', label: 'refused' },
+            { value: 'unknown', label: 'unknown' },
           ]}
         />
         <TextField

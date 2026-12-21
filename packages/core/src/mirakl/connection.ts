@@ -51,6 +51,12 @@ export interface Connection {
    */
   readonly accounting?: boolean;
   /**
+   * Allow write tools on this connection (ADR-0024). Off unless every write switch is on: on stdio the connection's
+   * `writes` setting and `MB_WRITES_EXPERIMENTAL`; on a team server the deployment, the workspace, the grant and the
+   * token. The write runner refuses a write planned on a connection without it.
+   */
+  readonly writes?: boolean;
+  /**
    * Operator role only: the shops this caller may see (a team grant, ADR-0018). Sorted, unique, frozen. Absent: every
    * shop of the connection. Tools narrow their shop arguments to it and refuse other shops before any request
    * (docs/dev/tool-conventions.md, "Shop scope").
@@ -165,6 +171,7 @@ export function describeConnection(c: Connection): Record<string, string> {
     ...(c.locale === undefined ? {} : { locale: c.locale }),
     customerData: c.customerData === true ? 'shown' : 'hidden',
     accounting: c.accounting === true ? 'on' : 'off',
+    writes: c.writes === true ? 'on' : 'off',
     ...(c.shopAllowlist === undefined ? {} : { shops: describeShops(c.shopAllowlist) }),
   };
 }

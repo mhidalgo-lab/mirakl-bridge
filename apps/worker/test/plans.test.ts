@@ -3,7 +3,7 @@
 // here, a tool that does not fit is hidden, and `whoami` says which and why.
 
 import { env } from 'cloudflare:workers';
-import { CORE_TOOLS } from '@mirakl-bridge/core';
+import { READ_TOOLS, WRITE_TOOLS } from '@mirakl-bridge/core';
 import { meteredD1 } from '@mirakl-bridge/storage-d1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
@@ -33,6 +33,29 @@ describe('presets', () => {
       expect(d1, plan.name).toBeLessThanOrEqual(plan.platform.d1Queries);
       expect(d1 + n, `${plan.name} subrequests`).toBeLessThanOrEqual(plan.platform.subrequests);
     }
+  });
+});
+
+describe('the write path (ADR-0024)', () => {
+  it('caps the cost of a write tool so its heaviest call fits the invocation limits, 429s included', () => {
+    expect(PLANS.free.writeCostCeiling).toBe(4);
+    for (const plan of Object.values(PLANS)) {
+      const n = plan.writeCostCeiling;
+      expect(n, plan.name).toBeLessThanOrEqual(plan.maxCallBudget);
+      const d1 = D1_COST.fixed + D1_COST.firstCallExtra + n * D1_COST.perRequestWorst + D1_COST.writeExtra;
+      expect(d1, plan.name).toBeLessThanOrEqual(plan.platform.d1Queries);
+      expect(d1 + n, `${plan.name} subrequests`).toBeLessThanOrEqual(plan.platform.subrequests);
+    }
+  });
+
+  it('serves the order and thread writes on Free (update_offers needs Paid), and the Worker passes the ceiling on', () => {
+    const above = WRITE_TOOLS.filter((t) => t.cost > PLANS.free.writeCostCeiling).map((t) => t.name);
+    expect(above).toEqual(['update_offers']);
+    for (const t of WRITE_TOOLS) expect(t.cost, t.name).toBeLessThanOrEqual(PLANS.paid.writeCostCeiling);
+    expect(parseWorkerEnv(base).app.writes?.maxCost).toBe(4);
+    expect(parseWorkerEnv({ ...base, MB_PLAN: 'paid' }).app.writes?.maxCost).toBe(
+      PLANS.paid.writeCostCeiling,
+    );
   });
 });
 
@@ -136,7 +159,8 @@ describe('hiding by plan', () => {
       (
         ((await rpc(rt, { method: 'tools/list' }, 1)).result as { tools: { name: string }[] }).tools ?? []
       ).map((t) => t.name);
-    const expectedHidden = CORE_TOOLS.filter((t) => t.cost > PLANS.free.callBudget).map((t) => t.name);
+    // Writes are off here, so only read tools are listed or hidden.
+    const expectedHidden = READ_TOOLS.filter((t) => t.cost > PLANS.free.callBudget).map((t) => t.name);
     expect(expectedHidden.length).toBeGreaterThan(0);
 
     const free = await bootWith('free');

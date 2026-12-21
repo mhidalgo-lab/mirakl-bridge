@@ -7,6 +7,7 @@ import { newId, secureRandom } from './ids.ts';
 import { createLimitStore } from './limits.ts';
 import { MIGRATIONS, MIGRATIONS_TABLE, migrationBatch } from './migrations.ts';
 import { createOAuthStore } from './oauth.ts';
+import { createPendingWriteStore } from './pending-writes.ts';
 import {
   ACCESS_SELECT,
   AUDIT_COLS,
@@ -870,6 +871,9 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
               bit(input.accounting),
               input.locale ?? null,
               now,
+              bit(input.writes ?? false),
+              bit(input.writesExperimental ?? false),
+              input.approvalPolicy ?? 'panel',
             ],
           },
         ],
@@ -896,6 +900,16 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       if (patch.customerData !== undefined) sets.push(['customer_data', bit(patch.customerData)]);
       if (patch.accounting !== undefined) sets.push(['accounting', bit(patch.accounting)]);
       if (patch.locale !== undefined) sets.push(['locale', patch.locale]);
+      if (patch.writes !== undefined) sets.push(['writes', bit(patch.writes)]);
+      if (patch.writesExperimental !== undefined)
+        sets.push(['writes_experimental', bit(patch.writesExperimental)]);
+      if (patch.approvalPolicy !== undefined) {
+        need(
+          patch.approvalPolicy === 'panel' || patch.approvalPolicy === 'client',
+          'workspaces.approvalPolicy',
+        );
+        sets.push(['approval_policy', patch.approvalPolicy]);
+      }
       await write([patchSql('workspaces', wid, sets)], {
         audit: opts?.audit,
         guard: exists('workspaces', wid),
@@ -940,6 +954,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
               input.shopIds === undefined ? null : JSON.stringify(input.shopIds),
               now,
               input.credentialId ?? null,
+              bit(input.writes ?? false),
             ],
           },
         ],
@@ -970,6 +985,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       }
       if (patch.customerData !== undefined) sets.push(['customer_data', bit(patch.customerData)]);
       if (patch.accounting !== undefined) sets.push(['accounting', bit(patch.accounting)]);
+      if (patch.writes !== undefined) sets.push(['writes', bit(patch.writes)]);
       if (patch.shopIds !== undefined) {
         if (patch.shopIds !== null) checkShops(patch.shopIds, 'grants.shopIds');
         sets.push(['shop_ids', patch.shopIds === null ? null : JSON.stringify(patch.shopIds)]);
@@ -1170,8 +1186,9 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         input.hash,
         now,
         input.expiresAt ?? null,
+        bit(input.writes ?? false),
       ];
-      const columns = 'id, kind, user_id, workspace_id, name, hash, created_at, expires_at';
+      const columns = 'id, kind, user_id, workspace_id, name, hash, created_at, expires_at, writes';
       let cap: Guard | undefined;
       let insert: SqlStatement;
       if (opts?.maxLive === undefined) {
@@ -1355,9 +1372,10 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         filters.push(`${col} = ?`);
         filterParams.push(v);
       };
-      if (q.kind !== undefined) need(['tool', 'admin', 'auth'].includes(q.kind), 'audit.search kind');
+      if (q.kind !== undefined)
+        need(['tool', 'admin', 'auth', 'write'].includes(q.kind), 'audit.search kind');
       if (q.outcome !== undefined)
-        need(['ok', 'error', 'refused'].includes(q.outcome), 'audit.search outcome');
+        need(['ok', 'error', 'refused', 'unknown'].includes(q.outcome), 'audit.search outcome');
       eq('kind', q.kind, 'audit.search kind');
       eq('action', q.action, 'audit.search action');
       eq('outcome', q.outcome, 'audit.search outcome');
@@ -1540,6 +1558,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     account,
     personalKeys,
     oauth: createOAuthStore({ driver, id, write, one }),
+    pendingWrites: createPendingWriteStore({ driver, write, auditStatement, mapDbError }),
     limits: createLimitStore(driver, id),
     settings: {
       async get(key) {

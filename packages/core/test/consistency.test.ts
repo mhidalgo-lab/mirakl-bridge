@@ -4,7 +4,7 @@
 // outside the envelope.
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { CORE_TOOLS, HARD_LIMITS } from '../src/index.ts';
+import { CORE_TOOLS, HARD_LIMITS, READ_TOOLS } from '../src/index.ts';
 import { ARGUMENT_VOCABULARY } from '../src/tools/common.ts';
 import { FakeMirakl, operatorConnection } from './harness/index.ts';
 import { connect } from './helpers.ts';
@@ -54,7 +54,7 @@ const outside = (text: string): string =>
 
 describe('minimal arguments cover every tool', () => {
   it('has an entry for each tool and none for a tool that does not exist', () => {
-    expect(Object.keys(MINIMAL_ARGS).sort()).toEqual(CORE_TOOLS.map((t) => t.name).sort());
+    expect(Object.keys(MINIMAL_ARGS).sort()).toEqual(READ_TOOLS.map((t) => t.name).sort());
   });
 });
 
@@ -110,7 +110,7 @@ describe('argument schemas agree across tools', () => {
   });
 
   it('says Paged exactly for the tools that take a cursor', () => {
-    for (const t of CORE_TOOLS) {
+    for (const t of READ_TOOLS) {
       const paged = 'cursor' in propsOf(t.name);
       expect(t.description.includes('Paged: pass nextCursor back as cursor.'), t.name).toBe(paged);
     }
@@ -153,7 +153,7 @@ describe('cursors are bound to the question', () => {
 describe('empty marketplace', () => {
   it('answers every tool without a crash, saying zero or none plainly', async () => {
     const t = await connect(new FakeMirakl({ empty: true }), connections, { now: NOW });
-    for (const tool of CORE_TOOLS) {
+    for (const tool of READ_TOOLS) {
       const r = await t.call(tool.name, MINIMAL_ARGS[tool.name] ?? {});
       const label = `${tool.name}: ${r.text.slice(0, 300)}`;
       if (r.isError) {
@@ -178,7 +178,7 @@ describe('empty marketplace', () => {
 describe('denied marketplace (every call answered 403)', () => {
   it('degrades with a note or fails with a hint, never a crash, and keeps upstream text inside the envelope', async () => {
     const t = await connect(new FakeMirakl({ status: 403 }), connections, { now: NOW });
-    for (const tool of CORE_TOOLS) {
+    for (const tool of READ_TOOLS) {
       const r = await t.call(tool.name, MINIMAL_ARGS[tool.name] ?? {});
       const label = `${tool.name}: ${r.text.slice(0, 400)}`;
       expect(outside(r.text), label).not.toContain('forced status');

@@ -1,7 +1,7 @@
 ---
 id: P7-02
 title: Write framework
-status: todo
+status: done
 priority: high
 depends: [P7-01]
 adr: []

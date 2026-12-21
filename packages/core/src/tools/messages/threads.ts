@@ -36,7 +36,7 @@ const STAFF_TYPES: ReadonlySet<string> = new Set(['SHOP', 'OPERATOR']);
 const isStaff = (type: string | undefined): boolean =>
   type !== undefined && STAFF_TYPES.has(type.toUpperCase());
 
-interface Party {
+export interface Party {
   readonly type: string | undefined;
   readonly id: string | undefined;
   readonly name: string | undefined;
@@ -48,7 +48,7 @@ interface Party {
  * A participant or sender. Unless this connection turns customer data on, only a known SHOP or OPERATOR shows its name
  * and id; a customer, a missing type and an unknown type fail closed (ADR-0013).
  */
-function party(value: unknown, conn: Connection): Party {
+export function party(value: unknown, conn: Connection): Party {
   const p = obj(value);
   const type = str(p['type']);
   const rawId = p['id'];
@@ -58,13 +58,13 @@ function party(value: unknown, conn: Connection): Party {
   return { type, id, name: str(p['display_name']), visible };
 }
 
-const partyText = (p: Party): string | undefined => {
+export const partyText = (p: Party): string | undefined => {
   if (p.name === undefined && p.id === undefined) return undefined;
   return p.id === undefined ? p.name : `${p.name ?? ''} (${p.id})`.trim();
 };
 
 /** The topic is free text a customer may have typed: shown only when every participant is known staff. */
-function topicFor(
+export function topicFor(
   t: Record<string, unknown>,
   conn: Connection,
 ): { value: string | undefined; hidden: boolean } {
@@ -91,7 +91,7 @@ const topicOf = (t: Record<string, unknown>): string | undefined => str(obj(t['t
  * The shops of a thread for the allowlist check: the ids of its SHOP participants. An id that is not a number is
  * reported as undefined, so it fails the check; a thread with no SHOP participant gives an empty list.
  */
-function threadShops(t: Record<string, unknown>): Array<number | undefined> {
+export function threadShops(t: Record<string, unknown>): Array<number | undefined> {
   const out: Array<number | undefined> = [];
   for (const p of arr(t['current_participants']).map(obj)) {
     if (str(p['type'])?.toUpperCase() !== 'SHOP') continue;
@@ -107,7 +107,7 @@ function threadShops(t: Record<string, unknown>): Array<number | undefined> {
   return out;
 }
 
-const THREAD_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
+export const THREAD_ID_RE: RegExp = /^[A-Za-z0-9-]{1,64}$/;
 
 const THREAD_COLUMNS = [
   'thread_id',

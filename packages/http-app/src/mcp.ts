@@ -6,6 +6,7 @@
 import {
   bearerToken,
   hashToken,
+  insufficientScope,
   isLive,
   oauthSecretKind,
   passThroughSecret,
@@ -13,6 +14,7 @@ import {
   resolveAccess,
   timingSafeEqualHex,
   tokenKind,
+  writesEnabled,
   wwwAuthenticate,
 } from '@mirakl-bridge/auth';
 import {
@@ -41,12 +43,13 @@ import {
 } from './audit.ts';
 import { instancePolicyProblems } from './boot.ts';
 import { HttpCode } from './codes.ts';
-import type { AppDeps } from './deps.ts';
+import { type AppDeps, deploymentWrites } from './deps.ts';
 import { errorResponse, retryAfterSeconds, unauthorized } from './http.ts';
 import { oauthServed } from './oauth/settings.ts';
 import type { PanelSession } from './panel/context.ts';
 import { capResponse, clientBucket } from './security.ts';
 import { toolContext } from './services.ts';
+import { storageWriteApprovals } from './writes.ts';
 
 const WINDOW_MS = 60_000;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
@@ -294,6 +297,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     try {
       access = await resolveAccess(row, deps.keyring, {
         now,
+        deploymentWrites: deploymentWrites(config),
         ...(passThrough ? { passThroughKey: passThroughSecret(keyHeader as string) } : {}),
       });
       if (instancePolicyProblems(deps, row.instance).length > 0)
@@ -320,9 +324,18 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       roles: [access.connection.role],
       maxCost: toolCostCeiling,
       shopScoped: access.shopScoped,
+      writes: access.writes,
     };
-    const tools: ToolDefinition[] = catalogue.select(selection);
-    const hidden = catalogue.hiddenByBudget(selection).map((t) => t.name);
+    const selected: ToolDefinition[] = catalogue.select(selection);
+    // A host may cap what a write tool can cost (the Worker: the write path adds D1 queries to the call).
+    const writeCeiling = config.writes?.maxCost;
+    const tooCostly = (t: ToolDefinition): boolean =>
+      writeCeiling !== undefined && t.kind !== 'read' && t.cost > writeCeiling;
+    const tools: ToolDefinition[] = selected.filter((t) => !tooCostly(t));
+    const hidden = [
+      ...catalogue.hiddenByBudget(selection).map((t) => t.name),
+      ...selected.filter(tooCostly).map((t) => t.name),
+    ];
     const requestId = newRequestId(deps.random);
     const pending: Promise<void>[] = [];
     // Only what this one request can reach is built (one JSON-RPC message per request, batches refused above).
@@ -338,6 +351,23 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
             toolContext(deps, services, [access.connection], {
               signal: c.get('signal'),
               callerKey: `u:${userId}`,
+              ...(access.writes
+                ? {
+                    writes: storageWriteApprovals({
+                      storage,
+                      config,
+                      clock,
+                      random: deps.random,
+                      caller: {
+                        userId,
+                        tokenId: row.token.id,
+                        workspaceId: row.workspace.id,
+                        grantId: row.grant.id,
+                      },
+                      policy: access.approvalPolicy,
+                    }),
+                  }
+                : {}),
             }),
           onToolCall: (event) => {
             pending.push(appendAudit(storage, logger, toolAuditRow(event, access, clock.now())));
@@ -364,6 +394,34 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       const offeredPrompts = new Set(availablePrompts(tools.map((t) => t.name)).map((p) => p.id));
       for (const call of unofferedPromptCalls(parsedBody, offeredPrompts))
         pending.push(appendAudit(storage, logger, unofferedPromptRow(call, access, clock.now(), requestId)));
+    }
+
+    // A read-only OAuth token that calls a write tool every other switch would allow: 403 `insufficient_scope`, so the
+    // client re-authorizes with `mirakl:write` (a new consent) instead of reconnecting (ADR-0024). Anything else that
+    // is not offered stays the normal not-found.
+    if (
+      parsedBody !== undefined &&
+      isOAuthAccess &&
+      !row.token.writes &&
+      writesEnabled({ ...row, token: { ...row.token, writes: true } }, deploymentWrites(config))
+    ) {
+      const offered = new Set(tools.map((t) => t.name));
+      // Only a tool the step-up would really offer (role, shop scope, budget and write ceiling included): otherwise a
+      // new consent would not help, and the answer stays not-found.
+      const afterStepUp = new Set(
+        catalogue
+          .select({ ...selection, groups: [...new Set([...selection.groups, 'writes'])], writes: true })
+          .filter((t) => t.kind !== 'read' && !tooCostly(t))
+          .map((t) => t.name),
+      );
+      const wanted = unofferedToolCalls(parsedBody, offered).filter((n) => afterStepUp.has(n));
+      if (wanted.length > 0) {
+        await Promise.allSettled(pending);
+        return errorResponse(403, 'MB_INSUFFICIENT_SCOPE', 'This token may not use write tools.', {
+          hint: 'Authorize again with the scope "mirakl:read mirakl:write" and tick the box that allows changes.',
+          headers: { 'www-authenticate': insufficientScope(new URL(config.publicUrl).origin, slug) },
+        });
+      }
     }
 
     // The SDK needs neither the device token nor the caller's Mirakl key: it never sees them.

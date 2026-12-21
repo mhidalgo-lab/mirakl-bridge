@@ -32,11 +32,13 @@ import {
 const noWait = { sleep: async () => {}, jitter: () => 0 };
 
 describe('operations', () => {
-  it('every operation is a GET with a Mirakl-style code', () => {
+  it('every operation is a GET or a listed write, with a Mirakl-style code', () => {
     const ops = definedOperations();
     expect(ops.length).toBeGreaterThan(20);
     for (const op of ops) {
-      expect(op.method).toBe('GET');
+      // Only the write operations of ADR-0024 are not GET.
+      if (op.method !== 'GET')
+        expect(['OR21', 'OR23', 'OR24', 'M12', 'OR62', 'OR63', 'OF24'], op.code).toContain(op.code);
       expect(op.code).toMatch(/^[A-Z]{1,3}[0-9]{2}$/);
     }
   });

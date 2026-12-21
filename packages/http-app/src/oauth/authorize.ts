@@ -13,6 +13,7 @@ import {
   type OAuthReturnLink,
   oauthErrorPage,
   REQUEST_FIELD,
+  WRITES_FIELD,
 } from '@mirakl-bridge/admin-ui';
 import {
   cimdHost,
@@ -39,6 +40,7 @@ import {
 import { newRequestId } from '@mirakl-bridge/core';
 import { type OAuthClientRecord, StorageError, type UserRecord } from '@mirakl-bridge/storage';
 import { appendAudit } from '../audit.ts';
+import { deploymentWrites } from '../deps.ts';
 import {
   htmlResponse,
   PANEL_CSP,
@@ -81,6 +83,8 @@ interface SealedRequest {
   readonly state?: string;
   readonly codeChallenge: string;
   readonly resource: string;
+  /** The client asked for `mirakl:write` and every switch allowed it when the page was made (re-checked on POST). */
+  readonly write?: boolean;
   /** Random per form: the form is single-use. */
   readonly nonce: string;
 }
@@ -248,6 +252,13 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
     return { client: row };
   }
 
+  /** Every write switch but the token's is on (ADR-0024): the box may be offered, and ticking it may count. */
+  const writesAllowed = (
+    workspace: { readonly writes: boolean; readonly writesExperimental: boolean },
+    grant: { readonly writes: boolean },
+  ): boolean =>
+    deploymentWrites(deps.config) && workspace.writes && workspace.writesExperimental && grant.writes;
+
   /** The person's grant on the workspace of `slug`, with the workspace; undefined when they have none. */
   async function grantOn(userId: string, slug: string) {
     const workspace = await storage.workspaces.bySlug(slug);
@@ -333,6 +344,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         ...(req.state === undefined ? {} : { state: req.state }),
         codeChallenge: req.codeChallenge,
         resource: req.resource,
+        ...(req.wantsWrite && writesAllowed(workspace, grant) ? { write: true } : {}),
         nonce: newRequestId(deps.random) + newRequestId(deps.random),
       };
       const sealed = await sealAuthorizationRequest(
@@ -354,6 +366,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         accounting: workspace.accounting && grant.accounting,
         shopsNarrowed: grant.shopIds !== undefined,
         person: { name: session.user.name, email: session.user.email },
+        ...(sealedRequest.write === true ? { offerWrites: true } : {}),
         form: { action: '/oauth/authorize', csrf: session.csrf, request: sealed },
       };
       const res = withPanelHeaders(htmlResponse(consentPage(props)));
@@ -461,6 +474,12 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
           state,
         );
 
+      // Writes only when the client asked, the person ticked the box and every switch still allows it (re-read here).
+      const writes =
+        payload['write'] === true &&
+        one(WRITES_FIELD) === '1' &&
+        writesAllowed(access.workspace, access.grant);
+
       const code = newOAuthSecret('code', deps.random);
       try {
         await storage.oauth.consent(
@@ -472,6 +491,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
             deviceHash: await newDeviceHash(deps.random),
             deviceExpiresAt: now + OAUTH_DEVICE_TTL_MS,
             maxLiveDevices: MAX_LIVE_DEVICE_TOKENS_PER_USER,
+            ...(writes ? { writes: true } : {}),
             code: {
               hash: await hashToken(code),
               redirectUri,
@@ -481,7 +501,14 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
             },
           },
           now,
-          { audit: { ...base, action: OAuthAudit.consent, outcome: 'ok', workspaceId: access.workspace.id } },
+          {
+            audit: {
+              ...base,
+              action: writes ? OAuthAudit.consentWrites : OAuthAudit.consent,
+              outcome: 'ok',
+              workspaceId: access.workspace.id,
+            },
+          },
         );
       } catch (error) {
         if (error instanceof StorageError && error.code === 'conflict')

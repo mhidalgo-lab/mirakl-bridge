@@ -115,6 +115,13 @@ Catalogue imports (hierarchies, attributes, value lists) belong to no shop and s
 | `report_what_changed` | filter | Orders, offers and shops filtered by shop; imports filtered by the one granted or asked-for shop, skipped for several shops (never read unfiltered); threads skipped with a stated reason. |
 | `report_shop_health` | filter | One shop, or the ranking over the allowlist; imports filtered by one shop, skipped (coverage says so) for a grant of several shops. |
 | `report_import_triage` | filter | One shop (`shop_id`), as `list_product_imports`. |
+| `confirm_order_shipment` | check | Write (ADR-0024): the order is read first and its shop checked before anything is proposed; outside the grant it is "not found". |
+| `reply_to_thread` | check | Write (ADR-0024): the thread is read first and all its SHOP participants must be granted shops (as `get_thread`); outside the grant it is "not found". |
+| `open_order_incident` | check | Write (ADR-0024): the order is read first and its shop checked before anything is proposed; outside the grant it is "not found". |
+| `close_order_incident` | check | Write (ADR-0024): as `open_order_incident`. |
+| `update_offers` | check | Write (ADR-0024): every offer is read first and its `shop_id` checked before anything is proposed; outside the grant it is "not found". |
+| `decide_order_lines` | check | Write (ADR-0024): the order is read first and its shop checked before anything is proposed; outside the grant it is "not found". |
+| `update_order_tracking` | check | Write (ADR-0024): the order is read first and its shop checked before anything is proposed; outside the grant it is "not found". |
 
 ## Composite tools
 

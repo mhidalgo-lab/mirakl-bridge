@@ -58,6 +58,8 @@ export async function createToken(
     userId: string;
     workspaceId?: string | undefined;
     name: string;
+    /** A device token that may write (ADR-0024); needs the grant's `writes`. Default off. */
+    writes?: boolean | undefined;
     expiresInDays?: number | undefined;
   },
 ): Promise<{ record: TokenRecord; text: string }> {
@@ -92,9 +94,18 @@ export async function createToken(
         'The person creates it in their account.',
       );
     const grants = await storage.grants.list({ workspaceId: body.workspaceId, userId: user.id, limit: 1 });
-    if (grants.items.length === 0)
+    const grant = grants.items[0];
+    if (grant === undefined)
       throw invalid('userId', 'the user has no grant on that workspace', 'Create a grant first.');
+    if (body.writes === true && !grant.writes)
+      throw invalid(
+        'writes',
+        "the user's grant does not allow writes",
+        'An owner turns writes on for the grant first.',
+      );
   }
+  if (body.writes === true && body.kind !== 'device')
+    throw invalid('writes', 'only a device token may write');
 
   if (body.kind === 'device') await takeDeviceTokenSlot(storage, user.id, ctx.now);
 
@@ -115,12 +126,13 @@ export async function createToken(
         name: body.name,
         hash: await hashToken(text),
         expiresAt: ctx.now + ttl,
+        ...(body.writes === true ? { writes: true } : {}),
       },
       ctx.now,
       {
         audit: opAudit(
           ctx,
-          'token.create',
+          body.writes === true ? 'token.create_writes' : 'token.create',
           body.workspaceId === undefined ? {} : { workspaceId: body.workspaceId },
         ),
         maxLive: MAX_LIVE_DEVICE_TOKENS_PER_USER,

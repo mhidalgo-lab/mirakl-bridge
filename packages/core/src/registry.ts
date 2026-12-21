@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
 import { SHOP_SCOPES, TOOL_GROUPS, type ToolDefinition, type ToolGroup, type ToolKind } from './tool.ts';
+import { EXPERIMENTAL_PREFIX } from './writes/common.ts';
 
 const NAME_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 
@@ -26,6 +27,11 @@ export interface SelectOptions {
   readonly roles?: Iterable<string>;
   /** The caller's grant has a shop allowlist: tools with shop scope `hidden` are not selected. */
   readonly shopScoped?: boolean;
+  /**
+   * Every write switch is on for this caller (ADR-0024): write tools may be selected (and still need the `writes`
+   * group, the grant and a role). Default false: read tools only.
+   */
+  readonly writes?: boolean;
 }
 
 /** Every property name anywhere in a JSON Schema. */
@@ -77,10 +83,16 @@ export class ToolRegistry {
     if (typeof def.description !== 'string' || def.description.trim().length < 20) {
       throw new RegistryError(`Tool "${def.name}" needs a real description (agents choose tools by it).`);
     }
-    if (def.kind !== 'read') {
-      throw new RegistryError(
-        `Tool "${def.name}" is "${def.kind}": this release registers read tools only (ADR-0010).`,
-      );
+    if (def.kind !== 'read' && def.kind !== 'write' && def.kind !== 'destructive') {
+      throw new RegistryError(`Tool "${def.name}" has an unknown kind "${String(def.kind)}".`);
+    }
+    if (def.kind === 'read') {
+      if (def.group === 'writes' || def.write !== undefined)
+        throw new RegistryError(
+          `Tool "${def.name}": a read tool has no write spec and is not in the writes group.`,
+        );
+    } else {
+      this.#checkWrite(def);
     }
     if (!(TOOL_GROUPS as readonly string[]).includes(def.group)) {
       throw new RegistryError(`Tool "${def.name}" has an unknown group "${String(def.group)}".`);
@@ -91,11 +103,6 @@ export class ToolRegistry {
       def.roles.some((r) => r !== 'operator' && r !== 'seller')
     ) {
       throw new RegistryError(`Tool "${def.name}" needs roles: operator, seller or both.`);
-    }
-    if (def.group === 'writes') {
-      throw new RegistryError(
-        `Tool "${def.name}": the ${def.group} group is reserved until its phase (docs/ROADMAP.md).`,
-      );
     }
     if (!(SHOP_SCOPES as readonly string[]).includes(def.shopScope)) {
       throw new RegistryError(
@@ -117,6 +124,28 @@ export class ToolRegistry {
     return this;
   }
 
+  /** A write tool must come with the whole pipeline (ADR-0024); anything missing is refused at registration. */
+  #checkWrite(def: ToolDefinition): void {
+    const w = def.write;
+    const fail = (what: string) => {
+      throw new RegistryError(`Write tool "${def.name}": ${what} (ADR-0024).`);
+    };
+    if (def.group !== 'writes') fail('write tools belong to the writes group');
+    if (w === undefined || typeof w.plan !== 'function') fail('needs a write spec with plan (preview)');
+    if (w?.experimental !== true)
+      fail('must be marked experimental until verified on a writable instance (P7-09)');
+    if (!def.description.startsWith(EXPERIMENTAL_PREFIX))
+      fail(`its description must start with "${EXPERIMENTAL_PREFIX}"`);
+    if (!Number.isInteger(w?.planCost) || (w?.planCost ?? -1) < 0)
+      fail('needs planCost, the reads plan makes');
+    const readBack = w?.readBack === undefined ? 0 : (w.readBackCost ?? 1);
+    if (def.cost !== (w?.planCost ?? 0) + 1 + readBack)
+      fail('cost must be planCost + 1 (the write) + readBackCost');
+    if (!('approval_id' in def.inputSchema.shape))
+      fail('its input needs approval_id (writes/common.ts approvalIdArg)');
+    if (def.reads !== undefined) fail('a write tool is not a composite');
+  }
+
   get(name: string): ToolDefinition | undefined {
     return this.#tools.get(name);
   }
@@ -125,9 +154,14 @@ export class ToolRegistry {
     return [...this.#tools.values()];
   }
 
-  /** Tools for one caller: registered ∩ granted names ∩ enabled groups ∩ configured roles ∩ within budget ∩ not hidden by a shop allowlist. Read kind only. */
+  /**
+   * Tools for one caller: registered ∩ granted names ∩ enabled groups ∩ configured roles ∩ within budget ∩ not hidden
+   * by a shop allowlist. Write tools only when `writes` is true (and the `writes` group is enabled).
+   */
   select(options: SelectOptions = {}): ToolDefinition[] {
-    const kinds: ReadonlySet<ToolKind> = new Set(['read']);
+    const kinds: ReadonlySet<ToolKind> = new Set(
+      options.writes === true ? ['read', 'write', 'destructive'] : ['read'],
+    );
     const allowed = options.allowed === undefined ? undefined : new Set(options.allowed);
     const groups = options.groups === undefined ? undefined : new Set<string>(options.groups);
     const roles = options.roles === undefined ? undefined : new Set<string>(options.roles);

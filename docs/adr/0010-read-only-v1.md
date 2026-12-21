@@ -1,6 +1,6 @@
 # ADR-0010: Read-only v1; writes as an opt-in later phase
 
-- Status: accepted
+- Status: accepted; superseded by ADR-0024 for the write operations it lists (Phase 7)
 - Date: 2026-12-11
 
 ## Decision

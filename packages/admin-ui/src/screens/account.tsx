@@ -8,6 +8,7 @@ import { renderPage } from '../auth-pages.tsx';
 import {
   Badge,
   Button,
+  Checkbox,
   DangerForm,
   DataTable,
   EmptyState,
@@ -107,6 +108,8 @@ export interface ConnectView {
   readonly mcpUrl: string;
   /** A personal workspace whose key the person has not stored yet. */
   readonly needsKey: boolean;
+  /** The person's grant allows writes (ADR-0024): the form offers a "may write" box, unticked. */
+  readonly canWrite?: boolean;
 }
 
 export interface CreatedDevice {
@@ -193,6 +196,13 @@ export function ConnectPage(
               maxlength={100}
               autocomplete="off"
             />
+            {view.canWrite === true ? (
+              <Checkbox
+                name="writes"
+                label="This token may propose changes (experimental writes)"
+                hint="Off by default. Every change still waits for your approval, and writes are unverified on a real Mirakl instance."
+              />
+            ) : null}
             <Button>Create device token</Button>
           </Form>
         </section>
@@ -238,6 +248,8 @@ export interface DeviceItem {
   readonly expiresAt?: number | undefined;
   readonly revoked: boolean;
   readonly expired: boolean;
+  /** The token may use write tools (ADR-0024), when every other switch allows it. */
+  readonly writes?: boolean;
   /** Set when the device was made by an OAuth consent: the app it belongs to. */
   readonly oauth?: {
     readonly clientName?: string | undefined;
@@ -276,6 +288,10 @@ export function DevicesPage(
                   })}`,
           },
           { header: 'Workspace', cell: (d) => cap(d.workspaceName) },
+          {
+            header: 'May write',
+            cell: (d) => (d.writes === true ? <Badge tone="info">writes</Badge> : 'read-only'),
+          },
           { header: 'Created', cell: (d) => <Time at={d.createdAt} /> },
           {
             header: 'Last used',

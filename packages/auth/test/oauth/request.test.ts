@@ -46,6 +46,7 @@ describe('parseAuthorizationRequest', () => {
         codeChallengeMethod: 'S256',
         resource: `${O}/w/main/mcp`,
         slug: 'main',
+        wantsWrite: false,
         scope: 'mirakl:read',
       },
     });

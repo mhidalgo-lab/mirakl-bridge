@@ -4,7 +4,7 @@
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FAKE_SELLER_KEY, FakeMirakl } from '../../../packages/core/test/harness/index.ts';
 import { type FakeHttpServer, serveFake } from './fake-server.ts';
 
@@ -50,6 +50,113 @@ describe('stdio', () => {
     await client.close();
     expect(stderr).toContain('MB_TEST_ENDPOINT is set');
     expect(stderr).not.toContain(FAKE_SELLER_KEY);
+  });
+
+  describe('writes (ADR-0024)', () => {
+    // A fresh fake per test: a confirmed shipment changes the order.
+    let fake: FakeMirakl;
+    let server: FakeHttpServer;
+    beforeEach(async () => {
+      fake = new FakeMirakl();
+      server = await serveFake(fake);
+    });
+    afterEach(() => server.close());
+    const connect = async (
+      extra: Record<string, string>,
+      elicitation: false | { accept: boolean },
+    ): Promise<{ client: Client; asked: string[]; stderr: () => string }> => {
+      let stderr = '';
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: ['--conditions=source', ENTRY],
+        env: {
+          PATH: process.env['PATH'] ?? '',
+          MB_URL: 'https://harbor-lane.mirakl.net',
+          MB_API_KEY: FAKE_SELLER_KEY,
+          MB_TEST_ENDPOINT: server.endpoint,
+          ...extra,
+        },
+        stderr: 'pipe',
+      });
+      transport.stderr?.on('data', (d: Buffer) => {
+        stderr += d.toString();
+      });
+      const asked: string[] = [];
+      const client = new Client(
+        { name: 'e2e', version: '0.0.0' },
+        { capabilities: elicitation === false ? {} : { elicitation: { form: {} } } },
+      );
+      if (elicitation !== false) {
+        client.setRequestHandler('elicitation/create', async (request) => {
+          asked.push(String((request.params as { message?: unknown }).message));
+          return { action: 'accept', content: { approve: elicitation.accept } } as never;
+        });
+      }
+      await client.connect(transport);
+      return { client, asked, stderr: () => stderr };
+    };
+    const ON = { MB_WRITES: 'true', MB_WRITES_EXPERIMENTAL: 'true' };
+
+    it('lists no write tool by default', async () => {
+      const { client } = await connect({}, { accept: true });
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      expect(names).not.toContain('confirm_order_shipment');
+      await client.close();
+    });
+
+    it('sends a write once a person approves in the client, and says so in whoami', async () => {
+      const before = fake.writes.length;
+      const { client, asked, stderr } = await connect(ON, { accept: true });
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      expect(names).toContain('confirm_order_shipment');
+      const who = (await client.callTool({ name: 'whoami', arguments: { probe: false } })) as {
+        content: Array<{ text: string }>;
+        structuredContent?: { writes?: { approval?: string; remainingToday?: number } };
+      };
+      expect(who.content[0]?.text).toContain('experimental and unverified');
+      expect(who.structuredContent?.writes).toMatchObject({ approval: 'client', remainingToday: 20 });
+      const r = (await client.callTool({
+        name: 'confirm_order_shipment',
+        arguments: { order_id: 'ORD-1002-A' },
+      })) as { isError?: boolean; structuredContent?: { status?: string } };
+      expect(r.isError).not.toBe(true);
+      expect(r.structuredContent?.status).toBe('done');
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain('Confirm that order ORD-1002-A has shipped');
+      expect(fake.writes.length).toBe(before + 1);
+      await client.close();
+      expect(stderr()).toContain('write.outcome');
+      expect(stderr()).not.toContain(FAKE_SELLER_KEY);
+    });
+
+    it('sends nothing when the person declines', async () => {
+      const before = fake.writes.length;
+      const { client } = await connect(ON, { accept: false });
+      const r = (await client.callTool({
+        name: 'confirm_order_shipment',
+        arguments: { order_id: 'ORD-1002-A' },
+      })) as { structuredContent?: { status?: string } };
+      expect(r.structuredContent?.status).toBe('declined');
+      expect(fake.writes.length).toBe(before);
+      await client.close();
+    });
+
+    it('refuses with MB_APPROVAL_UNAVAILABLE for a client that cannot ask', async () => {
+      const before = fake.writes.length;
+      const { client } = await connect(ON, false);
+      const who = (await client.callTool({ name: 'whoami', arguments: { probe: false } })) as {
+        content: Array<{ text: string }>;
+      };
+      expect(who.content[0]?.text).toContain('write tools will refuse');
+      const r = (await client.callTool({
+        name: 'confirm_order_shipment',
+        arguments: { order_id: 'ORD-1002-A' },
+      })) as { isError?: boolean; content: Array<{ text: string }> };
+      expect(r.isError).toBe(true);
+      expect(r.content[0]?.text).toMatch(/^MB_APPROVAL_UNAVAILABLE/);
+      expect(fake.writes.length).toBe(before);
+      await client.close();
+    });
   });
 
   it('serves only the setup tool when unconfigured', async () => {

@@ -21,7 +21,10 @@ import { isLive } from './tokens.ts';
 
 export interface ResolvedAccess {
   readonly connection: Connection;
-  /** Tool groups the caller may use, in catalogue order. Never contains `writes`; `accounting` only when its switch is on. */
+  /**
+   * Tool groups the caller may use, in catalogue order. `accounting` only when its switch is on; `writes` only when
+   * every write switch is on (`writes`), never because a stored list names it.
+   */
   readonly groups: readonly ToolGroup[];
   /** The grant narrows the caller to a shop allowlist: tools that cannot be narrowed are not offered. */
   readonly shopScoped: boolean;
@@ -30,6 +33,13 @@ export interface ResolvedAccess {
   readonly workspaceId: string;
   /** The workspace runs in pass-through mode: the connection's credential is the caller's own key. */
   readonly passThrough: boolean;
+  /**
+   * Every write switch is on for this caller (ADR-0024): the deployment (`MB_WRITES` and `MB_WRITES_EXPERIMENTAL`), the
+   * workspace (`writes` and `writesExperimental`), the grant and the token. The connection carries `writes: true` then.
+   */
+  readonly writes: boolean;
+  /** Where a person approves this caller's writes (the workspace's policy); meaningful when `writes` is on. */
+  readonly approvalPolicy: 'panel' | 'client';
 }
 
 export type ResolveErrorCode =
@@ -58,6 +68,8 @@ export interface ResolveOptions {
   readonly passThroughKey?: Secret;
   /** Epoch ms; the token's expiry is checked against it again (defence in depth, the query checks it too). */
   readonly now: number;
+  /** The deployment's write switches: `MB_WRITES` and `MB_WRITES_EXPERIMENTAL` are both on. Default off. */
+  readonly deploymentWrites?: boolean;
 }
 
 /**
@@ -88,16 +100,31 @@ export function connectionNameFor(slug: string): string {
   return `w-${slug}`.slice(0, MAX_NAME);
 }
 
-/** workspace.groups ∩ grant.groups ∩ catalogue groups, minus `writes`; `accounting` only when its switch is on. */
+/**
+ * workspace.groups ∩ grant.groups ∩ catalogue groups; a stored list never grants `writes`: that group is served only
+ * when `writes` (every write switch) is on. `accounting` only when its switch is on.
+ */
 export function effectiveGroups(
   workspaceGroups: readonly string[],
   grantGroups: readonly string[],
   accounting: boolean,
+  writes = false,
 ): ToolGroup[] {
   const w = new Set(workspaceGroups);
   const g = new Set(grantGroups);
-  return TOOL_GROUPS.filter(
-    (t) => t !== 'writes' && w.has(t) && g.has(t) && (t !== 'accounting' || accounting),
+  return TOOL_GROUPS.filter((t) =>
+    t === 'writes' ? writes : w.has(t) && g.has(t) && (t !== 'accounting' || accounting),
+  );
+}
+
+/** The six switches of ADR-0024, all of which must be on. */
+export function writesEnabled(row: AccessRow, deploymentWrites: boolean): boolean {
+  return (
+    deploymentWrites &&
+    row.workspace.writes &&
+    row.workspace.writesExperimental &&
+    row.grant.writes &&
+    row.token.writes
   );
 }
 
@@ -172,6 +199,7 @@ export async function resolveAccess(
 
   const customerData = workspace.customerData && grant.customerData;
   const accounting = workspace.accounting && grant.accounting;
+  const writes = writesEnabled(row, options.deploymentWrites === true);
   let connection: Connection;
   try {
     const made = makeConnection({
@@ -183,6 +211,7 @@ export async function resolveAccess(
       ...(workspace.locale === undefined ? {} : { locale: workspace.locale }),
       customerData,
       accounting,
+      ...(writes ? { writes: true } : {}),
       ...(grant.shopIds === undefined ? {} : { shopAllowlist: grant.shopIds }),
     });
     connection = { ...made, credentialId };
@@ -192,11 +221,13 @@ export async function resolveAccess(
   }
   return {
     connection,
-    groups: effectiveGroups(workspace.groups, grant.groups, accounting),
+    groups: effectiveGroups(workspace.groups, grant.groups, accounting, writes),
     shopScoped: grant.shopIds !== undefined,
     userId: user.id,
     tokenId: token.id,
     workspaceId: workspace.id,
     passThrough,
+    writes,
+    approvalPolicy: workspace.approvalPolicy,
   };
 }

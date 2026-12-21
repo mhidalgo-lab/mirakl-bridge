@@ -246,6 +246,67 @@ describe('admin: every resource, local, with --json', () => {
     expect((await run('grant', 'list', '--workspace', 'harbor')).items).toHaveLength(1);
     expect(await run('grant', 'show', grant.id)).toMatchObject({ id: grant.id });
 
+    // The write switches (ADR-0024): flags on workspace, grant and device token; the local session is the owner.
+    expect(await run('workspace', 'update', 'harbor', '--writes', '--writes-experimental')).toMatchObject({
+      writes: true,
+      writesExperimental: true,
+      approvalPolicy: 'panel',
+    });
+    expect(await run('workspace', 'update', 'harbor', '--approval-policy', 'client')).toMatchObject({
+      approvalPolicy: 'client',
+    });
+    expect(
+      await run(
+        'workspace',
+        'update',
+        'harbor',
+        '--no-writes',
+        '--no-writes-experimental',
+        '--approval-policy',
+        'panel',
+      ),
+    ).toMatchObject({ writes: false, writesExperimental: false, approvalPolicy: 'panel' });
+    const plainWrite = await cli(
+      [
+        'admin',
+        'token',
+        'create',
+        '--user',
+        'grace@harbor-lane.example',
+        '--workspace',
+        'harbor',
+        '--name',
+        'w',
+        '--writes',
+        '--json',
+      ],
+      s.env,
+    );
+    expect(plainWrite.code).toBe(1);
+    expect(plainWrite.err).toMatch(/grant does not allow writes/);
+    expect(await run('grant', 'update', grant.id, '--writes')).toMatchObject({ writes: true });
+    const writeToken = (
+      await cli(
+        [
+          'admin',
+          'token',
+          'create',
+          '--user',
+          'grace@harbor-lane.example',
+          '--workspace',
+          'harbor',
+          '--name',
+          'writer',
+          '--writes',
+          '--json',
+        ],
+        s.env,
+      )
+    ).json();
+    expect(writeToken).toMatchObject({ kind: 'device', name: 'writer', writes: true });
+    expect(await run('grant', 'update', grant.id, '--no-writes')).toMatchObject({ writes: false });
+    expect((await run('token', 'revoke', writeToken.id)).revokedAt).toBeTypeOf('number');
+
     const tokenResult = await cli(
       [
         'admin',

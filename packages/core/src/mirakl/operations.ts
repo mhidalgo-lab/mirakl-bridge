@@ -2,8 +2,8 @@
 // The typed catalogue of Mirakl API calls this server may make (ADR-0007). Each operation is a constant: its code,
 // method, path template, the roles that may call it and every query parameter it accepts with a type. The client
 // builds URLs only from these definitions, with values encoded by URLSearchParams and path segments checked and
-// encoded one by one. There is no way to send a path or a query string that is not defined here, and v1 defines
-// only GET operations (ADR-0010).
+// encoded one by one. There is no way to send a path or a query string that is not defined here. Besides GET, only
+// the write operations of ADR-0024 exist, each with a declared body kind; only the write runner sends them.
 import type { Role } from './connection.ts';
 
 /**
@@ -18,10 +18,16 @@ export interface ParamSpec {
   readonly roles?: readonly Role[];
 }
 
+/** How a write operation's body is sent: none, a JSON document, or `multipart/form-data` with one JSON part. */
+export type BodyKind = 'none' | 'json' | 'multipart';
+
 export interface Operation {
   /** Mirakl's API code (OR11, P11 …): our label in logs, errors and docs. */
   readonly code: string;
-  readonly method: 'GET';
+  /** GET for reads; PUT or POST only for the write operations of ADR-0024. */
+  readonly method: 'GET' | 'PUT' | 'POST';
+  /** Write operations only: how the body is sent. */
+  readonly body?: BodyKind;
   /** Relative to the API base, starting with `/`; `{name}` marks a path parameter. */
   readonly path: string;
   readonly roles: readonly Role[];
@@ -43,12 +49,35 @@ const PARAM_RE = /^[a-z][a-z0-9_]*$/;
 
 const registry = new Map<string, Operation>();
 
+/** The only write operations that may exist (ADR-0024). Adding one needs an ADR. */
+export const WRITE_CODES: ReadonlySet<string> = new Set([
+  'OR21',
+  'OR23',
+  'OR24',
+  'M12',
+  'OR62',
+  'OR63',
+  'OF24',
+]);
+
+/** Whether an operation changes the marketplace. */
+export const isWriteOperation = (op: Pick<Operation, 'method'>): boolean => op.method !== 'GET';
+
 /** Defines an operation once, at module load; refuses malformed definitions and duplicates. */
 export function defineOperation(op: Operation): Operation {
   if (!CODE_RE.test(op.code))
     throw new OperationError(`Operation code "${op.code}" is not a Mirakl API code.`);
-  if (op.method !== 'GET')
-    throw new OperationError(`${op.code}: only GET operations exist in v1 (ADR-0010).`);
+  if (op.method !== 'GET' && op.method !== 'PUT' && op.method !== 'POST')
+    throw new OperationError(`${op.code}: only GET, PUT and POST operations exist (ADR-0024).`);
+  if (op.method === 'GET' && op.body !== undefined)
+    throw new OperationError(`${op.code}: a GET operation has no body.`);
+  if (op.method !== 'GET') {
+    if (!WRITE_CODES.has(op.code))
+      throw new OperationError(`${op.code}: not a write operation listed in ADR-0024.`);
+    if (op.body === undefined)
+      throw new OperationError(`${op.code}: a write operation declares its body kind.`);
+    if (op.response === 'text') throw new OperationError(`${op.code}: a write operation answers JSON.`);
+  }
   if (!PATH_RE.test(op.path))
     throw new OperationError(`${op.code}: path "${op.path}" is not a plain template.`);
   if (op.roles.length === 0) throw new OperationError(`${op.code}: at least one role is required.`);
@@ -575,4 +604,81 @@ export const ACCOUNTING_DOCUMENTS: Operation = defineOperation({
     offset: { type: 'int' },
     shop_id: SHOP_ID,
   },
+});
+
+// ---- Writes (ADR-0024) ---------------------------------------------------------------------------------------------
+// Sent only by the write runner (packages/core/src/writes/runner.ts), after a person approved the exact request, once
+// and never retried. The operator side of the order calls is documented on the public portal but unverified (P7-09).
+
+/** OR21: accept or refuse every line of an order waiting for acceptance; body `{order_lines: [{id, accepted}]}`. */
+export const ACCEPT_ORDER_LINES: Operation = defineOperation({
+  code: 'OR21',
+  method: 'PUT',
+  path: '/orders/{order_id}/accept',
+  roles: BOTH,
+  body: 'json',
+  params: { shop_id: SHOP_ID },
+});
+
+/** OR23: set the carrier and tracking of an order; body `{carrier_code?, carrier_name?, carrier_url?, tracking_number?}`. */
+export const UPDATE_TRACKING: Operation = defineOperation({
+  code: 'OR23',
+  method: 'PUT',
+  path: '/orders/{order_id}/tracking',
+  roles: BOTH,
+  body: 'json',
+  params: { shop_id: SHOP_ID },
+});
+
+/** OR24: confirm the shipment of an order in SHIPPING; no body. */
+export const CONFIRM_SHIPMENT: Operation = defineOperation({
+  code: 'OR24',
+  method: 'PUT',
+  path: '/orders/{order_id}/ship',
+  roles: BOTH,
+  body: 'none',
+  params: { shop_id: SHOP_ID },
+});
+
+/** M12: reply to a message thread; `multipart/form-data` with a JSON `message_input` part `{body, to: [{type}]}`. */
+export const REPLY_TO_THREAD: Operation = defineOperation({
+  code: 'M12',
+  method: 'POST',
+  path: '/inbox/threads/{thread_id}/message',
+  roles: BOTH,
+  body: 'multipart',
+  params: { shop_id: SHOP_ID },
+});
+
+/** OR62: open an incident on an order line; body `{reason_code}` (an INCIDENT_OPEN reason, RE01). */
+export const OPEN_INCIDENT: Operation = defineOperation({
+  code: 'OR62',
+  method: 'PUT',
+  path: '/orders/{order_id}/lines/{line_id}/open_incident',
+  roles: BOTH,
+  body: 'json',
+  params: { shop_id: SHOP_ID },
+});
+
+/** OR63: close an incident on an order line; body `{reason_code}` (an INCIDENT_CLOSE reason, RE01). */
+export const CLOSE_INCIDENT: Operation = defineOperation({
+  code: 'OR63',
+  method: 'PUT',
+  path: '/orders/{order_id}/lines/{line_id}/close_incident',
+  roles: BOTH,
+  body: 'json',
+  params: { shop_id: SHOP_ID },
+});
+
+/**
+ * OF24: create, update or delete offers; body `{offers: [...]}`. Every field of an offer is replaced: fields not sent
+ * are reset by Mirakl. Asynchronous: answers an import id (tracked with OF02). Seller only; `delete` is never sent.
+ */
+export const UPDATE_OFFERS: Operation = defineOperation({
+  code: 'OF24',
+  method: 'POST',
+  path: '/offers',
+  roles: SELLER,
+  body: 'json',
+  params: { shop_id: SHOP_ID },
 });

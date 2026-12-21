@@ -52,6 +52,36 @@ export interface AppConfig {
    * Absent: off.
    */
   readonly oauth?: OAuthConfig;
+  /** Opt-in writes (ADR-0024). Absent: off, with the default limits. */
+  readonly writes?: WritesConfig;
+}
+
+export const DEFAULT_WRITE_LIMIT_GRANT = 20;
+export const DEFAULT_WRITE_LIMIT_DEPLOYMENT = 200;
+export const DEFAULT_WRITE_PRICE_CHANGE_PCT = 20;
+
+/** `MB_WRITES`, `MB_WRITES_EXPERIMENTAL`, `MB_WRITE_LIMIT_GRANT`, `MB_WRITE_LIMIT_DEPLOYMENT`, `MB_WRITE_PRICE_CHANGE_PCT`. */
+export interface WritesConfig {
+  /** `MB_WRITES` (default false): the deployment allows writes at all. */
+  readonly enabled: boolean;
+  /** `MB_WRITES_EXPERIMENTAL` (default false): the deployment accepts that writes are unverified (needed while they are). */
+  readonly experimental: boolean;
+  /** `MB_WRITE_LIMIT_GRANT` (default 20): approved writes per grant per day. */
+  readonly limitPerGrant: number;
+  /** `MB_WRITE_LIMIT_DEPLOYMENT` (default 200): approved writes per deployment per day. */
+  readonly limitPerDeployment: number;
+  /**
+   * Host ceiling for the declared cost of a write tool (the Worker's plan: a write adds D1 queries to the call). Write
+   * tools that may cost more are not served and `whoami` names them with the tools the budget hides. Absent: none.
+   */
+  readonly maxCost?: number;
+  /** `MB_WRITE_PRICE_CHANGE_PCT` (default 20): a larger price change needs its own confirmation. */
+  readonly priceChangePct: number;
+}
+
+/** Both deployment switches of ADR-0024 are on. */
+export function deploymentWrites(config: AppConfig): boolean {
+  return config.writes?.enabled === true && config.writes.experimental === true;
 }
 
 /** `MB_OAUTH` and `MB_OAUTH_CLIENT_HOSTS` (ADR-0023). */

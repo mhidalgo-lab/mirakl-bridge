@@ -315,9 +315,20 @@ export function registerResourcesScreens(
     groups: w.groups,
     customerData: w.customerData,
     accounting: w.accounting,
+    writes: w.writes,
+    writesExperimental: w.writesExperimental,
+    approvalPolicy: w.approvalPolicy,
     locale: w.locale,
     createdAt: w.createdAt,
   });
+
+  const deploymentWrites = {
+    enabled: deps.config.writes?.enabled === true,
+    experimental: deps.config.writes?.experimental === true,
+  };
+
+  /** Ticked box of a write switch (an unticked box is not sent). */
+  const writeSwitch = (f: Form, name: string): boolean => flagged(f, name);
 
   const person = (u: UserRecord | undefined) =>
     u === undefined ? undefined : { name: u.name, email: u.email, disabled: u.disabledAt !== undefined };
@@ -329,6 +340,7 @@ export function registerResourcesScreens(
     groups: gr.groups,
     customerData: gr.customerData,
     accounting: gr.accounting,
+    writes: gr.writes,
     shopIds: gr.shopIds,
     createdAt: gr.createdAt,
   });
@@ -645,6 +657,7 @@ export function registerResourcesScreens(
         workspace: row,
         mcpUrl: `${pub.origin}/w/${w.slug}/mcp`,
         isOwner: s.role === 'owner',
+        deploymentWrites,
         groupChoices: GROUPS,
         grants: r.items.map((x) => grantRow(x, people.get(x.userId))),
         nextGrants: nextHref(base, {}, r.next),
@@ -660,9 +673,16 @@ export function registerResourcesScreens(
     const customerData = flagged(f, 'customerData');
     const accounting = flagged(f, 'accounting');
     const current = await storage.workspaces.get(id);
+    const writes = writeSwitch(f, 'writes');
+    const writesExperimental = writeSwitch(f, 'writesExperimental');
+    const policy = field(f, 'approvalPolicy');
     const turningOn =
       current !== undefined &&
-      ((customerData && !current.customerData) || (accounting && !current.accounting));
+      ((customerData && !current.customerData) ||
+        (accounting && !current.accounting) ||
+        (writes && !current.writes) ||
+        (writesExperimental && !current.writesExperimental) ||
+        (policy === 'client' && current.approvalPolicy !== 'client'));
     if (turningOn && s.role === 'owner') {
       const stale = staleLogin(s, here);
       if (stale !== undefined) return stale;
@@ -678,6 +698,9 @@ export function registerResourcesScreens(
             groups: fields(f, 'groups'),
             customerData,
             accounting,
+            writes,
+            writesExperimental,
+            approvalPolicy: policy,
             locale: field(f, 'locale'),
           }),
         ),
@@ -719,6 +742,7 @@ export function registerResourcesScreens(
         flash: flashOf(c),
         workspace: row,
         isOwner: s.role === 'owner',
+        deploymentWrites,
         groupChoices: GROUPS,
         searched,
         found:
@@ -738,7 +762,8 @@ export function registerResourcesScreens(
     const f = await form(c);
     const customerData = flagged(f, 'customerData');
     const accounting = flagged(f, 'accounting');
-    if ((customerData || accounting) && s.role === 'owner') {
+    const writes = writeSwitch(f, 'writes');
+    if ((customerData || accounting || writes) && s.role === 'owner') {
       const stale = staleLogin(s, `${here}/grants/new`);
       if (stale !== undefined) return stale;
     }
@@ -755,6 +780,7 @@ export function registerResourcesScreens(
             groups: fields(f, 'groups'),
             customerData,
             accounting,
+            writes,
             shopIds: shops.length === 0 ? undefined : shops,
           }),
         ),
@@ -785,6 +811,7 @@ export function registerResourcesScreens(
         workspace: row,
         grant: grantRow(grant, who),
         isOwner: s.role === 'owner',
+        deploymentWrites,
         groupChoices: GROUPS,
         picker: await pickerFor(s, w, grant.shopIds ?? []),
       }),
@@ -799,7 +826,9 @@ export function registerResourcesScreens(
     const f = await form(c);
     const customerData = flagged(f, 'customerData');
     const accounting = flagged(f, 'accounting');
-    const turningOn = (customerData && !grant.customerData) || (accounting && !grant.accounting);
+    const writes = writeSwitch(f, 'writes');
+    const turningOn =
+      (customerData && !grant.customerData) || (accounting && !grant.accounting) || (writes && !grant.writes);
     if (turningOn && s.role === 'owner') {
       const stale = staleLogin(s, here);
       if (stale !== undefined) return stale;
@@ -813,6 +842,7 @@ export function registerResourcesScreens(
           groups: fields(f, 'groups'),
           customerData,
           accounting,
+          writes,
           ...(shops === undefined ? {} : { shopIds: shops.length === 0 ? null : shops }),
         }),
       );

@@ -156,6 +156,14 @@ export const OPERATION_MEANING: Readonly<Record<string, string>> = Object.freeze
   OF51: 'offer export (synchronous)',
   S30: 'documents shops uploaded (metadata only)',
   IV01: 'accounting documents (invoices and credit notes)',
+  // Writes (ADR-0024): served only when writes are on, each approved by a person.
+  OR21: 'changes: accepts or refuses the lines of an order',
+  OR23: 'changes: sets the carrier and tracking of an order',
+  OR24: 'changes: confirms an order has shipped',
+  M12: 'changes: posts a reply in a message thread',
+  OR62: 'changes: opens an incident on an order line',
+  OR63: 'changes: closes an incident on an order line',
+  OF24: "changes: replaces a seller's offers (price, quantity, state)",
 });
 
 /**
@@ -204,6 +212,14 @@ export const TOOL_OPERATIONS: Readonly<Record<string, readonly string[]>> = Obje
   report_orders_at_risk: ['OR11'],
   report_what_changed: ['OR11', 'OF51', 'S20', 'P51', 'OF04', 'M11'],
   report_import_triage: ['P51', 'OF04', 'PRI02', 'P44', 'P47', 'OF03', 'PRI03', 'S20'],
+  // Writes (ADR-0024).
+  confirm_order_shipment: ['OR11', 'OR24'],
+  reply_to_thread: ['M10', 'M12'],
+  open_order_incident: ['OR11', 'RE01', 'OR62'],
+  close_order_incident: ['OR11', 'RE01', 'OR63'],
+  update_offers: ['OF22', 'OF24'],
+  decide_order_lines: ['OR11', 'OR21'],
+  update_order_tracking: ['OR11', 'OR23'],
 });
 
 /** Defined operations no tool calls yet (the glossary lists them only for a caller who holds every tool). */
@@ -214,7 +230,7 @@ const opRows = (ops: readonly Operation[]): string =>
     .sort((a, b) => a.code.localeCompare(b.code))
     .map(
       (op) =>
-        `| ${op.code} | \`GET ${op.path}\` | ${OPERATION_MEANING[op.code] ?? ''} | ${op.roles.join(', ')} |`,
+        `| ${op.code} | \`${op.method} ${op.path}\` | ${OPERATION_MEANING[op.code] ?? ''} | ${op.roles.join(', ')} |`,
     )
     .join('\n');
 
@@ -228,9 +244,9 @@ function operationsOf(tools: readonly ToolDefinition[]): Operation[] {
 
 const codeGuide = (tools: readonly ToolDefinition[]): string => `# Mirakl API codes
 
-Mirakl names each API call with a code (OR11, P11 ...). Errors and logs of this server quote the code. This server only reads (GET); each code below is one call that the tools you are served may make.
+Mirakl names each API call with a code (OR11, P11 ...). Errors and logs of this server quote the code. Each code below is one call that the tools you are served may make: reads (GET), and, only where writes are on, changes (PUT, POST) that a person approves one by one.
 
-| Code | Call | Reads | Roles |
+| Code | Call | What it does | Roles |
 |---|---|---|---|
 ${opRows(operationsOf(tools))}
 `;

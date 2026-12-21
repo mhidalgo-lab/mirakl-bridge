@@ -1,7 +1,7 @@
 ---
 id: P7-06
 title: Writes wave 1: order flow
-status: todo
+status: done
 priority: high
 depends: [P7-03, P7-04]
 adr: []

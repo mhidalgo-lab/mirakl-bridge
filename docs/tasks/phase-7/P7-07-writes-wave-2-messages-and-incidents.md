@@ -1,7 +1,7 @@
 ---
 id: P7-07
 title: Writes wave 2: messages and incidents
-status: todo
+status: done
 priority: medium
 depends: [P7-06]
 adr: []
