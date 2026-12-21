@@ -2,7 +2,7 @@
   "mcpServers": {
     "mirakl": {
       "command": "npx",
-      "args": ["-y", "mirakl-bridge@0.6.0"],
+      "args": ["-y", "mirakl-bridge@0.7.0"],
       "env": {
         "MB_URL": "${user_config.url}",
         "MB_ROLE": "${user_config.role}",
