@@ -1,5 +1,34 @@
 # mirakl-bridge
 
+## 0.7.0
+
+### Minor Changes
+
+- b973ecf: Experimental opt-in writes on stdio (ADR-0024). Off by default. Set `MB_WRITES=true` (or `writes: true` on a connection in `MB_CONFIG`) together with `MB_WRITES_EXPERIMENTAL=true` to offer the write tools, starting with `confirm_order_shipment`. Each write is shown with the exact change and sent only after you approve it in your client (MCP elicitation); a client that cannot show approvals makes write tools refuse. `MB_WRITE_LIMIT` (default 20) caps approved writes per day and `MB_WRITE_PRICE_CHANGE_PCT` (default 20) sets when a price change needs its own confirmation. `whoami` now says whether writes are on, how your client can approve them and how many are left today.
+- 03385f7: Experimental opt-in writes on the team server (ADR-0024). They are off by default and need `MB_WRITES=true` and `MB_WRITES_EXPERIMENTAL=true` for the deployment, plus `writes` on the workspace, the grant and the device token. A person approves each change on the panel page `/account/approvals/<id>` (the page shows the exact change and needs a recent sign-in) or, when the workspace policy is `client`, in the client. Approved writes are limited per grant and per server and day (`MB_WRITE_LIMIT_GRANT`, `MB_WRITE_LIMIT_DEPLOYMENT`, `MB_WRITE_PRICE_CHANGE_PCT`), every step leaves an audit row of kind `write` (names and ids, never values), and the request is sent only after its intent row is written. The database gains migration 5. Owners turn the switches on (admins can turn them off), in the admin API, `mirakl-bridge admin` (`--writes`, `--writes-experimental`, `--approval-policy panel|client`, `token create --writes`) and the panel. Device tokens are read-only unless made with writes. OAuth gains the scope `mirakl:write`: the consent page shows an unticked box when the client asks for it and every switch allows it, and a read-only token that calls a write tool gets 403 `insufficient_scope`.
+
+### Patch Changes
+
+- d0fc51d: The team server now writes audit rows for prompt requests and argument completion, not only tool calls (names only, never what was typed). Resources only describe the tools and API codes you are served. In stdio mode, one request of the call budget stays back for the OAuth token exchange, as on the team server, so `whoami` names the tools this hides. The shop-review prompt no longer promises contact details and plans a seller connection without operator-only tools; `whoami` no longer suggests setting `MB_TOOLS` or `MB_GROUPS` on a team server and no longer lists operator-only tools as a gap for a seller connection.
+- Dependency updates since 0.6.0:
+  
+  - `@modelcontextprotocol/server` 2.4.0 → 2.5.0
+  - `hono` 4.13.24 → 4.13.27
+  - `jose` 6.2.19 → 6.3.1 (bundled)
+- 5538741: Fixes from the Phase 6 review of the tools and reports:
+  
+  - `report_import_triage` refuses `shop_id` for seller connections, like every other operator-only argument.
+  - A report no longer fails as a whole when one part is rate limited, times out or gets a server error from Mirakl: the parts already read are kept and the failed part is marked `unavailable` in the coverage table.
+  - `report_what_changed` and `report_orders_at_risk` say, on later pages, that rows may shift between pages. `report_what_changed` checks its 7-day window on every call (with a short grace after the first page), applies `shop_ids` to the import parts too, and marks the offers count as not exact when the export was cut.
+  - `list_offers` pages the operator delta with a cursor.
+  - Date-times without a zone are read as UTC on every machine, and sent to Mirakl with a `Z`.
+  - `shop_name` finds shops in a grant limited to up to 100 shops by reading those shops, not the first 200 of the marketplace.
+  - `list_product_imports` with `kind` products refuses `cursor` before any request.
+  - A cursor made by hand can no longer ask for more rows than a tool's `limit` allows, and path values `.` and `..` are refused.
+  - With customer data off, attachment names in `get_thread` and document file names in `get_order` are hidden, like the rest of what a customer wrote.
+- 56e6ad9: Text from the marketplace inside `structuredContent` is now cleaned like the enveloped text: control, bidirectional and zero-width characters are removed and look-alikes of the envelope marker are neutralised. The result's `_meta["mirakl-bridge/result"]` carries `structuredUntrusted: true`, a reminder that those strings are data. Clients that pass `structuredContent` to a model should treat it as data, not instructions.
+- 9f9d6f9: The server instructions and the `whoami` description no longer suggest calling `whoami` before other tools: every tool uses the default connection when none is named. In model evals, assistants had been checking the connection first instead of answering the question.
+
 ## 0.6.0
 
 ### Minor Changes
