@@ -11,6 +11,11 @@
       "source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
+    },
+    "./snippets": {
+      "source": "./src/snippets.ts",
+      "types": "./dist/snippets.d.mts",
+      "default": "./dist/snippets.mjs"
     }
   },
   "files": [
