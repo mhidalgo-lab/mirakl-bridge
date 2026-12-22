@@ -6,6 +6,7 @@ import { completeShop, safeShopName } from '../src/prompt-completion.ts';
 import { PROMPT_MANIFEST } from '../src/prompts.ts';
 import { categorise, normaliseReason, parseReport } from '../src/tools/reports/import-triage.ts';
 import { classify } from '../src/tools/reports/orders-at-risk.ts';
+import { shopNamesCacheKeys } from '../src/tools/shops/resolve-shop.ts';
 import { FAKE_API_BASE, FAKE_OPERATOR_KEY, FakeMirakl, testContext } from './harness/index.ts';
 import { type CallResult, connect as connectAt } from './helpers.ts';
 
@@ -375,11 +376,11 @@ describe('shop-name completion is reduced to a safe character set', () => {
     expect(safeShopName('"<>`{}[]();')).toBe('');
   });
 
-  it('applies to the cached list and never makes a request', () => {
+  it('applies to the cached list and never makes a request', async () => {
     const fake = new FakeMirakl();
     const ctx = testContext({ fetch: fake.fetch });
     const conn = ctx.connections.get(undefined);
-    ctx.services.metadataCache.set(`shop-names|${conn.credentialId}`, {
+    ctx.services.metadataCache.set((await shopNamesCacheKeys(conn)).at(-1) as string, {
       shops: [
         { shop_id: 1, shop_name: 'Harbor "Quote" <b>Goods</b>' },
         { shop_id: 2, shop_name: '"<>`' },
@@ -388,7 +389,7 @@ describe('shop-name completion is reduced to a safe character set', () => {
       ],
       truncated: false,
     });
-    const values = completeShop(ctx, '', undefined);
+    const values = await completeShop(ctx, '', undefined);
     expect(values).toContain('Harbor Quote bGoodsb');
     expect(values).toContain('Plain Shop');
     expect(values.every((v) => v !== '' && v.length <= 60 && /^[\p{L}\p{N} &'.,-]+$/u.test(v))).toBe(true);
@@ -396,7 +397,7 @@ describe('shop-name completion is reduced to a safe character set', () => {
     expect(fake.apiRequests).toHaveLength(0);
   });
 
-  it('offers a grant narrowed to a shop allowlist the names of its granted shops only (P2-12)', () => {
+  it('offers a grant narrowed to a shop allowlist the names of its granted shops only (P2-12)', async () => {
     const fake = new FakeMirakl();
     const narrow = makeConnection({
       name: 'narrow',
@@ -408,14 +409,14 @@ describe('shop-name completion is reduced to a safe character set', () => {
     const ctx = testContext({ fetch: fake.fetch, connections: [narrow] });
     const conn = ctx.connections.get(undefined);
     // The list is cached for the credential by whoever read it first, so it holds every shop.
-    ctx.services.metadataCache.set(`shop-names|${conn.credentialId}`, {
+    ctx.services.metadataCache.set((await shopNamesCacheKeys(conn)).at(-1) as string, {
       shops: [
         { shop_id: 1, shop_name: 'Harbor Goods' },
         { shop_id: 4, shop_name: 'Plain Shop' },
       ],
       truncated: false,
     });
-    expect(completeShop(ctx, '', undefined)).toEqual(['Plain Shop']);
-    expect(completeShop(ctx, 'harbor', undefined)).toEqual([]);
+    expect(await completeShop(ctx, '', undefined)).toEqual(['Plain Shop']);
+    expect(await completeShop(ctx, 'harbor', undefined)).toEqual([]);
   });
 });

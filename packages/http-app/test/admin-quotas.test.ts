@@ -32,6 +32,32 @@ async function world() {
 }
 
 describe('quotas in the admin API', () => {
+  it('keeps the ordinary audit name when anything but quotas changes', async () => {
+    const { o, ws, user } = await world();
+    const grant = await o('POST', '/grants', {
+      workspaceId: ws.id,
+      userId: user.id,
+      groups: ['core'],
+      shopIds: [3],
+    });
+    const last = async (kind: string) =>
+      (await o('GET', '/audit')).json.items.find((r: { action: string }) => r.action.startsWith(`${kind}.`))
+        .action;
+    for (const quotas of [{}, { callsPerDay: 5 }]) {
+      const path = `/grants/${grant.json.id}`;
+      expect((await o('PATCH', path, { quotas: { callsPerDay: 9 } })).status).toBe(200);
+      expect(await last('grant')).toBe('grant.quotas');
+      expect((await o('PATCH', path, { shopIds: null, groups: ['core', 'orders'], quotas })).status).toBe(
+        200,
+      );
+      expect(await last('grant'), JSON.stringify(quotas)).toBe('grant.update');
+      expect((await o('PATCH', `/workspaces/${ws.id}`, { groups: ['core', 'orders'], quotas })).status).toBe(
+        200,
+      );
+      expect(await last('workspace'), JSON.stringify(quotas)).toBe('workspace.update');
+    }
+  });
+
   it('sets, merges and removes them, for admins too, with their own audit action', async () => {
     const { h, o, ws, user } = await world();
     expect(ws).not.toHaveProperty('quotas');

@@ -33,7 +33,7 @@ S20 also answers bank, billing and contact details; only the fields the tools re
 **The key** is a SHA-256 over the server version, the credential id, the credential itself (secret included), the role,
 the instance, the operation and the full request URL (test endpoint override, `shop_id` and `locale` included). Two
 credentials never share an entry, a rotated or different (pass-through) key never reads what the old one was answered,
-and a key reveals nothing. Callers of one stored credential share entries: it is the same upstream answer, and each
+and a key reveals nothing. The resolved shop names are kept under the same kind of key. Callers of one stored credential share entries: it is the same upstream answer, and each
 grant's shop allowlist and data switches are applied to it afterwards, as to a fresh one.
 
 **Losing access.** Tokens, grants and users are checked on every request before any tool runs. An HTTP 401 from Mirakl

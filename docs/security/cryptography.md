@@ -30,6 +30,8 @@ See also: [logging](logging.md), [data protection](data-protection.md), [threat 
 | OAuth PKCE check | SHA-256 of the verifier, base64url, compared in constant time; `S256` only | `packages/auth/src/oauth/pkce.ts` | an intercepted authorization code |
 | Sealed authorization request | AES-256-GCM under a key derived with HKDF-SHA256 from the current master key (info `mirakl-bridge oauth-request v1`), bound to the session id, 10 minutes | `packages/auth/src/oauth/sealed.ts` | the consent form's hidden field |
 | Sealed refresh grace | AES-256-GCM under HKDF info `mirakl-bridge oauth-grace v1`, the old token's hash as associated data, 30 seconds | `sealed.ts` | the answer to a concurrent retry of a refresh token |
+| Sealing a task result (`MB_TASKS`) | As a Mirakl secret, with associated data that binds the task id, the person and the workspace. Not re-wrapped when the master key changes: it lives 15 minutes, and one sealed under a removed key can no longer be read | `packages/http-app/src/tasks.ts` (`resultAad`) with `seal.ts` | marketplace data in a task result at rest |
+| Cache keys (`MB_CACHE`) | SHA-256 over the credential (its secret included), role, instance, operation and full URL | `packages/core/src/mirakl/auth.ts` (`credentialDigest`) | one credential's cached answers and shop names from another; the key reveals nothing |
 | Limit keys | HMAC-SHA256, key derived with HKDF info `mirakl-bridge limit-keys v1`, first 32 hex characters | `packages/auth/src/oauth/limit-keys.ts` | counters of the unauthenticated endpoints hold no address |
 | Record and request ids | random, not secret | `packages/storage/src/ids.ts`, core `newRequestId` | uniqueness only |
 | Transport | TLS, terminated by the reverse proxy (inbound) and by the platform `fetch` (outbound) | deployment; `packages/core/src/outbound.ts` | everything in transit |
@@ -184,7 +186,7 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
 | OAuth client ids, `credentials.hint`, validation results | Not secrets; needed for display and for the OAuth exchange. |
 | Token hashes, token names, expiry and last-use times | The hash is not reversible to the token; the rest is metadata. |
 | Limit counters (including client addresses in their keys) | Needed by the limiter in a form it can query; see [data protection](data-protection.md) for the caveat. |
-| Mirakl responses | Never stored. They pass through memory to the assistant. |
+| Mirakl responses | Not stored in the clear in the database: they pass through memory to the assistant, and a task result is sealed (Summary). With `MB_CACHE` on, cached reference answers are plain in process memory and, on a Worker, in Cloudflare's cache; they hold no customer data. |
 | The master key and the Mirakl secrets in memory | They must be usable to make requests; `Secret` keeps them out of logs and JSON. |
 
 ## 9. Assumptions and known limits

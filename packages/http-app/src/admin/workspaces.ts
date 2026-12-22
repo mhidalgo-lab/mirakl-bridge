@@ -84,6 +84,12 @@ export async function createWorkspace(q: OpContext, body: WorkspaceCreateInput):
   );
 }
 
+/** The body changes quotas and nothing else: any other change keeps the ordinary audit name, so that nobody misses it. */
+const onlyQuotas = (body: { readonly quotas?: object | undefined }): boolean =>
+  Object.keys(defined(body)).length === 1 &&
+  body.quotas !== undefined &&
+  Object.keys(defined(body.quotas)).length > 0;
+
 /** Edits a workspace. Turning a data switch on needs an owner; turning one off does not. */
 export async function updateWorkspace(
   q: OpContext,
@@ -110,7 +116,7 @@ export async function updateWorkspace(
   )
     q.requireOwner(WRITE_SWITCHES);
   const { quotas, ...rest } = body;
-  const action = writeChange ? 'workspace.writes' : quotas === undefined ? undefined : 'workspace.quotas';
+  const action = writeChange ? 'workspace.writes' : onlyQuotas(body) ? 'workspace.quotas' : undefined;
   return storage.workspaces.update(
     id,
     { ...defined(rest), ...(quotas === undefined ? {} : { quotas: defined(quotas) }) },
@@ -175,9 +181,9 @@ export async function updateGrant(
   const action =
     body.writes !== undefined && body.writes !== current.writes
       ? 'grant.writes'
-      : quotas === undefined
-        ? undefined
-        : 'grant.quotas';
+      : onlyQuotas(body)
+        ? 'grant.quotas'
+        : undefined;
   return storage.grants.update(
     id,
     {

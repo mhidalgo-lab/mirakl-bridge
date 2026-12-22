@@ -5,6 +5,7 @@
 // caller. Shop names are upstream text: they only ever appear inside an envelope (shapeResult), never in a message.
 import type { ToolContext } from '../../context.ts';
 import { ErrorCode, MbError } from '../../errors.ts';
+import { credentialDigest } from '../../mirakl/auth.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import type { Connection } from '../../mirakl/connection.ts';
 import { arr, num, obj, str } from '../../mirakl/normalize.ts';
@@ -93,11 +94,13 @@ function allowlistToRead(conn: Connection): number[] | undefined {
 }
 
 /**
- * Where the shop names of a connection are cached: per credential, and for a short allowlist also per allowlist (those
- * are read by id, so the list holds only the granted shops). Argument completion reads the same keys.
+ * Where the shop names of a connection are cached: per credential and its secret (a replaced key never reads what the
+ * old one was answered, ADR-0025), and for a short allowlist also per allowlist (those are read by id, so the list
+ * holds only the granted shops). Argument completion reads the same keys.
  */
-export function shopNamesCacheKeys(conn: Connection): readonly string[] {
-  const base = shopNamesKey(conn.credentialId);
+export async function shopNamesCacheKeys(conn: Connection): Promise<readonly string[]> {
+  const digest = await credentialDigest(conn, ['shop-names', conn.role, conn.apiBase]);
+  const base = `${shopNamesKey(conn.credentialId)}|${digest}`;
   const ids = allowlistToRead(conn);
   return ids === undefined ? [base] : [`${base}|${bindingHash(ids)}`, base];
 }
@@ -112,7 +115,7 @@ function keepNames(ctx: ToolContext, key: string, list: ShopList & { readonly re
 
 async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> {
   const ids = allowlistToRead(conn);
-  const [key] = shopNamesCacheKeys(conn) as [string];
+  const [key] = (await shopNamesCacheKeys(conn)) as [string];
   const hit = ctx.services.metadataCache.get(key) as ShopList | undefined;
   if (hit !== undefined) {
     if (ctx.cacheUse !== undefined && hit.readAt !== undefined) noteCacheHit(ctx.cacheUse, hit.readAt);

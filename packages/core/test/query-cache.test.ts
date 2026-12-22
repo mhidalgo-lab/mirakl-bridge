@@ -18,6 +18,8 @@ import {
   type ToolContext,
   TtlCache,
 } from '../src/index.ts';
+import { completeShop } from '../src/prompt-completion.ts';
+import { shopNamesCacheKeys } from '../src/tools/shops/resolve-shop.ts';
 import {
   FAKE_API_BASE,
   FAKE_OPERATOR_KEY,
@@ -342,7 +344,8 @@ describe('isolation', () => {
       const name = (SHOPS[0] as { shop_name: string }).shop_name;
       await run('get_shop', { shop_name: name }, h.call());
       const { metadataCache } = h.call().services;
-      const keys = ['shop-names|connection:default', 'shop-names|connection:default|granted'];
+      const [own] = (await shopNamesCacheKeys(operatorConnection())) as [string];
+      const keys = [own, `${own}|granted`];
       metadataCache.set(keys[1] as string, { shops: [], truncated: false });
       metadataCache.set('shop-names|connection:default-two', { shops: [], truncated: false });
       expect(metadataCache.get(keys[0] as string)).toBeDefined();
@@ -370,7 +373,27 @@ describe('isolation', () => {
     h.clock.advance(90_000);
     await run('get_shop', { shop_name: name }, call());
     h.clock.advance(10 * 60_000 - 90_000);
-    expect(clockedCache.get('shop-names|connection:default')).toBeUndefined();
+    const [key] = (await shopNamesCacheKeys(operatorConnection())) as [string];
+    expect(clockedCache.get(key)).toBeUndefined();
+  });
+
+  it('answers a replaced key nothing from the shop names read with the old one', async () => {
+    const h = host();
+    const name = (SHOPS[0] as { shop_name: string }).shop_name;
+    await run('get_shop', { shop_name: name }, h.call());
+    const old = operatorConnection();
+    const replaced = makeConnection({
+      name: old.name,
+      apiBase: old.apiBase,
+      role: old.role,
+      auth: { kind: 'bearer', secret: new Secret('another-invented-key') },
+    });
+    expect(replaced.credentialId).toBe(old.credentialId);
+    const asReplaced = h.call({
+      connections: testContext({ fetch: h.fake.fetch, connections: [replaced] }).connections,
+    });
+    expect(await completeShop(h.call(), '', undefined)).not.toEqual([]);
+    expect(await completeShop(asReplaced, '', undefined)).toEqual([]);
   });
 
   it('keeps no bank, billing or contact details of a shop', async () => {
