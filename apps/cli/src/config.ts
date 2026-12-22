@@ -76,6 +76,20 @@ export const ENV_KEYS = [
   'MB_TEST_ENDPOINT',
 ] as const;
 
+/** Settings that configure the one connection of the environment; refused next to MB_CONFIG. */
+export const SINGLE_CONNECTION_KEYS = [
+  'MB_URL',
+  'MB_API_KEY',
+  'MB_TOKEN',
+  'MB_OAUTH_CLIENT_ID',
+  'MB_OAUTH_CLIENT_SECRET',
+  'MB_SHOP_ID',
+  'MB_LOCALE',
+  'MB_CUSTOMER_DATA',
+  'MB_ACCOUNTING',
+  'MB_WRITES',
+] as const;
+
 /** Names used by the live suite and the repository scripts, never by the server. */
 export const IGNORED_PREFIXES = ['MB_LIVE_', 'MB_DENYLIST'];
 
@@ -594,18 +608,7 @@ export function loadConfig(
   const endpointOverride = endpointOverrideFrom(env);
   const concurrency = int('MB_CONCURRENCY', env['MB_CONCURRENCY'], DEFAULT_CONCURRENCY, MAX_CONCURRENCY);
   if (text !== undefined) {
-    const single = [
-      'MB_URL',
-      'MB_API_KEY',
-      'MB_TOKEN',
-      'MB_OAUTH_CLIENT_ID',
-      'MB_OAUTH_CLIENT_SECRET',
-      'MB_SHOP_ID',
-      'MB_LOCALE',
-      'MB_CUSTOMER_DATA',
-      'MB_ACCOUNTING',
-      'MB_WRITES',
-    ].filter((k) => present(env[k]));
+    const single = SINGLE_CONNECTION_KEYS.filter((k) => present(env[k]));
     if (single.length > 0)
       throw new ConfigError(
         `MB_CONFIG is set, so ${single.join(', ')} would be ignored. Set them per connection in the file (secrets as \${NAME} references under other names) and remove these.`,

@@ -21,3 +21,25 @@ of a workspace, because it is pasted into a shell command. Each format's source 
 where it used to exit with a configuration error. Nothing is sent anywhere. `doctor` and every other configuration
 mistake behave as before. The plugin's API key option becomes optional, so that a plugin without a key reaches this
 mode (Claude Code does not start a server whose required option is unset). No new setting.
+
+**`doctor --clients` (P8-04).** Reads the known configuration files of the clients above, per system, plus the project
+files of the folder it runs in, and reports on the entries that run mirakl-bridge or point at a team server: broken
+JSON or TOML, unknown settings, deprecated ones (a list in `checks/entries.ts`, empty today), conflicting settings,
+keys and tokens written in the file, unsafe addresses. Read only, no network, no value from a file is printed. Exit 1
+when there is a problem; warnings (a key in the file) do not fail. It does not load the MB_* environment or check a
+connection.
+
+**`doctor --server <url> [--secret-env NAME | --secret-stdin]`.** A new outbound path of the CLI, only to the address
+given: `/healthz`, the two OAuth metadata documents and, with a workspace address and a device token, the MCP
+`initialize` and `tools/list` calls. https (http for loopback only), `outboundFetch` (no redirects), 15 s per request,
+64 KiB (4 MiB for MCP answers). No tool is called, so nothing reaches the marketplace. The token comes from a named
+variable or standard input: there is no new setting, and no token found in a client file is ever used. Exit 0 only when
+everything checked is right.
+
+Plain `doctor` keeps its behaviour and exit codes. It used to ignore extra arguments; an unknown one now exits 2.
+
+## Consequences
+
+- One more runtime dependency of the CLI, `smol-toml` (BSD-3-Clause, no dependencies of its own), to read Codex's file.
+- The client formats and file places are facts about other products that change without notice. A wrong place means a
+  file is silently not checked. VS Code profiles, a Windows client seen from WSL and clients not listed are not read.

@@ -1,11 +1,14 @@
 # Troubleshooting
 
+A client that shows no server or no tools: `npx -y mirakl-bridge doctor --clients` checks its configuration file, and
+`doctor --server <url>` a team server ([configuration](configuration.md#checking-a-configuration)).
+
 Start with `whoami` (or `npx -y mirakl-bridge doctor`): it shows the instance, the role, how the credential
 authenticates, and whether a health call and an authenticated read work.
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
-| Only `whoami` is offered and it says "not configured" | `MB_URL` is not set in the client's env block | Add `MB_URL` and a credential; restart the client. |
+| Only `whoami` is offered and it says "not configured" | `MB_URL`, or every credential, is missing from the client's env block | Add `MB_URL` and a credential; restart the client. |
 | `stored for another instance` (or kind, or token URL) | The configuration does not match what the key was stored for | `mirakl-bridge keychain check <name>` shows it. If the change is intended, store the key again. |
 | `No Secret Service can be reached` | Linux without a D-Bus session or keyring (server, container, WSL), or a client that starts the server without the session variables | Use a variable instead, or pass `DBUS_SESSION_BUS_ADDRESS` in the client's `env` block. |
 | Startup waits and then says a keychain tool `did not answer in time` | An unlock or permission prompt is open, or cannot be shown | Unlock the keychain or keyring first, then restart the server. |

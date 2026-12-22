@@ -25,6 +25,9 @@ const USAGE = `mirakl-bridge ${VERSION} — unofficial, read-only MCP server for
 Usage:
   mirakl-bridge [stdio]              Serve MCP over stdio (default)
   mirakl-bridge doctor               Check the configuration and connection (read-only)
+  mirakl-bridge doctor --clients     Check the MCP client configuration files on this computer
+  mirakl-bridge doctor --server <url>
+                                         Check a team server and, with --secret-env or --secret-stdin, a device token
   mirakl-bridge keychain <verb> <name>
                                          Keep a key in the OS keychain: store, check, delete (run \`keychain help\`)
   mirakl-bridge config snippet <client> [--remote [<workspace url>]]
@@ -118,6 +121,10 @@ export async function main(argv: readonly string[], io: Io): Promise<number | 's
         );
       }
       case 'doctor': {
+        if (rest.length > 0) {
+          const { runDoctorChecks } = await import('./checks/command.ts');
+          return await runDoctorChecks(rest, { env: io.env, out: io.out, err: io.err, stdin: io.stdin });
+        }
         const config = loadConfig(io.env);
         if (config.kind === 'setup') {
           io.err(
