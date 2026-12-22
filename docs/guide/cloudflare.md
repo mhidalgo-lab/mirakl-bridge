@@ -139,6 +139,11 @@ and device-token switches ([ADR-0024](../adr/0024-opt-in-writes.md)). `MB_WRITE_
 `MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. The write path costs a call
 up to 8 more D1 queries ([limits](cloudflare-limits.md#writes)) and the daily purge also deletes ended pending writes.
 
+## Self-monitoring (optional)
+
+Set the vars `MB_OTEL=true` and `MB_OTEL_ENDPOINT`, and store any API key with `wrangler secret put MB_OTEL_HEADERS`,
+to send traces, metrics and logs to your own OTLP collector. See [self-monitoring](observability.md).
+
 ## MCP Tasks
 
 Not offered on the Worker: it cannot keep work running reliably after it has answered. Setting `MB_TASKS` stops the

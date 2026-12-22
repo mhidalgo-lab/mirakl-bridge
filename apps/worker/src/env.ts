@@ -17,7 +17,11 @@ import {
   type Limits,
   MAX_CONCURRENCY,
   parseRoleBackofficeLinks,
+  parseTelemetrySettings,
   type RoleBackofficeLinks,
+  TELEMETRY_ENV_KEYS,
+  TelemetryConfigError,
+  type TelemetrySettings,
 } from '@mirakl-bridge/core';
 import {
   type AppConfig,
@@ -75,6 +79,8 @@ export const WORKER_ENV_KEYS = [
   'MB_WRITE_LIMIT_GRANT',
   'MB_WRITE_LIMIT_DEPLOYMENT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  // Self-monitoring (ADR-0029). MB_OTEL_HEADERS is a Worker secret (`wrangler secret put`), never a `var`.
+  ...TELEMETRY_ENV_KEYS.filter((name) => name !== 'MB_OTEL_INTERVAL_MS'),
 ] as const;
 
 /** `serve` settings that have no meaning on Workers, with the reason given to the operator. */
@@ -83,6 +89,7 @@ const NOT_ON_WORKERS: Readonly<Record<string, string>> = {
   MB_LISTEN: 'the platform serves the Worker',
   MB_TRUSTED_PROXIES: 'the client address comes from the CF-Connecting-IP header Cloudflare sets',
   MB_ALLOW_PRIVATE_ADDRESSES: 'a Worker cannot reach private networks',
+  MB_OTEL_INTERVAL_MS: 'a Worker exports after each request that called a tool',
   MB_TASKS:
     'MCP Tasks need a process that outlives the request, and a Worker may cancel work 30 seconds after its response (ADR-0030); use the Node server for tasks',
 };
@@ -90,6 +97,8 @@ const NOT_ON_WORKERS: Readonly<Record<string, string>> = {
 export interface WorkerConfig {
   readonly app: AppConfig;
   readonly plan: PlanPreset;
+  /** Self-monitoring (ADR-0029): absent when off. */
+  readonly telemetry?: TelemetrySettings;
   readonly masterKey: string | undefined;
   readonly masterKeyPrevious: string | undefined;
   readonly endpointOverride: string | undefined;
@@ -289,6 +298,19 @@ function writesFrom(env: WorkerEnv, plan: PlanPreset): WritesConfig {
   };
 }
 
+/** Self-monitoring (ADR-0029): nothing unless MB_OTEL is on. */
+function telemetryFrom(env: WorkerEnv): { telemetry?: TelemetrySettings } {
+  const values: Record<string, string | undefined> = {};
+  for (const name of TELEMETRY_ENV_KEYS) values[name] = text(env, name);
+  try {
+    const telemetry = parseTelemetrySettings(values);
+    return telemetry === undefined ? {} : { telemetry };
+  } catch (error) {
+    if (error instanceof TelemetryConfigError) throw new WorkerConfigError(error.message);
+    throw error;
+  }
+}
+
 /** Reads and validates the Worker's settings. Throws `WorkerConfigError`; messages name settings, never values. */
 export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
   const names = Object.keys(env).filter((k) => k.startsWith('MB_'));
@@ -348,6 +370,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
   return {
     app,
     plan,
+    ...telemetryFrom(env),
     masterKey: text(env, 'MB_MASTER_KEY'),
     masterKeyPrevious: text(env, 'MB_MASTER_KEY_PREVIOUS'),
     endpointOverride,

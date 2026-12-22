@@ -18,6 +18,7 @@ import type { Logger } from '../logger.ts';
 import { noRedirects } from '../outbound.ts';
 import { noteCacheHit, shopNamesKey } from '../query-cache.ts';
 import { redact } from '../redact.ts';
+import { recordedFetch } from '../telemetry/record.ts';
 import { USER_AGENT, VERSION } from '../version.ts';
 import { authorization, credentialDigest, forgetToken } from './auth.ts';
 import type { Connection, Role } from './connection.ts';
@@ -461,7 +462,7 @@ async function attemptOnce(
   const signal =
     ctx.signal === undefined ? controller.signal : AbortSignal.any([controller.signal, ctx.signal]);
   const started = ctx.clock.now();
-  const fetch = noRedirects(ctx.services.fetch);
+  const fetch = recordedFetch(noRedirects(ctx.services.fetch), ctx, op.code);
   let res: Response;
   try {
     res = await fetch(url, {

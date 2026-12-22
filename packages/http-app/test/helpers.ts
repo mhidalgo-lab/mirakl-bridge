@@ -110,6 +110,7 @@ export async function harness(
     identityFetch?: FetchLike;
     clientMetadataFetch?: FetchLike;
     pages?: AppDeps['pages'];
+    telemetry?: AppDeps['telemetry'];
     apiBase?: string;
     /** MCP Tasks on (ADR-0030), with test timings. */
     tasks?: Pick<HostedTasksDeps, 'limits' | 'heartbeatMs' | 'leaseMs'>;
@@ -161,6 +162,7 @@ export async function harness(
       ? {}
       : { clientMetadataFetch: options.clientMetadataFetch }),
     ...(options.pages === undefined ? {} : { pages: options.pages }),
+    ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
     ...(options.tasks === undefined
       ? {}
       : {

@@ -24,10 +24,14 @@ import {
   normaliseApiBase,
   parseBackofficeLinks,
   parseRoleBackofficeLinks,
+  parseTelemetrySettings,
   ROLES,
   type Role,
   type RoleBackofficeLinks,
   Secret,
+  TELEMETRY_ENV_KEYS,
+  TelemetryConfigError,
+  type TelemetrySettings,
   TOOL_GROUPS,
   type ToolGroup,
   tokenUrlProblems,
@@ -93,6 +97,8 @@ export const ENV_KEYS = [
   'MB_LIMITS_TIMEOUT_MS',
   'MB_LOG_LEVEL',
   'MB_TEST_ENDPOINT',
+  // Self-monitoring (ADR-0029).
+  ...TELEMETRY_ENV_KEYS,
 ] as const;
 
 /** Settings that configure the one connection of the environment; refused next to MB_CONFIG. */
@@ -124,6 +130,8 @@ export interface ServerConfig {
   readonly concurrency: number;
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
   readonly endpointOverride: string | undefined;
+  /** Self-monitoring (ADR-0029): absent when off. */
+  readonly telemetry?: TelemetrySettings;
   /** `MB_CACHE` (ADR-0025): the query cache. Absent: off. */
   readonly cache?: boolean;
   /** Writes (ADR-0024): absent when no connection has them on. */
@@ -627,6 +635,17 @@ function writesFrom(env: Env, connections: readonly Connection[]): { writes?: Wr
   return connections.some((c) => c.writes === true) ? { writes: { dailyLimit, priceChangePct } } : {};
 }
 
+/** Self-monitoring (ADR-0029): nothing unless MB_OTEL is on. */
+export function telemetryFrom(env: Env): { telemetry?: TelemetrySettings } {
+  try {
+    const telemetry = parseTelemetrySettings(env);
+    return telemetry === undefined ? {} : { telemetry };
+  } catch (error) {
+    if (error instanceof TelemetryConfigError) throw new ConfigError(error.message);
+    throw error;
+  }
+}
+
 // ---- Entry point ---------------------------------------------------------------------------------------------------
 
 export function loadConfig(
@@ -684,6 +703,7 @@ export function loadConfig(
       endpointOverride,
       cache: flag('MB_CACHE', env['MB_CACHE']),
       ...writesFrom(env, file.connections),
+      ...telemetryFrom(env),
       ...tasksFrom(env),
     };
   }
@@ -716,6 +736,7 @@ export function loadConfig(
     endpointOverride,
     cache: flag('MB_CACHE', env['MB_CACHE']),
     ...writesFrom(env, [connection]),
+    ...telemetryFrom(env),
     ...tasksFrom(env),
   };
 }

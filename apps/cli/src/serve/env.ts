@@ -9,7 +9,12 @@ import {
   parseClientHostPatterns,
   parseIdentityConfig,
 } from '@mirakl-bridge/auth';
-import { DEFAULT_CONCURRENCY, MAX_CONCURRENCY } from '@mirakl-bridge/core';
+import {
+  DEFAULT_CONCURRENCY,
+  MAX_CONCURRENCY,
+  TELEMETRY_ENV_KEYS,
+  type TelemetrySettings,
+} from '@mirakl-bridge/core';
 import {
   type AppConfig,
   DEFAULT_WRITE_LIMIT_DEPLOYMENT,
@@ -30,6 +35,7 @@ import {
   list,
   oneOf,
   present,
+  telemetryFrom,
 } from '../config.ts';
 import { type Cidr, parseTrustedProxies } from './client-address.ts';
 
@@ -69,6 +75,8 @@ export const SERVE_ENV_KEYS = [
   'MB_WRITE_LIMIT_GRANT',
   'MB_WRITE_LIMIT_DEPLOYMENT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  // Self-monitoring (ADR-0029).
+  ...TELEMETRY_ENV_KEYS,
   // MCP Tasks (ADR-0030, experimental).
   'MB_TASKS',
 ] as const;
@@ -91,6 +99,8 @@ export interface ServeConfig {
   readonly masterKeyPrevious: string | undefined;
   readonly listen: { readonly host: string; readonly port: number };
   readonly app: AppConfig;
+  /** Self-monitoring (ADR-0029): absent when off. */
+  readonly telemetry?: TelemetrySettings;
   readonly endpointOverride: string | undefined;
   /** `MB_TASKS` (default false): offer MCP Tasks (ADR-0030, experimental). */
   readonly tasks: boolean;
@@ -250,6 +260,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     masterKeyPrevious: present(env['MB_MASTER_KEY_PREVIOUS']) ? env['MB_MASTER_KEY_PREVIOUS'] : undefined,
     listen,
     app,
+    ...(options.mode === 'serve' ? telemetryFrom(env) : {}),
     endpointOverride,
     tasks: flag('MB_TASKS', env['MB_TASKS']),
     trustedProxies: parseTrustedProxies(list(env['MB_TRUSTED_PROXIES']) ?? []),
