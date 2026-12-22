@@ -125,15 +125,15 @@ function encodeValue(op: Operation, name: string, spec: ParamSpec, value: QueryV
   }
 }
 
-/**
- * The full request URL for an operation. Refuses parameters the operation does not define (a programming error) and
- * parameters the connection's role may not send (MB_ROLE_UNSUPPORTED).
- */
 /** One value as a path segment, encoded; undefined when it may not be part of a path. */
 export function encodePathValue(value: string): string | undefined {
   return PATH_VALUE_RE.test(value) ? encodeURIComponent(value) : undefined;
 }
 
+/**
+ * The full request URL for an operation. Refuses parameters the operation does not define (a programming error) and
+ * parameters the connection's role may not send (MB_ROLE_UNSUPPORTED).
+ */
 export function buildUrl(base: string, op: Operation, role: Role, input: CallInput = {}): string {
   if (!op.roles.includes(role)) {
     throw new MbError(ErrorCode.RoleUnsupported, `${op.code} is not available with a ${role} credential.`, {
