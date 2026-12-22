@@ -41,6 +41,41 @@ unrelated to the `MB_OAUTH_CLIENT_ID`, `MB_OAUTH_CLIENT_SECRET` and `MB_OAUTH_TO
 operator's client credentials for Mirakl itself. The local stdio server rejects the two team-server names. See
 [Connecting with OAuth](oauth.md#settings).
 
+## Keys in the OS keychain
+
+Instead of writing a key into your MCP client's configuration file, keep it in the macOS Keychain, the Windows
+Credential Manager or the Linux Secret Service, and write only its name there (ADR-0027).
+
+```sh
+npx -y mirakl-bridge keychain store harbor-shop --url https://harbor-lane.mirakl.net   # asks for the key, hidden
+npx -y mirakl-bridge keychain check harbor-shop                                        # never prints the key
+npx -y mirakl-bridge keychain delete harbor-shop
+```
+
+Then, in the client's `env` block:
+
+```json
+{ "MB_URL": "https://harbor-lane.mirakl.net", "MB_API_KEY": "keychain:harbor-shop" }
+```
+
+- `--kind token` for `MB_TOKEN`; `--kind oauth-client-secret` for `MB_OAUTH_CLIENT_SECRET`, with `--token-url` when the
+  token endpoint is not the production one. The client id stays in the configuration.
+- In an `MB_CONFIG` file write `apiKey: keychain:harbor-shop` (also `token` and `oauth.clientSecret`), or put
+  `keychain:harbor-shop` in the variable a `${NAME}` refers to.
+- A stored key works only with the instance, kind and token URL it was stored for. A configuration that points anywhere
+  else stops at startup, and so does a reference combined with `MB_TEST_ENDPOINT`. To move a key, store it again.
+- The secret can be piped (`printf '%s\n' "$KEY" | mirakl-bridge keychain store ...`) or read from a variable
+  (`--secret-env NAME`). It is never accepted on the command line. A secret of more than about 1,700 characters does not
+  fit.
+- What it protects: the key is no longer in a file that gets copied or committed. It does not protect against other
+  programs running as you, which can ask the same store.
+
+| System | Needs |
+|---|---|
+| macOS | Nothing. Over SSH run `security unlock-keychain` first. |
+| Windows | Windows PowerShell (part of Windows), not restricted by policy. |
+| Linux | `secret-tool` (`libsecret-tools` on Debian and Ubuntu) and a running keyring (GNOME Keyring, KWallet) on a D-Bus session. Headless servers, containers and most WSL setups have none: use variables there. |
+
 ## Several connections (YAML)
 
 ```yaml
@@ -69,7 +104,7 @@ callBudget: 20
 ```
 
 Start with `MB_CONFIG=/path/mirakl-bridge.yaml` and the referenced variables set. Tools take `connection` to pick
-one; `whoami` lists them. A literal secret in the file is refused, and `MB_URL`/credential variables cannot be mixed
+one; `whoami` lists them. A literal secret in the file is refused (a `keychain:` name is not a secret), and `MB_URL`/credential variables cannot be mixed
 with `MB_CONFIG`.
 
 ## Customer personal data

@@ -18,6 +18,8 @@ const USAGE = `mirakl-bridge ${VERSION} — unofficial, read-only MCP server for
 Usage:
   mirakl-bridge [stdio]              Serve MCP over stdio (default)
   mirakl-bridge doctor               Check the configuration and connection (read-only)
+  mirakl-bridge keychain <verb> <name>
+                                         Keep a key in the OS keychain: store, check, delete (run \`keychain help\`)
   mirakl-bridge config snippet <client>
                                          Print a client configuration (${CLIENTS.join(', ')})
   mirakl-bridge serve                Run the team server (HTTP; MB_DATABASE, MB_MASTER_KEY, MB_PUBLIC_URL, ...)
@@ -54,6 +56,15 @@ export async function main(argv: readonly string[], io: Io): Promise<number | 's
         }
         io.out(snippet(client as Client));
         return 0;
+      }
+      case 'keychain': {
+        const { runKeychain } = await import('./keychain/command.ts');
+        const { Keychain } = await import('./keychain/keychain.ts');
+        return await runKeychain(
+          rest,
+          { env: io.env, out: io.out, err: io.err, stdin: io.stdin },
+          new Keychain(),
+        );
       }
       case 'doctor': {
         const config = loadConfig(io.env);
