@@ -555,6 +555,9 @@ call.
 There is no setting for these limits in this version (they are built-in defaults); `MB_CONCURRENCY`, `MB_CALL_BUDGET`
 and the `MB_LIMITS_*` values apply as for the local mode.
 
+`MB_CACHE=true` turns on the [query cache](configuration.md#query-cache) (off by default): people who use one stored
+credential then share its cached reference data, catalog model and shop list, each still limited to their grant.
+
 ### Public tool catalogue
 
 `MB_PUBLIC_CATALOGUE=true` adds one endpoint, `/catalogue/mcp`, that needs **no token** and only lists: the read tools of

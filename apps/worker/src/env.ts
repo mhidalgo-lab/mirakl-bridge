@@ -52,6 +52,7 @@ export const WORKER_ENV_KEYS = [
   'MB_PLAN',
   'MB_CALL_BUDGET',
   'MB_CONCURRENCY',
+  'MB_CACHE',
   'MB_LIMITS_DEFAULT_ROWS',
   'MB_LIMITS_MAX_ROWS',
   'MB_LIMITS_RESPONSE_BYTES',
@@ -324,6 +325,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     oauth: oauthFrom(env),
     publicCatalogue: flag('MB_PUBLIC_CATALOGUE', text(env, 'MB_PUBLIC_CATALOGUE')),
     writes: writesFrom(env, plan),
+    cache: flag('MB_CACHE', text(env, 'MB_CACHE')),
   };
   return {
     app,
