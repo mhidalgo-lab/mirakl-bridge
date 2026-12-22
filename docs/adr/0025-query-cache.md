@@ -52,8 +52,9 @@ Entries are JSON text, so every reader parses its own copy.
 process. The Cache API: no new binding, no D1 query (ADR-0020), no cost. Entries go to a named cache
 (`mirakl-bridge-query-v1`), apart from the one that serves visitors, under `<MB_PUBLIC_URL>/_mb/query-cache/<digest>`;
 the server has no such route. It is local to one Cloudflare location and **does nothing on a `workers.dev` address**,
-where the cache is per isolate only. Each Cache API call is a subrequest, so one tool call makes at most 3 on the Free
-preset (the heaviest read call already uses 47 of 50) and 20 on Paid. D1 was rejected (queries on the hot path), and
+where the cache is per isolate only. Each Cache API call is a subrequest, so they get what the heaviest read call of the plan
+leaves free: one tool call makes at most 2 on the Free preset (the heaviest already uses 48 of 50, the quota query of
+ADR-0028 included) and 20 on Paid. D1 was rejected (queries on the hot path), and
 KV needs a new binding and its free write allowance is small.
 
 **Reporting.** A result that used cached data has `cache: { hits, ageSeconds }` in `_meta["mirakl-bridge/result"]`

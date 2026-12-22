@@ -13,7 +13,7 @@ describe('the Cache API tier', () => {
   it('carries an answer from one isolate’s cache to another’s', async () => {
     const tier = cacheApiTier(URL_, PLANS.free);
     if (tier === undefined) throw new Error('no Cache API under workerd');
-    expect(tier.maxCallsPerToolCall).toBe(3);
+    expect(tier.maxCallsPerToolCall).toBe(PLANS.free.sharedCacheCalls);
     const writer = new QueryCache({ clock: systemClock, shared: tier });
     await writer.set(key, '{"hierarchies":[]}', policy, createCallCache());
     const reader = new QueryCache({ clock: systemClock, shared: tier });
