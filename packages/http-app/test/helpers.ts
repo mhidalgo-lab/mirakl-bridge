@@ -113,6 +113,7 @@ export async function harness(
     apiBase?: string;
     /** MCP Tasks on (ADR-0030), with test timings. */
     tasks?: Pick<HostedTasksDeps, 'limits' | 'heartbeatMs' | 'leaseMs'>;
+    sharedCache?: AppDeps['sharedCache'];
   } = {},
 ): Promise<Harness> {
   const storage = options.storage ?? openSqliteStorage(':memory:');
@@ -172,6 +173,7 @@ export async function harness(
             ...options.tasks,
           }),
         }),
+    ...(options.sharedCache === undefined ? {} : { sharedCache: options.sharedCache }),
   };
   const app = createApp(deps);
   const instance = await storage.instances.create(

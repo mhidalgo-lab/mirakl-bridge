@@ -276,9 +276,14 @@ Read in Cloudflare's public documentation in December 2026; they change, so the 
 - `ctx.waitUntil` keeps an HTTP invocation's work going for at most 30 seconds after the response is sent or the client
   disconnects, shared by every call of the request; unsettled promises are then cancelled. This is why the Worker offers
   no MCP Tasks (ADR-0030).
+- Cache API: `put`, `match` and `delete` act only in the data center that runs the request (no tiered caching); it has
+  no effect on `*.workers.dev` deployments, previews or the dashboard editor; `caches.open(name)` is a namespace apart
+  from `caches.default`, which `fetch` shares; 50 calls per request on Free and 1,000 on Paid, from the subrequest
+  quota; `put` honours `Cache-Control` and refuses 206 responses.
 
 Sources: <https://developers.cloudflare.com/workers/platform/limits/>,
 <https://developers.cloudflare.com/workers/runtime-apis/context/>,
+<https://developers.cloudflare.com/workers/runtime-apis/cache/>,
 <https://developers.cloudflare.com/d1/platform/limits/>, <https://developers.cloudflare.com/workers/platform/pricing/>,
 <https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/>,
 <https://developers.cloudflare.com/durable-objects/best-practices/access-durable-objects-storage/>.
