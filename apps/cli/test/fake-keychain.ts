@@ -50,6 +50,8 @@ function emulate(platform: Platform, items: Map<string, string>, r: CommandReque
       return ok();
     }
     const value = items.get(account);
+    // The real tool's `search` succeeds with no output when nothing matches.
+    if (r.args[0] === 'search') return ok(value === undefined ? '' : '[/1]\n');
     if (r.args[0] === 'clear') items.delete(account);
     return value === undefined ? exit(1) : ok(value);
   }

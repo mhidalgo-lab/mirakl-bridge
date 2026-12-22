@@ -4,7 +4,7 @@ import { DEFAULT_TOKEN_URL } from '@mirakl-bridge/core';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 import { bindingFor, Keychain, KeychainError } from '../src/keychain/keychain.ts';
-import { spawnRunner } from '../src/keychain/runner.ts';
+import { type CommandRequest, type CommandResult, spawnRunner } from '../src/keychain/runner.ts';
 import { WINDOWS_SCRIPT } from '../src/keychain/windows-script.ts';
 import { cli } from './cli-helpers.ts';
 import { fakeKeychain, PARENT_ENV, PLATFORMS } from './fake-keychain.ts';
@@ -151,6 +151,39 @@ describe('platform errors', () => {
       run: () => answers.shift() ?? { status: 1, stdout: '', stderr: '' },
     });
     expect(() => keychain.read('shop')).toThrow(/keyring is locked/);
+  });
+
+  const linux = (run: (request: CommandRequest) => Partial<CommandResult>): Keychain =>
+    new Keychain({
+      platform: 'linux',
+      env: {},
+      exists: () => true,
+      run: (request) => ({ status: 0, stdout: '', stderr: '', ...run(request) }),
+    });
+
+  it('Linux: a warning on a successful command is not an error', () => {
+    const stderr = '(secret-tool:7): GLib-GIO-CRITICAL **: g_dbus_connection_signal_subscribe: locked';
+    let value: string | undefined;
+    const keychain = linux(({ args, input }) => {
+      if (args[0] === 'store') value = input;
+      if (args[0] === 'clear') value = undefined;
+      if (args[0] === 'lookup') return value === undefined ? { status: 1 } : { stdout: value, stderr };
+      return { stderr: args[0] === 'search' ? '' : stderr };
+    });
+    keychain.write('shop', api, SECRET);
+    expect(keychain.release('shop', api).reveal()).toBe(SECRET);
+    expect(keychain.delete('shop')).toBe(true);
+    expect(keychain.read('shop')).toBeUndefined();
+  });
+
+  it.each([
+    [{ status: 1 }, /secret-tool failed \(exit 1\)/],
+    [{ status: 2, stderr: 'secret-tool: something else' }, /secret-tool failed \(exit 2\)/],
+    [{ status: 1, stderr: 'secret-tool: Cannot autolaunch D-Bus' }, /No Secret Service/],
+  ])('Linux: a failed search is not reported as a missing key (%o)', (search, message) => {
+    const keychain = linux(({ args }) => (args[0] === 'search' ? search : { status: 1 }));
+    expect(() => keychain.read('shop')).toThrow(message);
+    expect(() => keychain.delete('shop')).toThrow(message);
   });
 
   it('Linux: finds secret-tool in system folders only, and the user’s bus when the client passes none', () => {
