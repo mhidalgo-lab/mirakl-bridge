@@ -140,6 +140,11 @@ function encodeValue(op: Operation, name: string, spec: ParamSpec, value: QueryV
   }
 }
 
+/** One value as a path segment, encoded; undefined when it may not be part of a path. */
+export function encodePathValue(value: string): string | undefined {
+  return PATH_VALUE_RE.test(value) ? encodeURIComponent(value) : undefined;
+}
+
 /**
  * The full request URL for an operation. Refuses parameters the operation does not define (a programming error) and
  * parameters the connection's role may not send (MB_ROLE_UNSUPPORTED).
@@ -153,10 +158,10 @@ export function buildUrl(base: string, op: Operation, role: Role, input: CallInp
   const path = op.path.replace(/\{([a-z_]+)\}/g, (_m, name: string) => {
     const v = input.path?.[name];
     if (v === undefined) throw new Error(`${op.code}: missing path parameter ${name}`);
-    const text = String(v);
-    if (!PATH_VALUE_RE.test(text))
+    const encoded = encodePathValue(String(v));
+    if (encoded === undefined)
       throw bad(op, `${name} must be letters, digits, dot, colon, dash or underscore`);
-    return encodeURIComponent(text);
+    return encoded;
   });
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries(input.query ?? {})) {

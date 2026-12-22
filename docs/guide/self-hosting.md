@@ -575,6 +575,18 @@ and the `MB_LIMITS_*` values apply as for the local mode.
 `MB_CACHE=true` turns on the [query cache](configuration.md#query-cache) (off by default): people who use one stored
 credential then share its cached reference data, catalog model and shop list, each still limited to their grant.
 
+### Public tool catalogue
+
+`MB_PUBLIC_CATALOGUE=true` adds one endpoint, `/catalogue/mcp`, that needs **no token** and only lists: the read tools of
+the default groups, their prompts and the static references ([ADR-0032](../adr/0032-public-tool-catalogue.md)). It is
+for registries and directories that index a server by asking it for its tools. Every call is refused with a text that
+says how to connect. It holds no workspace, instance or credential information, asks Mirakl nothing and queries no
+database beyond the start. It does show anyone who can reach it that this is mirakl-bridge, and which release. It takes
+60 requests per address and 600 in total per minute, per server process. Behind a reverse proxy, set
+`MB_TRUSTED_PROXIES`, or clients are not told apart: a proxy on a loopback or private address leaves only the total,
+and one on a public address shares a single 60. Put the proxy's own rate limit in front of it too. Leave it off (the
+default) unless you want the server indexed: the path then answers like any unknown one.
+
 ## 13. Audit
 
 Every tool call, every refused sign-in, every limit refusal and every change made through the admin API leaves one row:
@@ -819,6 +831,7 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD` | Cloudflare Access sign-in | off |
 | `MB_LOGIN_ALLOW_DOMAINS` | email domains whose verified sign-ins become members automatically | none |
 | `MB_SESSION_IDLE_MINUTES`, `MB_SESSION_MAX_HOURS` | panel session limits | `30`, `12` |
+| `MB_BACKOFFICE_LINKS` | back-office path templates by role, for every workspace ([form and rules](configuration.md#back-office-links)) | none |
 | `MB_OAUTH` | `true` turns OAuth for MCP clients on (served only with at least one sign-in provider) | `false` |
 | `MB_OAUTH_CLIENT_HOSTS` | host names whose apps may identify themselves by address (`*.example.com` allowed); others are refused | any public host |
 | `MB_TASKS` | `true` offers MCP Tasks for the export and report tools (experimental, [ADR-0030](../adr/0030-mcp-tasks.md)) | `false` |
@@ -830,6 +843,7 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_OTEL` | `true` sends traces, metrics and logs about the server to your OTLP collector ([self-monitoring](observability.md)) | `false` |
 | `MB_OTEL_ENDPOINT`, `MB_OTEL_HEADERS` | the collector (`https`, or `http` on loopback) and its headers (secrets) | none |
 | `MB_OTEL_SIGNALS`, `MB_OTEL_TIMEOUT_MS`, `MB_OTEL_INTERVAL_MS`, `MB_OTEL_SERVICE_NAME` | which signals, export time limit and interval, service name | all, `5000`, `10000`, `mirakl-bridge` |
+| `MB_PUBLIC_CATALOGUE` | `true` serves the [public tool catalogue](#public-tool-catalogue) at `/catalogue/mcp`, without authentication | `false` |
 
 The sign-in settings are explained in the [admin panel guide](admin-panel.md#settings-reference), the OAuth settings in
 [Connecting with OAuth](oauth.md#settings).

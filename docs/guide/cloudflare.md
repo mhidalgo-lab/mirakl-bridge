@@ -172,6 +172,20 @@ Notes for Workers:
 - A move from `serve` carries the connected apps and the devices but not codes or tokens, so apps connect again once
   ([section 6](#6-moving-from-serve-to-the-worker)).
 
+## Public tool catalogue
+
+`MB_PUBLIC_CATALOGUE` set to `"true"` as a `var` serves `/catalogue/mcp`: tool, prompt and reference lists without a
+token, every call refused ([ADR-0032](../adr/0032-public-tool-catalogue.md), and the
+[self-hosting guide](self-hosting.md#public-tool-catalogue)). It makes no D1 query beyond the start
+(a cold isolate still checks its migrations). Its limits are counted per isolate,
+so add the edge limit or a rate limiting rule for `/catalogue/` ([limits](cloudflare-limits.md)): each request still
+counts against the Worker's daily allowance. Off by default.
+
+## Back-office links
+
+`MB_BACKOFFICE_LINKS` as a `var` (the JSON as text) adds back-office links to single-record answers in every workspace
+([form and rules](configuration.md#back-office-links)). Off by default.
+
 ## 3. Add credentials, workspaces and people
 
 Manage the Worker with the remote admin CLI: set `MB_ADMIN_URL` and `MB_ADMIN_TOKEN` and use the same commands as in the

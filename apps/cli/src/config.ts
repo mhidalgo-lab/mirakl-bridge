@@ -6,6 +6,7 @@
 // changes which marketplace or credential the server uses. Secrets never come from command-line flags.
 import { readFileSync } from 'node:fs';
 import {
+  type BackofficeLinks,
   type Connection,
   type ConnectionAuth,
   connectionProblems,
@@ -21,9 +22,12 @@ import {
   MAX_CONCURRENCY,
   makeConnection,
   normaliseApiBase,
+  parseBackofficeLinks,
+  parseRoleBackofficeLinks,
   parseTelemetrySettings,
   ROLES,
   type Role,
+  type RoleBackofficeLinks,
   Secret,
   TELEMETRY_ENV_KEYS,
   TelemetryConfigError,
@@ -75,6 +79,7 @@ export const ENV_KEYS = [
   'MB_SHOP_ID',
   'MB_LOCALE',
   'MB_CUSTOMER_DATA',
+  'MB_BACKOFFICE_LINKS',
   'MB_ACCOUNTING',
   'MB_WRITES',
   'MB_WRITES_EXPERIMENTAL',
@@ -106,6 +111,7 @@ export const SINGLE_CONNECTION_KEYS = [
   'MB_SHOP_ID',
   'MB_LOCALE',
   'MB_CUSTOMER_DATA',
+  'MB_BACKOFFICE_LINKS',
   'MB_ACCOUNTING',
   'MB_WRITES',
 ] as const;
@@ -363,6 +369,26 @@ function secretValue(value: string, where: string, target: SecretTarget): Secret
 
 type SecretSource = Pick<SecretTarget, 'keychain' | 'endpointOverride'>;
 
+/** `MB_BACKOFFICE_LINKS` (ADR-0026), by role; undefined when unset. Also read by `serve`. */
+export function backofficeLinksFrom(env: Env): RoleBackofficeLinks | undefined {
+  const value = env['MB_BACKOFFICE_LINKS'];
+  if (!present(value)) return undefined;
+  try {
+    return parseRoleBackofficeLinks(value, 'MB_BACKOFFICE_LINKS');
+  } catch (error) {
+    throw new ConfigError((error as Error).message);
+  }
+}
+
+function fileLinks(value: unknown, where: string): BackofficeLinks | undefined {
+  if (value === undefined || value === null) return undefined;
+  try {
+    return parseBackofficeLinks(value, where);
+  } catch (error) {
+    throw new ConfigError((error as Error).message);
+  }
+}
+
 // ---- Environment variables -----------------------------------------------------------------------------------------
 
 /** One connection from MB_* variables: exactly one credential (API key, token, or OAuth client). */
@@ -403,11 +429,14 @@ function connectionFromEnv(env: Env, experimental: boolean, source: SecretSource
     defaultRole = 'operator';
   }
   const shopId = shopIdFrom('MB_SHOP_ID', env['MB_SHOP_ID']);
+  const role = oneOf('MB_ROLE', env['MB_ROLE'], ROLES, defaultRole);
+  const links = backofficeLinksFrom(env)?.[role];
   return finishConnection(
     {
       name: 'default',
       apiBase: url,
-      role: oneOf('MB_ROLE', env['MB_ROLE'], ROLES, defaultRole),
+      role,
+      ...(links === undefined ? {} : { backofficeLinks: links }),
       auth,
       ...(shopId === undefined ? {} : { shopId }),
       ...(present(env['MB_LOCALE']) ? { locale: env['MB_LOCALE'].trim() } : {}),
@@ -433,6 +462,7 @@ const CONNECTION_KEYS = [
   'customerData',
   'accounting',
   'writes',
+  'backofficeLinks',
 ];
 const OAUTH_KEYS = ['clientId', 'clientSecret', 'tokenUrl'];
 const ENV_REF_RE = /^\$\{([A-Z][A-Z0-9_]{0,63})\}$/;
@@ -516,6 +546,7 @@ function fileConnection(
   }
   const shopId = shopIdFrom(`${where}.shopId`, value['shopId']);
   const locale = str(value, 'locale', where);
+  const links = fileLinks(value['backofficeLinks'], `${where}.backofficeLinks`);
   return finishConnection(
     {
       name,
@@ -524,6 +555,7 @@ function fileConnection(
       auth,
       ...(shopId === undefined ? {} : { shopId }),
       ...(locale === undefined ? {} : { locale }),
+      ...(links === undefined ? {} : { backofficeLinks: links }),
       ...(flag(`${where}.customerData`, value['customerData']) ? { customerData: true } : {}),
       ...(flag(`${where}.accounting`, value['accounting']) ? { accounting: true } : {}),
       ...(writesOn(`${where}.writes`, value['writes'], experimental) ? { writes: true } : {}),

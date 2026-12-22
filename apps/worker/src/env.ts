@@ -16,7 +16,9 @@ import {
   isLoopbackEndpoint,
   type Limits,
   MAX_CONCURRENCY,
+  parseRoleBackofficeLinks,
   parseTelemetrySettings,
+  type RoleBackofficeLinks,
   TELEMETRY_ENV_KEYS,
   TelemetryConfigError,
   type TelemetrySettings,
@@ -67,6 +69,10 @@ export const WORKER_ENV_KEYS = [
   // OAuth for MCP clients (ADR-0023).
   'MB_OAUTH',
   'MB_OAUTH_CLIENT_HOSTS',
+  // The public tool catalogue (ADR-0032).
+  'MB_PUBLIC_CATALOGUE',
+  // Back-office links in results (ADR-0026).
+  'MB_BACKOFFICE_LINKS',
   // Opt-in writes (ADR-0024).
   'MB_WRITES',
   'MB_WRITES_EXPERIMENTAL',
@@ -254,6 +260,17 @@ function oauthFrom(env: WorkerEnv): OAuthConfig {
   }
 }
 
+/** `MB_BACKOFFICE_LINKS` (ADR-0026). */
+function backofficeLinksFrom(env: WorkerEnv): { backofficeLinks?: RoleBackofficeLinks } {
+  const value = text(env, 'MB_BACKOFFICE_LINKS');
+  if (value === undefined) return {};
+  try {
+    return { backofficeLinks: parseRoleBackofficeLinks(value, 'MB_BACKOFFICE_LINKS') };
+  } catch (error) {
+    throw new WorkerConfigError((error as Error).message);
+  }
+}
+
 /** Opt-in writes (ADR-0024): both switches off unless set; the limits are bounded. */
 function writesFrom(env: WorkerEnv, plan: PlanPreset): WritesConfig {
   return {
@@ -345,6 +362,8 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', text(env, 'MB_AUDIT_RETENTION_DAYS'), 90, 3650),
     identity: identityFrom(env, testMode),
     oauth: oauthFrom(env),
+    publicCatalogue: flag('MB_PUBLIC_CATALOGUE', text(env, 'MB_PUBLIC_CATALOGUE')),
+    ...backofficeLinksFrom(env),
     writes: writesFrom(env, plan),
     cache: flag('MB_CACHE', text(env, 'MB_CACHE')),
   };

@@ -29,8 +29,10 @@ See ADR-0001 for when an ADR is needed.
 | [0023](0023-oauth-for-mcp-clients.md) | OAuth 2.1 for MCP clients: authorization server, CIMD and DCR, consent, devices and tokens (Phase 5) |
 | [0024](0024-opt-in-writes.md) | Opt-in writes, approved by a person (Phase 7) |
 | [0025](0025-query-cache.md) | Query cache (Phase 8) |
+| [0026](0026-back-office-deep-links.md) | Back-office links from configured templates (Phase 8) |
 | [0027](0027-os-keychain.md) | Keys in the OS keychain for local use (Phase 8) |
 | [0028](0028-grant-quotas.md) | Per-grant quotas and usage (Phase 8) |
 | [0029](0029-self-monitoring-opentelemetry.md) | Self-monitoring with OpenTelemetry (Phase 8) |
 | [0030](0030-mcp-tasks.md) | MCP Tasks for long-running work (Phase 8, experimental) |
+| [0032](0032-public-tool-catalogue.md) | A public tool catalogue on the team server (Phase 8) |
 | [0034](0034-client-integrations-and-checks.md) | Client snippets, setup mode, and `doctor` checks of client files and team servers (Phase 8) |

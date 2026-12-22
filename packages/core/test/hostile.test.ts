@@ -27,6 +27,34 @@ function outside(text: string): string {
 }
 
 describe('hostile marketplace text', () => {
+  it('keeps back-office links apart from hostile text: nothing outside an envelope (ADR-0026)', async () => {
+    const backofficeLinks = {
+      order: '/o/{order_id}',
+      offer: '/f/{offer_id}',
+      shop: '/s/{shop_id}',
+      product_import: '/p/{import_id}',
+      offer_import: '/i/{import_id}',
+    };
+    const t = await connect(new FakeMirakl({ poison: POISON }), [
+      { ...operatorConnection(), backofficeLinks },
+    ]);
+    for (const [name, args] of [
+      ['get_order', { commercial_id: 'ORD-1001' }],
+      ['get_shop', { shop_id: 2001 }],
+      ['get_offer', { offer_id: 3001 }],
+      ['get_import_status', { kind: 'products', import_id: 5002 }],
+      ['get_import_status', { kind: 'offers', import_id: 6002 }],
+    ] as const) {
+      const r = await t.call(name, args);
+      expect(r.isError, r.text).toBe(false);
+      expect(outside(r.text), name).not.toContain(CANARY);
+      expect(outside(r.text), name).not.toContain('https://');
+      const links = JSON.stringify(r.structured?.['backofficeLinks']);
+      expect(links, name).toContain('https://');
+      expect(links, name).not.toContain(CANARY);
+    }
+  });
+
   it('get_order keeps hostile customer data inside the envelope', async () => {
     const t = await connect(new FakeMirakl({ poison: POISON }), [
       { ...operatorConnection(), customerData: true },

@@ -207,6 +207,9 @@ Where an address goes:
   authentications (see 5).
 - **Not** in the audit log, not in any API response, not in any record.
 
+The public tool catalogue (`MB_PUBLIC_CATALOGUE`, ADR-0032) writes no audit row, no limit row and no request log line;
+it counts client addresses in memory for one minute.
+
 ## 5. Shared-limit tables
 
 `limit_windows` (fixed-window counters), `limit_leases` (concurrency leases, which expire and are removed on the next

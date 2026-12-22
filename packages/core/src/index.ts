@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 export { TtlCache } from './cache.ts';
+export {
+  CATALOGUE_INSTRUCTIONS,
+  CATALOGUE_METHODS,
+  catalogueTools,
+  createCatalogueServerFactory,
+} from './catalogue-server.ts';
 export * from './context.ts';
 export * from './errors.ts';
 export {
@@ -42,6 +48,16 @@ export {
 } from './logger.ts';
 export { authorization, forgetToken, TOKEN_EXPIRY_MARGIN_MS, tokenEndpoint } from './mirakl/auth.ts';
 export {
+  type BackofficeLinks,
+  backofficeUrl,
+  LINK_KINDS,
+  type LinkKind,
+  linkTemplateProblem,
+  parseBackofficeLinks,
+  parseRoleBackofficeLinks,
+  type RoleBackofficeLinks,
+} from './mirakl/backoffice.ts';
+export {
   apiBaseFor,
   buildUrl,
   type CallInput,
@@ -49,6 +65,7 @@ export {
   type ClientOptions,
   callMirakl,
   DEFAULT_MAX_ATTEMPTS,
+  encodePathValue,
   type QueryValue,
   sanitizeErrorBody,
   type UpstreamMessage,
