@@ -25,6 +25,13 @@ server ↔ Mirakl (responses carry text written by sellers, customers, operators
 | T9 | **Supply chain.** A compromised dependency or action. | Exact pins, pnpm `minimumReleaseAge` and trust policy, SHA-pinned actions, CodeQL, gitleaks, audit, provenance on publish. | CI |
 | T10 | **Writes by accident.** A tool changes the marketplace. | The operation catalogue refuses any method but GET except the seven write operations ADR-0024 lists; write tools are only listed when every write switch is on (off by default), and each write runs through the write runner, which a person approves for one attempt ([below](#opt-in-writes)); the live suite uses a fetch that only allows GET to the configured instance. | `client.test.ts`, `catalogue.test.ts`, `writes-pipeline.test.ts` |
 
+### Keys in the OS keychain (ADR-0027)
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T59 | **A stored key sent to another server.** Someone edits the client configuration or the YAML file (or a project ships one) so that `url` or the token URL points at their host, next to a `keychain:` reference. | The item holds the instance, kind and token URL it was stored for and is released only to an exact match of the normalised values; refused with `MB_TEST_ENDPOINT`; redirects are never followed. *Residual:* whoever can change the command the client runs, or run code as the user, can read the store directly. | `apps/cli/test/keychain.test.ts` |
+| T60 | **Leak or hijack through the keychain tools.** The secret shows in the process list, a log or an error, or a planted program is run in the tool's place. | Secrets on standard input only; absolute paths, no shell, no `PATH` lookup; a minimal environment without `MB_*` values; timeout and output cap; the tools' output is never passed on; the PowerShell script is a constant. | `apps/cli/test/keychain.test.ts`, `keychain-roundtrip.test.ts` (CI, three systems) |
+
 ## Team server (`serve`)
 
 `mirakl-bridge serve` is a long-running HTTP server that holds Mirakl credentials for a team and lets people reach them

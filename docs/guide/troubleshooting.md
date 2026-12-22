@@ -6,6 +6,9 @@ authenticates, and whether a health call and an authenticated read work.
 | Symptom | Likely cause | What to do |
 |---|---|---|
 | Only `whoami` is offered and it says "not configured" | `MB_URL` is not set in the client's env block | Add `MB_URL` and a credential; restart the client. |
+| `stored for another instance` (or kind, or token URL) | The configuration does not match what the key was stored for | `mirakl-bridge keychain check <name>` shows it. If the change is intended, store the key again. |
+| `No Secret Service can be reached` | Linux without a D-Bus session or keyring (server, container, WSL), or a client that starts the server without the session variables | Use a variable instead, or pass `DBUS_SESSION_BUS_ADDRESS` in the client's `env` block. |
+| Startup waits and then says a keychain tool `did not answer in time` | An unlock or permission prompt is open, or cannot be shown | Unlock the keychain or keyring first, then restart the server. |
 | `MB_UPSTREAM_AUTH` | Wrong or revoked key/token; OAuth client from another environment | Check the credential. For OAuth, a client from another environment is refused exactly like a wrong secret: set `MB_OAUTH_TOKEN_URL` to the token endpoint of the instance's environment (`auth-dev`, `auth-preprod`, `auth-test` or `auth`, all `https://<host>.mirakl.net/oauth/token`). A non-production instance is not always on `auth-test`. |
 | `MB_UPSTREAM_FORBIDDEN` | The credential's role may not call this API (e.g. a shop key on an operator API) | Check `MB_ROLE`; use an operator connection for marketplace-wide questions. |
 | `MB_ROLE_UNSUPPORTED` | An operator-only tool or filter on a seller connection | Leave the argument out, or pick an operator connection (`connection`). |

@@ -30,3 +30,4 @@ See ADR-0001 for when an ADR is needed.
 | [0024](0024-opt-in-writes.md) | Opt-in writes, approved by a person (Phase 7) |
 | [0025](0025-query-cache.md) | Query cache (Phase 8) |
 | [0028](0028-grant-quotas.md) | Per-grant quotas and usage (Phase 8) |
+| [0027](0027-os-keychain.md) | Keys in the OS keychain for local use (Phase 8) |
