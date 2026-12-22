@@ -6,6 +6,17 @@ import { DEFAULT_GROUPS } from '@mirakl-bridge/core';
 import type { Env } from '../config.ts';
 import { type FlagSpec, type Parsed, parseFlags, SECRET_HELP, UsageError } from './args.ts';
 import { block, type Row, table } from './output.ts';
+import {
+  GRANT_ADD_WORDS,
+  GRANT_WORDS,
+  QUOTA_SPEC,
+  quotaBody,
+  quotaUsageText,
+  USAGE_COLUMNS,
+  usageRows,
+  WORKSPACE_ADD_WORDS,
+  WORKSPACE_WORDS,
+} from './quota-flags.ts';
 import { askYes, readSecret, type TtyLike } from './secret.ts';
 import { ApiFailure, type Transport } from './transport.ts';
 
@@ -114,6 +125,7 @@ const COLUMNS: Record<string, readonly string[]> = {
     'writes',
     'writesExperimental',
     'approvalPolicy',
+    'quotas',
     'createdAt',
   ],
   grant: [
@@ -125,6 +137,7 @@ const COLUMNS: Record<string, readonly string[]> = {
     'accounting',
     'writes',
     'shopIds',
+    'quotas',
     'createdAt',
   ],
   token: [
@@ -416,6 +429,7 @@ export const COMMANDS: Record<string, Command> = {
 
   'workspace add': {
     flags: {
+      ...QUOTA_SPEC,
       slug: 'string',
       name: 'string',
       instance: 'string',
@@ -430,7 +444,9 @@ export const COMMANDS: Record<string, Command> = {
       'approval-policy': 'string',
       locale: 'string',
     },
-    usage: `workspace add --slug SLUG --name NAME --instance <name|id> [--credential <name|id>] [--mode stored|pass-through|personal] [--role operator|seller] [--groups a,b] [--customer-data] [--accounting] [--writes] [--writes-experimental] [--approval-policy panel|client] [--locale en_US]  (${GROUP_HELP})`,
+    usage:
+      `workspace add --slug SLUG --name NAME --instance <name|id> [--credential <name|id>] [--mode stored|pass-through|personal] [--role operator|seller] [--groups a,b] [--customer-data] [--accounting] [--writes] [--writes-experimental] [--approval-policy panel|client] [--locale en_US]  (${GROUP_HELP})` +
+      ` ${quotaUsageText('N')}`,
     async run(ctx, p) {
       noArgs(p);
       const instanceId = await resolve(ctx, 'instance', str(p, 'instance'), '--instance');
@@ -456,6 +472,7 @@ export const COMMANDS: Record<string, Command> = {
           writesExperimental: bool(p, 'writesExperimental'),
           approvalPolicy: str(p, 'approvalPolicy'),
           locale: str(p, 'locale'),
+          quotas: quotaBody(p, WORKSPACE_ADD_WORDS),
         }),
       );
       showOne(ctx, 'workspace', created);
@@ -486,6 +503,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   'workspace update': {
     flags: {
+      ...QUOTA_SPEC,
       name: 'string',
       groups: 'list',
       'customer-data': 'boolean',
@@ -496,7 +514,8 @@ export const COMMANDS: Record<string, Command> = {
       locale: 'string',
     },
     usage:
-      'workspace update <slug|id> [--name NAME] [--groups a,b] [--customer-data|--no-customer-data] [--accounting|--no-accounting] [--writes|--no-writes] [--writes-experimental|--no-writes-experimental] [--approval-policy panel|client] [--locale en_US]',
+      'workspace update <slug|id> [--name NAME] [--groups a,b] [--customer-data|--no-customer-data] [--accounting|--no-accounting] [--writes|--no-writes] [--writes-experimental|--no-writes-experimental] [--approval-policy panel|client] [--locale en_US]' +
+      ` ${quotaUsageText('N|none')}`,
     async run(ctx, p) {
       const id = await resolve(ctx, 'workspace', one(p, 'workspace'), 'workspace');
       const patch = defined({
@@ -508,8 +527,19 @@ export const COMMANDS: Record<string, Command> = {
         writesExperimental: bool(p, 'writesExperimental'),
         approvalPolicy: str(p, 'approvalPolicy'),
         locale: str(p, 'locale'),
+        quotas: quotaBody(p, WORKSPACE_WORDS),
       });
       showOne(ctx, 'workspace', await call(ctx, 'PATCH', `/workspaces/${id}`, patch));
+    },
+  },
+  'workspace usage': {
+    flags: {},
+    usage: 'workspace usage <slug|id>   (quotas and what each person used of them today and this month, UTC)',
+    async run(ctx, p) {
+      const id = await resolve(ctx, 'workspace', one(p, 'workspace'), 'workspace');
+      const items = await listAll(ctx, `/workspaces/${id}/usage`);
+      if (ctx.json) ctx.out(JSON.stringify({ items }, null, 2));
+      else ctx.out(table(USAGE_COLUMNS, usageRows(items)));
     },
   },
   'workspace remove': {
@@ -524,6 +554,7 @@ export const COMMANDS: Record<string, Command> = {
 
   'grant add': {
     flags: {
+      ...QUOTA_SPEC,
       workspace: 'string',
       user: 'string',
       groups: 'list',
@@ -533,7 +564,8 @@ export const COMMANDS: Record<string, Command> = {
       'shop-ids': 'list',
     },
     usage:
-      "grant add --workspace <slug|id> --user <email|id> [--groups a,b] [--customer-data] [--accounting] [--writes] [--shop-ids 1,2]  (default groups: the workspace's)",
+      "grant add --workspace <slug|id> --user <email|id> [--groups a,b] [--customer-data] [--accounting] [--writes] [--shop-ids 1,2]  (default groups: the workspace's)" +
+      ` ${quotaUsageText('N|unlimited')}`,
     async run(ctx, p) {
       noArgs(p);
       const workspaceId = await resolve(ctx, 'workspace', str(p, 'workspace'), '--workspace');
@@ -553,6 +585,7 @@ export const COMMANDS: Record<string, Command> = {
           accounting: bool(p, 'accounting'),
           writes: bool(p, 'writes'),
           shopIds: shopIds(p),
+          quotas: quotaBody(p, GRANT_ADD_WORDS),
         }),
       );
       showOne(ctx, 'grant', created);
@@ -581,6 +614,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   'grant update': {
     flags: {
+      ...QUOTA_SPEC,
       groups: 'list',
       'customer-data': 'boolean',
       accounting: 'boolean',
@@ -589,7 +623,8 @@ export const COMMANDS: Record<string, Command> = {
       'all-shops': 'boolean',
     },
     usage:
-      'grant update <id> [--groups a,b] [--customer-data|--no-customer-data] [--accounting|--no-accounting] [--writes|--no-writes] [--shop-ids 1,2 | --all-shops]',
+      'grant update <id> [--groups a,b] [--customer-data|--no-customer-data] [--accounting|--no-accounting] [--writes|--no-writes] [--shop-ids 1,2 | --all-shops]' +
+      ` ${quotaUsageText('N|unlimited|inherit')}`,
     async run(ctx, p) {
       const id = idArg(p, 'grant');
       if (bool(p, 'allShops') === true && list(p, 'shopIds') !== undefined)
@@ -600,6 +635,7 @@ export const COMMANDS: Record<string, Command> = {
         accounting: bool(p, 'accounting'),
         writes: bool(p, 'writes'),
         shopIds: bool(p, 'allShops') === true ? null : shopIds(p),
+        quotas: quotaBody(p, GRANT_WORDS),
       });
       showOne(ctx, 'grant', await call(ctx, 'PATCH', `/grants/${id}`, patch));
     },

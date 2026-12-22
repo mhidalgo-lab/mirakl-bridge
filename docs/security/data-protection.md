@@ -112,7 +112,15 @@ Deleted with `workspace remove`, which also deletes its grants and revokes its d
 | `groups`, **`customer_data`**, `accounting` | the grant's share of the workspace; a switch is effective only when workspace and grant both allow it | as above | owners, admins |
 | `shop_ids` | operator workspaces: the shops the person may see; absent means every shop | business data (shop ids) | owners, admins |
 
+| `quotas` (also on `workspaces`) | daily and monthly quotas (ADR-0028), when set | numbers | owners, admins |
+
 Deleted with `grant remove`.
+
+### `quota_usage`
+
+For grants with a quota only: grant id, UTC day, number of tool calls and of Mirakl requests. A record of how much a
+person used, per day. Readers: owners and admins (`admin workspace usage`, the panel). Deleted by the purge once their
+month is over; not exported.
 
 ### `tokens`
 
@@ -247,6 +255,7 @@ credentials are useless without the master key.
 | Tokens (rows), including the devices made by OAuth | live, then as history until `MB_AUDIT_RETENTION_DAYS` after they were revoked or expired | automatic purge (start and every six hours; the Worker's daily run) |
 | OAuth codes and tokens | their lifetime (5 minutes, 1 hour, 30 days; at most the device's 90 days), then until `MB_AUDIT_RETENTION_DAYS` after they expired, were replaced or their device was revoked | the same purge |
 | OAuth apps | self-registered and never approved: 24 hours; others until changed by hand | the purge; disabling stops an app but keeps its row |
+| Quota counters | the current UTC month | the purge (start and every six hours; the Worker's daily run) |
 | Grants, workspaces, credentials, instances | until removed | the matching `remove` command |
 | Limiter counters, client addresses, user ids in limiter keys | until their window ends, purged with the audit purge (start and every six hours) | clearing the tables by hand |
 | Process log | host's policy | the host (journald, container log driver) |

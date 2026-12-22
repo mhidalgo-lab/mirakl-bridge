@@ -29,7 +29,7 @@ describe('presets', () => {
   it('keep the heaviest call the preset allows inside the invocation limits, even when every request is a 429', () => {
     for (const plan of Object.values(PLANS)) {
       const n = plan.maxCallBudget;
-      const d1 = D1_COST.fixed + D1_COST.firstCallExtra + n * D1_COST.perRequestWorst;
+      const d1 = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.quotaExtra + n * D1_COST.perRequestWorst;
       expect(d1, plan.name).toBeLessThanOrEqual(plan.platform.d1Queries);
       expect(d1 + n, `${plan.name} subrequests`).toBeLessThanOrEqual(plan.platform.subrequests);
     }
@@ -42,7 +42,12 @@ describe('the write path (ADR-0024)', () => {
     for (const plan of Object.values(PLANS)) {
       const n = plan.writeCostCeiling;
       expect(n, plan.name).toBeLessThanOrEqual(plan.maxCallBudget);
-      const d1 = D1_COST.fixed + D1_COST.firstCallExtra + n * D1_COST.perRequestWorst + D1_COST.writeExtra;
+      const d1 =
+        D1_COST.fixed +
+        D1_COST.firstCallExtra +
+        D1_COST.quotaExtra +
+        n * D1_COST.perRequestWorst +
+        D1_COST.writeExtra;
       expect(d1, plan.name).toBeLessThanOrEqual(plan.platform.d1Queries);
       expect(d1 + n, `${plan.name} subrequests`).toBeLessThanOrEqual(plan.platform.subrequests);
     }
@@ -136,6 +141,22 @@ describe('measured D1 cost', () => {
     expect(none).toEqual({ calls: D1_COST.fixed, upstream: 0 });
     expect(one).toEqual({ calls: D1_COST.fixed + D1_COST.perRequest, upstream: 1 });
     expect(three).toEqual({ calls: D1_COST.fixed + 3 * D1_COST.perRequest, upstream: 3 });
+  });
+
+  it('adds one query for a grant with a quota, whether or not there is something to settle (ADR-0028)', async () => {
+    await runtime.storage.workspaces.update(world.workspaceId, {
+      quotas: { callsPerDay: 100, upstreamPerDay: 1000 },
+    });
+    const extra = D1_COST.fixed + D1_COST.quotaExtra;
+    // whoami declares two requests and makes none here: the settlement is in the audit row's batch.
+    expect(await measure('whoami', { probe: false })).toEqual({ calls: extra, upstream: 0 });
+    expect(await measure('get_order', { order_id: 'ORD-1001-A' })).toEqual({
+      calls: extra + 2 * D1_COST.perRequest,
+      upstream: 2,
+    });
+    await runtime.storage.workspaces.update(world.workspaceId, {
+      quotas: { callsPerDay: null, upstreamPerDay: null },
+    });
   });
 });
 
