@@ -253,6 +253,10 @@ operator workspaces, a list of shops. What a person can do is the workspace **an
 groups and shop list; **turning customer data or accounting on is owner-only**, for a workspace and for a grant, and asks
 the owner to sign in again.
 
+**Quotas.** The workspace page has a quota form (what each person may use of it per UTC day and month, in tool calls and
+Mirakl requests) and a link to the usage of the current day and month; the access page of a person overrides it. Owners
+and admins may set them. See [quotas](self-hosting.md#quotas).
+
 **The shop picker.** On an operator workspace the grant editor shows the instance's shops (one page of at most 100 from
 `list_shops`, read with the workspace's own credential) as checkboxes. The stored value is the shop id; names are shown
 escaped and cut to a fixed length. If the list is longer than one page, or you want shops the page does not show, type the

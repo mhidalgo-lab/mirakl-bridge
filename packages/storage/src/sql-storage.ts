@@ -8,6 +8,7 @@ import { createLimitStore } from './limits.ts';
 import { MIGRATIONS, MIGRATIONS_TABLE, migrationBatch } from './migrations.ts';
 import { createOAuthStore } from './oauth.ts';
 import { createPendingWriteStore } from './pending-writes.ts';
+import { checkQuotas, createQuotaStore, quotaPurgeStatement } from './quotas.ts';
 import {
   ACCESS_SELECT,
   AUDIT_COLS,
@@ -90,6 +91,10 @@ function checkGroups(groups: readonly string[], field: string): void {
     field,
   );
 }
+/** A quota patch merged into the stored settings (RFC 7396: `null` removes a field); nothing left is NULL. */
+const QUOTA_MERGE = `NULLIF(json_patch(COALESCE(quotas, '{}'), ?), '{}')`;
+const quotaColumn = (quotas: object | undefined): string | null =>
+  quotas === undefined || Object.keys(quotas).length === 0 ? null : JSON.stringify(quotas);
 function checkShops(shops: readonly number[], field: string): void {
   need(Array.isArray(shops) && shops.length > 0 && shops.length <= 10_000 && shops.every(isInt), field);
 }
@@ -246,7 +251,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     if (sets.length === 0)
       return { sql: `UPDATE ${table} SET id = id WHERE id = ?${extra}`, params: [rowId, ...more] };
     return {
-      sql: `UPDATE ${table} SET ${sets.map(([c]) => `${c} = ?`).join(', ')} WHERE id = ?${extra}`,
+      sql: `UPDATE ${table} SET ${sets.map(([c]) => `${c} = ${c === 'quotas' ? QUOTA_MERGE : '?'}`).join(', ')} WHERE id = ?${extra}`,
       params: [...sets.map(([, v]) => v), rowId, ...more],
     };
   }
@@ -842,6 +847,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       need(SLUG.test(input.slug), 'workspaces.slug');
       need(input.name.trim().length > 0 && input.name.length <= 200, 'workspaces.name');
       checkGroups(input.groups, 'workspaces.groups');
+      if (input.quotas !== undefined) checkQuotas(input.quotas, 'workspaces.quotas', {});
       need(
         input.mode === 'stored' ? input.credentialId !== undefined : input.credentialId === undefined,
         'workspaces.credentialId',
@@ -874,6 +880,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
               bit(input.writes ?? false),
               bit(input.writesExperimental ?? false),
               input.approvalPolicy ?? 'panel',
+              quotaColumn(input.quotas),
             ],
           },
         ],
@@ -910,6 +917,10 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         );
         sets.push(['approval_policy', patch.approvalPolicy]);
       }
+      if (patch.quotas !== undefined) {
+        checkQuotas(patch.quotas, 'workspaces.quotas', { removal: true });
+        sets.push(['quotas', JSON.stringify(patch.quotas)]);
+      }
       await write([patchSql('workspaces', wid, sets)], {
         audit: opts?.audit,
         guard: exists('workspaces', wid),
@@ -938,6 +949,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
   const grants: Storage['grants'] = {
     async create(input, now, opts) {
       checkGroups(input.groups, 'grants.groups');
+      if (input.quotas !== undefined) checkQuotas(input.quotas, 'grants.quotas', { unlimited: true });
       if (input.shopIds !== undefined) checkShops(input.shopIds, 'grants.shopIds');
       const gid = id('grt');
       await write(
@@ -955,6 +967,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
               now,
               input.credentialId ?? null,
               bit(input.writes ?? false),
+              quotaColumn(input.quotas),
             ],
           },
         ],
@@ -986,6 +999,10 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       if (patch.customerData !== undefined) sets.push(['customer_data', bit(patch.customerData)]);
       if (patch.accounting !== undefined) sets.push(['accounting', bit(patch.accounting)]);
       if (patch.writes !== undefined) sets.push(['writes', bit(patch.writes)]);
+      if (patch.quotas !== undefined) {
+        checkQuotas(patch.quotas, 'grants.quotas', { unlimited: true, removal: true });
+        sets.push(['quotas', JSON.stringify(patch.quotas)]);
+      }
       if (patch.shopIds !== undefined) {
         if (patch.shopIds !== null) checkShops(patch.shopIds, 'grants.shopIds');
         sets.push(['shop_ids', patch.shopIds === null ? null : JSON.stringify(patch.shopIds)]);
@@ -1559,7 +1576,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     personalKeys,
     oauth: createOAuthStore({ driver, id, write, one }),
     pendingWrites: createPendingWriteStore({ driver, write, auditStatement, mapDbError }),
-    limits: createLimitStore(driver, id),
+    limits: createLimitStore(driver, id, quotaPurgeStatement),
+    quotas: createQuotaStore(driver, (a) => auditStatement(a, undefined)),
     settings: {
       async get(key) {
         return one('SELECT value FROM settings WHERE key = ?', [key], (r) => String(r['value']));

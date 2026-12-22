@@ -69,7 +69,8 @@ could not be made.
 ## Errors
 
 Throw `MbError` with a code from `errors.ts`, a message that does not quote user input or upstream text, and a hint
-that names the next step (often another tool). Upstream text goes into `details` only.
+that names the next step (often another tool). Upstream text goes into `details` only. A host may refuse a call before
+its handler runs (`MB_QUOTA_EXCEEDED`, ADR-0028).
 
 ## Shop scope
 

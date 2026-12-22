@@ -30,6 +30,11 @@ export const D1_COST = Object.freeze({
   /** The first call of a token in a minute also records the token's use and writes more rows. */
   firstCallExtra: 2,
   /**
+   * What a quota on the caller's grant adds to one call (ADR-0028): the check-and-charge statement. The settlement
+   * travels in the audit row's batch. Counted in every derivation: quotas are data, so any deployment may set one.
+   */
+  quotaExtra: 1,
+  /**
    * What the write path adds to one call, when writes are on (ADR-0024; the tools that run it only exist then). The
    * writes themselves and their reads are upstream requests and cost `perRequest` each. Counted per D1 statement or
    * batch: the first round is allowance 1 + propose 2 = 3; the panel's second round is the runner's lookup 1 + claim
@@ -66,12 +71,9 @@ export interface PlanPreset {
  */
 export function derivedCallBudget(platform: PlanPlatformLimits): number {
   const perRequest = D1_COST.perRequestWorst + 1;
-  const byD1 = Math.floor(
-    (platform.d1Queries - D1_COST.fixed - D1_COST.firstCallExtra) / D1_COST.perRequestWorst,
-  );
-  const bySubrequests = Math.floor(
-    (platform.subrequests - D1_COST.fixed - D1_COST.firstCallExtra) / perRequest,
-  );
+  const base = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.quotaExtra;
+  const byD1 = Math.floor((platform.d1Queries - base) / D1_COST.perRequestWorst);
+  const bySubrequests = Math.floor((platform.subrequests - base) / perRequest);
   return Math.max(1, Math.min(byD1, bySubrequests));
 }
 
@@ -82,7 +84,7 @@ export function derivedCallBudget(platform: PlanPlatformLimits): number {
  * names it. Never above the plan's own call budget.
  */
 export function derivedWriteCostCeiling(platform: PlanPlatformLimits): number {
-  const base = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.writeExtra;
+  const base = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.quotaExtra + D1_COST.writeExtra;
   const byD1 = Math.floor((platform.d1Queries - base) / D1_COST.perRequestWorst);
   const bySubrequests = Math.floor((platform.subrequests - base) / (D1_COST.perRequestWorst + 1));
   return Math.max(1, Math.min(byD1, bySubrequests));

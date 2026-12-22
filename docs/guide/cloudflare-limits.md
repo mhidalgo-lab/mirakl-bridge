@@ -23,11 +23,14 @@ need more requests than the budget are not offered; ask `whoami` which ones and 
 ceiling stops the Worker with a message that names the setting. Free also has 100,000 D1 rows written a day; a call
 writes roughly 15 rows, so the allowance is around 6,000 calls a day before D1 refuses writes.
 
+A grant with a [quota](self-hosting.md#quotas) costs one more query per call and about two more rows written. The budgets
+above already allow for that query.
+
 ## Query cache
 
 With `MB_CACHE=true` ([ADR-0025](../adr/0025-query-cache.md)) a cached read costs no D1 query and no request to Mirakl.
 Behind a custom domain, answers that hold no shop data are shared between isolates through the Cache API of the
-Cloudflare location; each Cache API call is a subrequest, so a tool call makes at most 3 on Free and 20 on Paid. On a
+Cloudflare location; each Cache API call is a subrequest, so a tool call makes at most 2 on Free and 20 on Paid. On a
 `workers.dev` address the Cache API does nothing and each isolate caches by itself.
 
 ## Writes
@@ -37,7 +40,7 @@ write path adds at most 8 D1 queries to the fixed 5: the approval lookup, the re
 the pending write and recording the outcome (the client route adds the decision and one more lookup). The writes and the reads
 that plan and check them are upstream requests like any other (6 queries each). With D1 queries and fetches counted
 together, as for reads, the heaviest write call Free allows is 4 requests: 5 + 2 + 4 x 7 + 8 = 43 queries and 47
-subrequests. `update_offers`, which may make 11, is offered on Paid only. So on Free a write tool that may make more than 4 requests is not offered, and `whoami` names it, like the
+subrequests (44 and 48 with a quota). `update_offers`, which may make 11, is offered on Paid only. So on Free a write tool that may make more than 4 requests is not offered, and `whoami` names it, like the
 tools above the read budget (`apps/worker/test/plans.test.ts` asserts the arithmetic). Approved writes
 are counted per grant and per server in `limit_windows` (`MB_WRITE_LIMIT_GRANT`, `MB_WRITE_LIMIT_DEPLOYMENT`), and the
 daily purge deletes pending writes 24 hours after they end, one batch a run.

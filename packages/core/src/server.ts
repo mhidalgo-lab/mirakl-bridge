@@ -81,6 +81,11 @@ export interface BuildServerOptions {
   /** Host text for `whoami`: how to be served tools that composites read through (ToolGrants.toolsAdvice). */
   readonly toolsAdvice?: string;
   /**
+   * Set by a host that refuses this request's tool call before it runs (a quota, ADR-0028): every tool answers this
+   * error, nothing runs, and `onToolCall` is not called (the host audits the refusal itself).
+   */
+  readonly callRefusal?: { readonly error: MbError; readonly requestId: string };
+  /**
    * The one JSON-RPC request this server will answer (HTTP, stateless: one message per request). Only what that
    * method can reach is registered, which saves the CPU of building the rest (P3-13). Absent: everything.
    */
@@ -278,6 +283,7 @@ export function buildMcpServer({
   hiddenByBudget = [],
   budgetReason,
   toolsAdvice,
+  callRefusal,
   scope,
   sessionful = false,
 }: BuildServerOptions): McpServer {
@@ -317,6 +323,7 @@ export function buildMcpServer({
         annotations: annotationsFor(def),
       },
       async (input: unknown, sdk?: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
+        if (callRefusal !== undefined) return toToolErrorResult(callRefusal.error, callRefusal.requestId);
         let ctx: ToolContext;
         try {
           const round = writeRoundOf(server, sdk, sessionful);
