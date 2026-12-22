@@ -200,6 +200,15 @@ after a proposal approves and charges nothing.
 **Not covered in this version:** verification against a real writable instance (P7-09), attachments on replies, price
 or stock imports by file, and any write not listed in ADR-0024.
 
+## Back-office links
+
+Phase 8 ([ADR-0026](adr/0026-back-office-deep-links.md)) can add links to the Mirakl back office to single-record
+answers, from path templates in configuration. Off unless a template is set.
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T72 | **A link leads a person somewhere harmful.** A marketplace id or a template points the link at another site or page, or the link text smuggles instructions. | Templates come from configuration only and are paths: no scheme, host, user name, `//`, `..` or `%`; the built URL must parse back to itself on the instance's origin. Ids follow the path rules of `buildUrl`, or no link is made. Links sit in an untrusted-data block and `structuredContent`, never in our summary or notes, and each answer says they are unchecked. The server never requests them. No link for a record outside the grant's shops. *Residual:* a template that names a page that changes something when opened is the operator's configuration; a model may still present a link as trustworthy. | `backoffice.test.ts`, `hostile.test.ts` |
+
 ## MCP Tasks
 
 Phase 8 ([ADR-0030](adr/0030-mcp-tasks.md)) adds experimental tasks, off unless `MB_TASKS=true`, on stdio and `serve`

@@ -19,6 +19,7 @@ import {
   type WritesConfig,
 } from '@mirakl-bridge/http-app';
 import {
+  backofficeLinksFrom,
   ConfigError,
   checkKnownEnv,
   type Env,
@@ -58,6 +59,8 @@ export const SERVE_ENV_KEYS = [
   // OAuth for MCP clients (ADR-0023).
   'MB_OAUTH',
   'MB_OAUTH_CLIENT_HOSTS',
+  // Back-office links in results (ADR-0026).
+  'MB_BACKOFFICE_LINKS',
   // Opt-in writes (ADR-0024).
   'MB_WRITES',
   'MB_WRITES_EXPERIMENTAL',
@@ -217,6 +220,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
         'MB_ALLOWED_INSTANCE_DOMAINS must be a comma-separated list of domain names such as marketplace.example.com.',
       );
   const limits = limitsFrom(env);
+  const backofficeLinks = backofficeLinksFrom(env);
   const identity = options.mode === 'serve' ? identityFrom(env, testMode) : undefined;
   const oauth = options.mode === 'serve' ? oauthFrom(env) : undefined;
   const app: AppConfig = {
@@ -233,6 +237,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', env['MB_AUDIT_RETENTION_DAYS'], 90, 3650),
     ...(identity === undefined ? {} : { identity }),
     ...(oauth === undefined ? {} : { oauth }),
+    ...(backofficeLinks === undefined ? {} : { backofficeLinks }),
     writes: writesFrom(env),
     cache: flag('MB_CACHE', env['MB_CACHE']),
   };

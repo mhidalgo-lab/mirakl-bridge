@@ -93,3 +93,23 @@ describe('call budget and OAuth', () => {
     await o.c.close();
   });
 });
+
+describe('back-office links (ADR-0026)', () => {
+  it('uses the templates of the workspace role', async () => {
+    const h = await harness({
+      config: {
+        backofficeLinks: {
+          operator: { order: '/operator/{order_id}' },
+          seller: { order: '/seller/{order_id}' },
+        },
+      },
+    });
+    for (const role of ['operator', 'seller'] as const) {
+      const s = await h.seed({ slug: `harbor-${role}`, role });
+      const client = await h.connect(s, 'modern');
+      const out = textOf(await client.callTool({ name: 'get_order', arguments: { order_id: 'ORD-1001-A' } }));
+      expect(out).toContain(`https://harbor-lane.mirakl.net/${role}/ORD-1001-A`);
+      await client.close();
+    }
+  });
+});

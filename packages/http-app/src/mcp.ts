@@ -354,6 +354,11 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       return unavailable();
     }
 
+    // Back-office links are a setting of the deployment, by the role of the credential (ADR-0026).
+    const links = config.backofficeLinks?.[access.connection.role];
+    const connection =
+      links === undefined ? access.connection : { ...access.connection, backofficeLinks: links };
+
     // An OAuth2 connection may have to exchange its token first, and the exchange spends one request of the call budget
     // without being part of any tool's declared cost (ADR-0009). Keep one request back so that every tool offered can
     // finish even when the token cache is cold.
@@ -445,7 +450,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
           toolsAdvice: 'Ask a workspace admin to change the workspace groups or your grant.',
           ...(quota === undefined || quota.allowed ? {} : { callRefusal: { error: quota.error, requestId } }),
           contextFor: () =>
-            toolContext(deps, services, [access.connection], {
+            toolContext(deps, services, [connection], {
               signal: c.get('signal'),
               callerKey: `u:${userId}`,
               ...(quota?.allowed ? { quota: quota.status } : {}),

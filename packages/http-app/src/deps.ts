@@ -10,6 +10,7 @@ import type {
   Limits,
   Logger,
   Random,
+  RoleBackofficeLinks,
   SharedCacheTier,
 } from '@mirakl-bridge/core';
 import type { Storage } from '@mirakl-bridge/storage';
@@ -62,6 +63,8 @@ export interface AppConfig {
    * Absent: off.
    */
   readonly oauth?: OAuthConfig;
+  /** `MB_BACKOFFICE_LINKS` (ADR-0026): back-office path templates by role, for every workspace. Absent: no links. */
+  readonly backofficeLinks?: RoleBackofficeLinks;
   /** Opt-in writes (ADR-0024). Absent: off, with the default limits. */
   readonly writes?: WritesConfig;
   /** `MB_CACHE` (ADR-0025): the query cache. Absent: off. */

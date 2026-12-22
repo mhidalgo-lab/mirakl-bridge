@@ -819,6 +819,7 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD` | Cloudflare Access sign-in | off |
 | `MB_LOGIN_ALLOW_DOMAINS` | email domains whose verified sign-ins become members automatically | none |
 | `MB_SESSION_IDLE_MINUTES`, `MB_SESSION_MAX_HOURS` | panel session limits | `30`, `12` |
+| `MB_BACKOFFICE_LINKS` | back-office path templates by role, for every workspace ([form and rules](configuration.md#back-office-links)) | none |
 | `MB_OAUTH` | `true` turns OAuth for MCP clients on (served only with at least one sign-in provider) | `false` |
 | `MB_OAUTH_CLIENT_HOSTS` | host names whose apps may identify themselves by address (`*.example.com` allowed); others are refused | any public host |
 | `MB_TASKS` | `true` offers MCP Tasks for the export and report tools (experimental, [ADR-0030](../adr/0030-mcp-tasks.md)) | `false` |

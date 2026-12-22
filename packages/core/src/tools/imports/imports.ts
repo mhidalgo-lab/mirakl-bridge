@@ -27,6 +27,7 @@ import {
   VALUE_LIST_IMPORT,
   VALUE_LIST_IMPORT_ERRORS,
 } from '../../mirakl/operations.ts';
+import { linkParts } from '../../output/links.ts';
 import { shapeResult } from '../../output/result.ts';
 import { cleanText } from '../../output/text.ts';
 import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
@@ -407,12 +408,18 @@ export const getImportStatus: ToolDefinition = defineTool({
     } else if (hasReport === undefined && args.include_error_report) {
       notes.push('Mirakl did not say whether an error report exists; none was requested.');
     }
+    // Only product and offer imports have a link kind; other kinds live elsewhere in a back office.
+    const linkKind =
+      args.kind === 'products' ? 'product_import' : args.kind === 'offers' ? 'offer_import' : undefined;
+    const links = linkKind === undefined ? undefined : linkParts(conn, linkKind, [importId]);
+    notes.push(...(links?.notes ?? []));
     return shapeResult(ctx, {
       summary: `${args.kind.replace('_', ' ')} import ${importId} on ${where(conn)}${state !== undefined && /^[A-Z_]{1,40}$/.test(state) ? `: ${state}` : ''}${hasReport ? ', with an error report' : ''}.`,
       notes,
       blocks: [
         { source: 'import status', rows: fields, columns: ['field', 'value'] },
         ...(report === undefined ? [] : [{ source: 'error report', text: report.text }]),
+        ...(links?.blocks ?? []),
       ],
       structured: {
         connection: conn.name,
@@ -425,6 +432,7 @@ export const getImportStatus: ToolDefinition = defineTool({
               ? 'binary'
               : 'not read'
             : { lines: report.lines, shown: report.shown },
+        ...links?.structured,
       },
     });
   },

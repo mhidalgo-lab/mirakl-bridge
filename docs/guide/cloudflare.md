@@ -167,6 +167,11 @@ Notes for Workers:
 - A move from `serve` carries the connected apps and the devices but not codes or tokens, so apps connect again once
   ([section 6](#6-moving-from-serve-to-the-worker)).
 
+## Back-office links
+
+`MB_BACKOFFICE_LINKS` as a `var` (the JSON as text) adds back-office links to single-record answers in every workspace
+([form and rules](configuration.md#back-office-links)). Off by default.
+
 ## 3. Add credentials, workspaces and people
 
 Manage the Worker with the remote admin CLI: set `MB_ADMIN_URL` and `MB_ADMIN_TOKEN` and use the same commands as in the

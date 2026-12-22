@@ -71,6 +71,12 @@
           "description": "true shows customer personal data (names, addresses, contact details) in order tools. Default false.",
           "isRequired": false,
           "format": "boolean"
+        },
+        {
+          "name": "MB_BACKOFFICE_LINKS",
+          "description": "Optional JSON with back-office path templates by role; adds links to single-record answers. Default none.",
+          "isRequired": false,
+          "format": "string"
         }
       ]
     }
