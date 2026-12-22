@@ -1,5 +1,51 @@
 # mirakl-bridge
 
+## 0.8.0
+
+### Minor Changes
+
+- 28cbf0f: Optional back-office links: with `MB_BACKOFFICE_LINKS` (or `backofficeLinks` on a connection) `get_order`, `get_offer`, `get_shop` and `get_import_status` link the record. Off by default; no path is built in or verified.
+- e675c51: `config snippet` covers Windsurf, Codex, GitHub Copilot CLI, Gemini CLI and Zed, and `--remote` prints the entry for a
+  team server. A stdio server that has `MB_URL` but no credential now starts in setup mode (only `whoami`, which says
+  what is missing) instead of exiting.
+- 67e79ab: Add `admin config export` and `admin config import`: copy instances, shared credentials, workspaces and grants between
+  team servers as a file, with secrets (optional) sealed under a passphrase. Local database only.
+- 9d41a38: `doctor --clients` checks the configuration files of MCP clients (read only, no value is printed) and `doctor --server
+  <url>` checks a team server and, with a device token from a variable or standard input, authentication and the tools
+  offered. Plain `doctor` is unchanged, except that an unknown option is now refused.
+- 9f2778d: Team server: optional daily and monthly quotas on tool calls and Mirakl requests, per workspace and per grant, with a
+  usage view (admin API, `admin` CLI, panel) and the caller's remaining quota in `whoami` (ADR-0028). Off unless set.
+- dd63b8a: Add MCP Apps views (order timeline, shop health, import errors), off unless `MB_VIEWS=true` and offered only to
+  clients that declare the extension.
+- 60cc7fe: Experimental MCP Tasks, off unless `MB_TASKS=true` (stdio and `serve`): a client that declares the
+  `io.modelcontextprotocol/tasks` extension gets the offer export and the composite reports as tasks it can poll and
+  cancel (ADR-0030). Not on the Cloudflare Worker. `serve` migrates its database to schema version 7.
+- 91eff7b: Keep a Mirakl key in the macOS Keychain, Windows Credential Manager or the Linux Secret Service with
+  `mirakl-bridge keychain store`, and use `keychain:<name>` where the configuration expects the secret. A stored key is
+  only released to the instance it was stored for.
+- ee580b8: Team server: `MB_PUBLIC_CATALOGUE=true` serves a public, list-only tool catalogue at `/catalogue/mcp` for registries and directories. Off by default; every call is refused.
+- cf698c9: Optional query cache (`MB_CACHE=true`, off by default, ADR-0025): reference data, the catalog model and the shop list
+  are reused per credential for 2 to 10 minutes. Results that used it say so, with the age of the data.
+- c7a6a99: Add opt-in self-monitoring: with `MB_OTEL=true` and `MB_OTEL_ENDPOINT`, stdio, `serve` and the Cloudflare Worker send
+  OTLP/HTTP (JSON) traces, metrics and logs about tool calls and Mirakl requests. Off by default; no argument values,
+  identifiers, marketplace text or secrets are sent. See docs/guide/observability.md.
+
+### Patch Changes
+
+- Dependency updates since 0.7.0:
+  
+  - `@modelcontextprotocol/server` 2.5.0 → 2.6.0
+  - `smol-toml` 1.9.1: new
+- 9bda8d0: `admin export --force` now replaces a file only once the new one is complete, and `admin export` and `admin import-sql`
+  refuse to write over the database (`MB_DATABASE`) or the files beside it.
+- 1666d75: Team server: a request body that is not valid JSON is now always refused with a JSON-RPC parse error. Before, an authenticated client could put byte-order marks in front of a batch of calls and have it run as one request, past the refusal of batches and the per-minute limits.
+- 78955e9: Update the MCP TypeScript SDK to 2.6.0.
+- 24cc090: Phase 8 review: with the query cache on, shop names read with an old key are no longer used after the key is replaced.
+  On a team server, a change of access sent together with quotas is audited as an update, and a task whose credential was
+  replaced as it finished says that access ended.
+- 5a37d89: `--secret-env` no longer repeats its argument in an error. Given the secret itself instead of a variable's name (for
+  example `--secret-env "$TOKEN"`), `admin` printed it.
+
 ## 0.7.0
 
 ### Minor Changes
