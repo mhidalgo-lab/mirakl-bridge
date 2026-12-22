@@ -65,9 +65,7 @@ claude plugin marketplace add mhidalgo-lab/mirakl-bridge
 claude plugin install mirakl-bridge@mirakl-bridge
 ```
 
-In a session, `/plugin configure mirakl-bridge@mirakl-bridge` asks for the instance address, the role and the API key.
-Without a key the server starts in setup mode: its only tool, `whoami`, says what is missing. When several Mirakl
-servers are connected (say the plugin and a team workspace), a skill makes the assistant pick one and say which.
+It asks for the instance address, the role and the API key.
 
 ## When it does not work
 

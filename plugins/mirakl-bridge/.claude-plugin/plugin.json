@@ -35,8 +35,8 @@
     "api_key": {
       "type": "string",
       "title": "API key",
-      "description": "The shop or operator API key. It is only used to read. Left empty, the server starts in setup mode and says what is missing",
-      "required": false,
+      "description": "The shop or operator API key. It is only used to read",
+      "required": true,
       "sensitive": true
     }
   }
