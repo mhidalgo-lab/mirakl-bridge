@@ -3,7 +3,10 @@
 // from standard input or the environment only, a dry run by default, and local databases only.
 import {
   chmodSync,
+  closeSync,
+  fstatSync,
   linkSync,
+  openSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -18,6 +21,16 @@ import { cli, OPERATOR_KEY, type Scratch, scratch, seed } from './cli-helpers.ts
 import { type FakeHttpServer, serveFake } from './fake-server.ts';
 
 const PASS = 'harbor lane lighthouse 7';
+
+/** Which file a name stands for and what it holds, from one open handle. */
+function look(path: string): { inode: number; text: string } {
+  const fd = openSync(path, 'r');
+  try {
+    return { inode: fstatSync(fd).ino, text: readFileSync(fd, 'utf8') };
+  } finally {
+    closeSync(fd);
+  }
+}
 
 let upstream: FakeHttpServer;
 let from: Scratch;
@@ -144,7 +157,7 @@ describe('admin config', () => {
   it('replaces a file only by renaming a complete one over it', async () => {
     const file = join(from.dir, 'replaced.json');
     writeFileSync(file, 'old');
-    const inode = statSync(file).ino;
+    const inode = look(file).inode;
     const other = join(from.dir, 'other-name.json');
     linkSync(file, other);
     for (const command of [['config', 'export'], ['export']]) {
@@ -152,13 +165,13 @@ describe('admin config', () => {
       expect(r.code).toBe(0);
     }
     // A new file took the name: the old one was never written into, and no temporary file is left.
-    expect(statSync(file).ino).not.toBe(inode);
+    const replaced = look(file);
+    expect(replaced.inode).not.toBe(inode);
     expect(readFileSync(other, 'utf8')).toBe('old');
     expect(readdirSync(from.dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
     // A write that fails leaves the file that was there.
-    const content = readFileSync(file, 'utf8');
     expect(() => writePrivate(file, 7 as never, true, () => undefined, undefined)).toThrow(/could not be/);
-    expect(readFileSync(file, 'utf8')).toBe(content);
+    expect(look(file)).toEqual(replaced);
     expect(readdirSync(from.dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 

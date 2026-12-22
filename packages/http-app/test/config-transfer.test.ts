@@ -374,7 +374,7 @@ describe('refused files', () => {
       [(d) => (d.instances[0].tokenUrl = 'https://evil.example/token'), /token URL/],
     ];
     for (const [change, pattern] of bad) await refused(edit(change, plain), pattern, null);
-    const proto = plain.replace('{', '{"__proto__": {"a": 1},');
+    const proto = `{"__proto__": {"a": 1},${plain.slice(plain.indexOf('{') + 1)}`;
     await refused(proto, /unknown fields/, null);
     await refused('{"format":"mirakl-bridge-config","version":1,"mac":"x","protection":null}', /parameters/);
   });
