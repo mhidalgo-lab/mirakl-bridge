@@ -28,6 +28,13 @@ import {
   type ToolGroup,
 } from '@mirakl-bridge/core';
 import { parse as parseYaml } from 'yaml';
+import {
+  bindingFor,
+  Keychain,
+  KeychainError,
+  REFERENCE_PREFIX,
+  type SecretKind,
+} from './keychain/keychain.ts';
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -278,10 +285,45 @@ function finishConnection(
   return makeConnection({ ...raw, apiBase });
 }
 
+// ---- Secrets -------------------------------------------------------------------------------------------------------
+
+/** What the connection being built would send a secret to. */
+interface SecretTarget {
+  readonly keychain: Keychain;
+  readonly endpointOverride: string | undefined;
+  readonly kind: SecretKind;
+  readonly url: string;
+  readonly tokenUrl?: string;
+}
+
+/**
+ * The secret a setting stands for: the value itself, or, for `keychain:<name>`, the stored key, released only when
+ * this connection's instance (and token URL) are the ones it was stored for (ADR-0027).
+ */
+function secretValue(value: string, where: string, target: SecretTarget): Secret {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith(REFERENCE_PREFIX)) return new Secret(trimmed);
+  if (target.endpointOverride !== undefined)
+    throw new ConfigError(
+      `${where}: a stored key is never sent to MB_TEST_ENDPOINT. Remove MB_TEST_ENDPOINT, or give a test value instead of a ${REFERENCE_PREFIX} reference.`,
+    );
+  try {
+    return target.keychain.release(
+      trimmed.slice(REFERENCE_PREFIX.length),
+      bindingFor(target.kind, target.url, target.tokenUrl),
+    );
+  } catch (error) {
+    if (error instanceof KeychainError) throw new ConfigError(`${where}: ${error.message}`);
+    throw error;
+  }
+}
+
+type SecretSource = Pick<SecretTarget, 'keychain' | 'endpointOverride'>;
+
 // ---- Environment variables -----------------------------------------------------------------------------------------
 
 /** One connection from MB_* variables: exactly one credential (API key, token, or OAuth client). */
-function connectionFromEnv(env: Env, experimental: boolean): Connection {
+function connectionFromEnv(env: Env, experimental: boolean, source: SecretSource): Connection {
   const apiKey = env['MB_API_KEY'];
   const token = env['MB_TOKEN'];
   const clientId = env['MB_OAUTH_CLIENT_ID'];
@@ -297,20 +339,27 @@ function connectionFromEnv(env: Env, experimental: boolean): Connection {
     throw new ConfigError('Set only one credential: MB_API_KEY, MB_TOKEN, or the MB_OAUTH_CLIENT_* pair.');
   let auth: ConnectionAuth;
   let defaultRole: Role;
+  const url = (env['MB_URL'] as string).trim();
   if (present(apiKey)) {
-    auth = { kind: 'api-key', secret: new Secret(apiKey.trim()) };
+    const target: SecretTarget = { ...source, kind: 'api-key', url };
+    auth = { kind: 'api-key', secret: secretValue(apiKey, 'MB_API_KEY', target) };
     defaultRole = 'seller';
   } else if (present(token)) {
-    auth = { kind: 'bearer', secret: new Secret(token.trim()) };
+    const target: SecretTarget = { ...source, kind: 'token', url };
+    auth = { kind: 'bearer', secret: secretValue(token, 'MB_TOKEN', target) };
     defaultRole = 'operator';
   } else {
     if (!present(clientId) || !present(clientSecret))
       throw new ConfigError('OAuth needs both MB_OAUTH_CLIENT_ID and MB_OAUTH_CLIENT_SECRET.');
+    const tokenUrl = present(env['MB_OAUTH_TOKEN_URL'])
+      ? env['MB_OAUTH_TOKEN_URL'].trim()
+      : DEFAULT_TOKEN_URL;
+    const target: SecretTarget = { ...source, kind: 'oauth-client-secret', url, tokenUrl };
     auth = {
       kind: 'oauth2',
       clientId: clientId.trim(),
-      clientSecret: new Secret(clientSecret.trim()),
-      tokenUrl: present(env['MB_OAUTH_TOKEN_URL']) ? env['MB_OAUTH_TOKEN_URL'].trim() : DEFAULT_TOKEN_URL,
+      clientSecret: secretValue(clientSecret, 'MB_OAUTH_CLIENT_SECRET', target),
+      tokenUrl,
     };
     defaultRole = 'operator';
   }
@@ -318,7 +367,7 @@ function connectionFromEnv(env: Env, experimental: boolean): Connection {
   return finishConnection(
     {
       name: 'default',
-      apiBase: (env['MB_URL'] as string).trim(),
+      apiBase: url,
       role: oneOf('MB_ROLE', env['MB_ROLE'], ROLES, defaultRole),
       auth,
       ...(shopId === undefined ? {} : { shopId }),
@@ -365,20 +414,30 @@ function str(obj: Record<string, unknown>, key: string, where: string): string |
   return v;
 }
 
-/** `${NAME}` resolved from the environment. A literal secret in the file is refused: files get copied and committed. */
-function secretRef(value: string, env: Env, where: string): Secret {
+/**
+ * `${NAME}` resolved from the environment, or `keychain:<name>`. A literal secret in the file is refused: files get
+ * copied and committed.
+ */
+function secretRef(value: string, env: Env, where: string, target: SecretTarget): Secret {
+  if (value.startsWith(REFERENCE_PREFIX)) return secretValue(value, where, target);
   const m = ENV_REF_RE.exec(value);
   if (!m?.[1]) {
     throw new ConfigError(
-      `${where} must be an environment reference such as \${MB_SHOP_KEY}, never the secret itself.`,
+      `${where} must be an environment reference such as \${MB_SHOP_KEY} or a stored key such as ${REFERENCE_PREFIX}shop, never the secret itself.`,
     );
   }
   const resolved = env[m[1]];
   if (!present(resolved)) throw new ConfigError(`${where} refers to ${m[1]}, which is not set.`);
-  return new Secret(resolved.trim());
+  return secretValue(resolved, where, target);
 }
 
-function fileConnection(name: string, value: unknown, env: Env, experimental: boolean): Connection {
+function fileConnection(
+  name: string,
+  value: unknown,
+  env: Env,
+  experimental: boolean,
+  source: SecretSource,
+): Connection {
   const where = `connections.${name}`;
   if (!isMap(value)) throw new ConfigError(`${where} must be a mapping.`);
   checkKeys(value, CONNECTION_KEYS, where);
@@ -392,10 +451,12 @@ function fileConnection(name: string, value: unknown, env: Env, experimental: bo
   let auth: ConnectionAuth;
   let defaultRole: Role;
   if (apiKey !== undefined) {
-    auth = { kind: 'api-key', secret: secretRef(apiKey, env, `${where}.apiKey`) };
+    const target: SecretTarget = { ...source, kind: 'api-key', url };
+    auth = { kind: 'api-key', secret: secretRef(apiKey, env, `${where}.apiKey`, target) };
     defaultRole = 'seller';
   } else if (token !== undefined) {
-    auth = { kind: 'bearer', secret: secretRef(token, env, `${where}.token`) };
+    const target: SecretTarget = { ...source, kind: 'token', url };
+    auth = { kind: 'bearer', secret: secretRef(token, env, `${where}.token`, target) };
     defaultRole = 'operator';
   } else {
     if (!isMap(oauth)) throw new ConfigError(`${where}.oauth must be a mapping.`);
@@ -404,11 +465,13 @@ function fileConnection(name: string, value: unknown, env: Env, experimental: bo
     const secret = str(oauth, 'clientSecret', `${where}.oauth`);
     if (clientId === undefined || secret === undefined)
       throw new ConfigError(`${where}.oauth needs clientId and clientSecret.`);
+    const tokenUrl = str(oauth, 'tokenUrl', `${where}.oauth`) ?? DEFAULT_TOKEN_URL;
+    const target: SecretTarget = { ...source, kind: 'oauth-client-secret', url, tokenUrl };
     auth = {
       kind: 'oauth2',
       clientId,
-      clientSecret: secretRef(secret, env, `${where}.oauth.clientSecret`),
-      tokenUrl: str(oauth, 'tokenUrl', `${where}.oauth`) ?? DEFAULT_TOKEN_URL,
+      clientSecret: secretRef(secret, env, `${where}.oauth.clientSecret`, target),
+      tokenUrl,
     };
     defaultRole = 'operator';
   }
@@ -433,6 +496,7 @@ function fileConnection(name: string, value: unknown, env: Env, experimental: bo
 export function parseConfigFile(
   text: string,
   env: Env,
+  keychain: Keychain = new Keychain(),
 ): {
   connections: Connection[];
   defaultConnection: string;
@@ -453,8 +517,10 @@ export function parseConfigFile(
   const raw = doc['connections'];
   if (!isMap(raw) || Object.keys(raw).length === 0)
     throw new ConfigError('connections must be a mapping with at least one named connection.');
+  const source: SecretSource = { keychain, endpointOverride: endpointOverrideFrom(env) };
+  const experimental = flag('MB_WRITES_EXPERIMENTAL', env['MB_WRITES_EXPERIMENTAL']);
   const connections = Object.entries(raw).map(([name, value]) =>
-    fileConnection(name, value, env, flag('MB_WRITES_EXPERIMENTAL', env['MB_WRITES_EXPERIMENTAL'])),
+    fileConnection(name, value, env, experimental, source),
   );
   const defaultConnection =
     typeof doc['defaultConnection'] === 'string'
@@ -500,6 +566,7 @@ function writesFrom(env: Env, connections: readonly Connection[]): { writes?: Wr
 export function loadConfig(
   env: Env,
   readFile: (path: string) => string = (p) => readFileSync(p, 'utf8'),
+  keychain: Keychain = new Keychain(),
 ): LoadedConfig {
   const path = env['MB_CONFIG'];
   let text: string | undefined;
@@ -540,7 +607,7 @@ export function loadConfig(
       throw new ConfigError(
         `MB_CONFIG is set, so ${single.join(', ')} would be ignored. Set them per connection in the file (secrets as \${NAME} references under other names) and remove these.`,
       );
-    const file = parseConfigFile(text, env);
+    const file = parseConfigFile(text, env, keychain);
     const defaultConnection = present(env['MB_CONNECTION']) ? env['MB_CONNECTION'] : file.defaultConnection;
     if (!file.connections.some((c) => c.name === defaultConnection))
       throw new ConfigError(
@@ -564,7 +631,10 @@ export function loadConfig(
     };
   }
   if (!present(env['MB_URL'])) return { kind: 'setup', logLevel };
-  const connection = connectionFromEnv(env, flag('MB_WRITES_EXPERIMENTAL', env['MB_WRITES_EXPERIMENTAL']));
+  const connection = connectionFromEnv(env, flag('MB_WRITES_EXPERIMENTAL', env['MB_WRITES_EXPERIMENTAL']), {
+    keychain,
+    endpointOverride,
+  });
   return {
     kind: 'ready',
     source: 'env',
