@@ -8,6 +8,7 @@ import {
   ConnectionSet,
   createBudget,
   createLogger,
+  createMemoryTaskHosting,
   defineTool,
   ErrorCode,
   type FetchLike,
@@ -215,10 +216,16 @@ export function startStdio(
         });
   if (telemetry !== undefined)
     logger.info('telemetry is on: exporting OTLP', { signals: config.telemetry?.signals });
+  const tasks = config.tasks === true ? createMemoryTaskHosting({ logger }) : undefined;
+  if (tasks !== undefined)
+    logger.warn(
+      'MB_TASKS is on: offer exports and reports may run as MCP Tasks for clients that ask (experimental)',
+    );
   const handle = serveStdio(() =>
     buildMcpServer({
       tools,
       ...(telemetry === undefined ? {} : { telemetry: telemetry.observer }),
+      ...(tasks === undefined ? {} : { tasks }),
       hiddenByBudget: hidden,
       ...(budgetReason === undefined ? {} : { budgetReason }),
       toolsAdvice: 'Add the tools with MB_TOOLS and MB_GROUPS, then restart the server.',
@@ -229,13 +236,17 @@ export function startStdio(
       onToolCall: (e) => logger.info('tool call', { ...e }),
     }),
   );
-  if (telemetry === undefined) return handle;
-  const detach = exportOnExit(telemetry);
+  if (telemetry === undefined && tasks === undefined) return handle;
+  const detach = telemetry === undefined ? undefined : exportOnExit(telemetry);
+  // The client closed the pipe: nobody can poll any more, so running work stops and the process can exit.
+  if (tasks !== undefined) process.stdin.once('end', () => void tasks.close());
   return {
     async close() {
-      detach();
+      detach?.();
+      // Tasks first: a task stopped here is still reported to telemetry.
+      await tasks?.close();
       await handle.close();
-      await telemetry.shutdown();
+      await telemetry?.shutdown();
     },
   };
 }

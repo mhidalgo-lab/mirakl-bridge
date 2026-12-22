@@ -67,4 +67,5 @@ derivation and is not measured on a deployed Worker.
 Public contracts added: the settings above and the exported names. `AppDeps` gains the optional `telemetry`,
 `ToolContext` the optional `telemetry`, `BuildServerOptions` the optional `telemetry`. Delta metrics from concurrent
 Worker requests can be dropped as out of order by a delta to cumulative conversion (documented in the guide).
-Requests refused before a tool handler are not counted. THREAT_MODEL T63 and T64.
+Requests refused before a tool handler are not counted. A call run as an MCP Task (ADR-0030) is recorded once, when
+its work ends; a cache hit (ADR-0025) is not an upstream request. THREAT_MODEL T63 and T64.

@@ -10,6 +10,7 @@ import {
   type ServerContext,
   type StandardSchemaWithJSON,
 } from '@modelcontextprotocol/server';
+import { declaresTasksExtension } from '@modelcontextprotocol/server/ext/tasks';
 import { z } from 'zod';
 import { freezeContext, type ToolContext } from './context.ts';
 import { ERROR_META_KEY, ErrorCode, MbError, toProtocolError, toToolErrorResult } from './errors.ts';
@@ -20,6 +21,7 @@ import { completeConnection, completeShop } from './prompt-completion.ts';
 import { availablePrompts } from './prompts.ts';
 import { createCallCache } from './query-cache.ts';
 import { resourcesFor } from './resources.ts';
+import { isTaskCapable, type TaskHosting, taskContext } from './tasks/common.ts';
 import type { TelemetryObserver, ToolOutcome, UpstreamRecord } from './telemetry/types.ts';
 import { annotationsFor, type ToolDefinition, type ToolOutput } from './tool.ts';
 import { CORE_TOOLS } from './tools/index.ts';
@@ -99,6 +101,12 @@ export interface BuildServerOptions {
    * elicitation, and write approvals go through the panel (ADR-0024). Default false.
    */
   readonly sessionful?: boolean;
+  /**
+   * MCP Tasks (ADR-0030): when given, the server declares the extension, and a call to a task-capable tool by a client
+   * that declares it too is answered with a task. Absent (the default): as if tasks did not exist. For a task,
+   * `onToolCall` is called when the work ends, not when the request is answered.
+   */
+  readonly tasks?: TaskHosting;
 }
 
 /** What one request asks for: its JSON-RPC method and, for `tools/call`, the tool name. */
@@ -134,6 +142,11 @@ const EVERYTHING: Parts = { tools: 'all', prompts: true, resources: true };
  */
 function partsFor(scope: RequestScope | undefined): Parts {
   switch (scope?.method) {
+    // Answered by the Tasks extension alone.
+    case 'tasks/get':
+    case 'tasks/update':
+    case 'tasks/cancel':
+      return { tools: 'none', prompts: false, resources: false };
     case 'tools/call':
       return { tools: scope.tool === undefined ? 'all' : 'one', prompts: false, resources: false };
     case 'tools/list':
@@ -290,6 +303,7 @@ export function buildMcpServer({
   callRefusal,
   scope,
   sessionful = false,
+  tasks,
 }: BuildServerOptions): McpServer {
   const parts = partsFor(scope);
   const server = new McpServer(
@@ -297,6 +311,7 @@ export function buildMcpServer({
     {
       capabilities: { tools: { listChanged: false } },
       instructions: SERVER_INSTRUCTIONS,
+      ...(tasks === undefined ? {} : { extensions: [tasks.extension] }),
       // Write approvals (ADR-0024): a stateless server cannot ask a 2025-era client itself.
       inputRequired: { legacyShim: sessionful, maxRounds: 4 },
       requestState: {
@@ -389,50 +404,88 @@ export function buildMcpServer({
           measure('error', code ?? ErrorCode.Internal, now, now);
           return result;
         }
-        const logger = ctx.logger.child({ requestId: ctx.requestId, tool: def.name });
-        const started = ctx.clock.now();
         const argNames = argumentNames(def, input);
-        const observe = (status: 'ok' | 'error', errorCode: string | null) => {
+        /** Runs the call on `callCtx` and tells the observer. Never throws. */
+        const run = async (callCtx: ToolContext): Promise<CallToolResult | InputRequiredResult> => {
+          const logger = callCtx.logger.child({ requestId: callCtx.requestId, tool: def.name });
+          const started = callCtx.clock.now();
+          const observe = (status: 'ok' | 'error', errorCode: string | null) => {
+            try {
+              onToolCall?.({
+                tool: def.name,
+                requestId: callCtx.requestId,
+                status,
+                errorCode,
+                durationMs: Math.max(0, callCtx.clock.now() - started),
+                upstreamRequests: callCtx.budget.used,
+                argNames,
+              });
+            } catch {
+              // An observer never changes a tool result.
+            }
+          };
+          try {
+            if (def.write !== undefined) {
+              const out = await runWrite(
+                def,
+                parseInput(def, input),
+                callCtx,
+                writeRoundOf(server, sdk, sessionful),
+              );
+              observe('ok', null);
+              const waiting = 'resultType' in out;
+              measure(waiting ? 'input_required' : 'ok', null, started, callCtx.clock.now(), callCtx.budget);
+              return waiting ? out : toCallToolResult(out);
+            }
+            const out = await def.handler(parseInput(def, input), callCtx);
+            logger.debug('tool ok', { ms: callCtx.clock.now() - started, requests: callCtx.budget.used });
+            observe('ok', null);
+            measure('ok', null, started, callCtx.clock.now(), callCtx.budget);
+            return toCallToolResult(out);
+          } catch (error) {
+            const result = toToolErrorResult(error, callCtx.requestId, {
+              renderUntrusted: envelopeRenderer(newEnvelopeId(callCtx.random)),
+            });
+            const code = (result._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code ?? null;
+            logger.warn('tool error', { ms: callCtx.clock.now() - started, code, error });
+            observe('error', code);
+            measure('error', code ?? ErrorCode.Internal, started, callCtx.clock.now(), callCtx.budget);
+            return result;
+          }
+        };
+        if (tasks === undefined || sdk === undefined || !isTaskCapable(def) || !declaresTasksExtension(sdk))
+          return run(ctx);
+        // Arguments that are refused are refused at once: no task is made for them.
+        if (!def.inputSchema.safeParse(input ?? {}).success) return run(ctx);
+        try {
+          return await tasks.start(sdk, {
+            tool: def.name,
+            requestId: ctx.requestId,
+            argNames,
+            callBudget: ctx.budget.limit,
+            run: (control) => run(taskContext(ctx, control)) as Promise<CallToolResult>,
+          });
+        } catch (error) {
+          const result = toToolErrorResult(error, ctx.requestId);
+          const code = (result._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code ?? null;
+          ctx.logger
+            .child({ requestId: ctx.requestId, tool: def.name })
+            .warn('tool error', { ms: 0, code, error });
+          const refused = ctx.clock.now();
+          measure('error', code ?? ErrorCode.Internal, refused, refused, ctx.budget);
           try {
             onToolCall?.({
               tool: def.name,
               requestId: ctx.requestId,
-              status,
-              errorCode,
-              durationMs: Math.max(0, ctx.clock.now() - started),
-              upstreamRequests: ctx.budget.used,
+              status: 'error',
+              errorCode: code,
+              durationMs: 0,
+              upstreamRequests: 0,
               argNames,
             });
           } catch {
             // An observer never changes a tool result.
           }
-        };
-        try {
-          if (def.write !== undefined) {
-            const out = await runWrite(
-              def,
-              parseInput(def, input),
-              ctx,
-              writeRoundOf(server, sdk, sessionful),
-            );
-            observe('ok', null);
-            const waiting = 'resultType' in out;
-            measure(waiting ? 'input_required' : 'ok', null, started, ctx.clock.now(), ctx.budget);
-            return waiting ? out : toCallToolResult(out);
-          }
-          const out = await def.handler(parseInput(def, input), ctx);
-          logger.debug('tool ok', { ms: ctx.clock.now() - started, requests: ctx.budget.used });
-          observe('ok', null);
-          measure('ok', null, started, ctx.clock.now(), ctx.budget);
-          return toCallToolResult(out);
-        } catch (error) {
-          const result = toToolErrorResult(error, ctx.requestId, {
-            renderUntrusted: envelopeRenderer(newEnvelopeId(ctx.random)),
-          });
-          const code = (result._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code ?? null;
-          logger.warn('tool error', { ms: ctx.clock.now() - started, code, error });
-          observe('error', code);
-          measure('error', code ?? ErrorCode.Internal, started, ctx.clock.now(), ctx.budget);
           return result;
         }
       },

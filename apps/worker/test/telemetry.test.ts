@@ -18,12 +18,7 @@ beforeAll(async () => {
 
 const ON = { MB_OTEL: 'true', MB_OTEL_ENDPOINT: 'https://collector.example.test' };
 
-async function call(
-  extra: Record<string, string>,
-  failing: boolean,
-  id: number,
-  order?: { order_id: string },
-) {
+async function call(extra: Record<string, string>, failing: boolean, id: number, refused = false) {
   const exports: Array<{ url: string; body: string }> = [];
   let release: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => {
@@ -31,7 +26,8 @@ async function call(
   });
   const fake = new FakeMirakl();
   const runtime = await bootRuntime({ ...(env as unknown as WorkerEnv), ...extra } as WorkerEnv, {
-    fetch: fake.fetch,
+    // Mirakl refusing the request makes the tool fail, which is what a log record is for.
+    fetch: refused ? async () => new Response('{}', { status: 400 }) : fake.fetch,
     telemetryFetch: async (url, init) => {
       exports.push({ url, body: String(init.body) });
       await gate;
@@ -79,7 +75,7 @@ describe('worker telemetry', () => {
 
   it('sends the log record on a plan with room for all signals, and leaves it out on Free', async () => {
     const paths = async (plan: string, id: number) => {
-      const r = await call({ ...ON, MB_PLAN: plan }, false, id, { order_id: 'ORD-NOPE' });
+      const r = await call({ ...ON, MB_PLAN: plan }, false, id, true);
       expect(r.isError).toBe(true);
       return r.exports.map((e) => new URL(e.url).pathname).sort();
     };

@@ -28,7 +28,7 @@ import {
   FakeMirakl,
   type FakeOptions,
 } from '../../core/test/harness/index.ts';
-import { type AppConfig, type AppDeps, createApp } from '../src/index.ts';
+import { type AppConfig, type AppDeps, createApp, HostedTasks, type HostedTasksDeps } from '../src/index.ts';
 
 export const PUBLIC_URL = 'https://mcp.example.test';
 export const FIXED_NOW = 1_800_000_000_000;
@@ -54,7 +54,7 @@ export interface Harness {
 export interface SeedOptions {
   readonly slug?: string;
   readonly role?: 'operator' | 'seller';
-  readonly mode?: 'stored' | 'pass-through';
+  readonly mode?: 'stored' | 'pass-through' | 'personal';
   readonly groups?: readonly string[];
   readonly grantGroups?: readonly string[];
   readonly customerData?: boolean;
@@ -112,6 +112,8 @@ export async function harness(
     pages?: AppDeps['pages'];
     telemetry?: AppDeps['telemetry'];
     apiBase?: string;
+    /** MCP Tasks on (ADR-0030), with test timings. */
+    tasks?: Pick<HostedTasksDeps, 'limits' | 'heartbeatMs' | 'leaseMs'>;
     sharedCache?: AppDeps['sharedCache'];
   } = {},
 ): Promise<Harness> {
@@ -161,6 +163,18 @@ export async function harness(
       : { clientMetadataFetch: options.clientMetadataFetch }),
     ...(options.pages === undefined ? {} : { pages: options.pages }),
     ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
+    ...(options.tasks === undefined
+      ? {}
+      : {
+          tasks: new HostedTasks({
+            storage,
+            keyring,
+            clock,
+            random: webCryptoRandom,
+            logger: createLogger({ level: 'debug', sink: (line) => void logs.push(line), now: () => now }),
+            ...options.tasks,
+          }),
+        }),
     ...(options.sharedCache === undefined ? {} : { sharedCache: options.sharedCache }),
   };
   const app = createApp(deps);

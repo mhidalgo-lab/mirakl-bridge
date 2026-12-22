@@ -40,6 +40,7 @@ describe('migrations', () => {
         'oauth_tokens',
         'pending_writes',
         'quota_usage',
+        'tasks',
         'schema_migrations',
         'sessions',
         'settings',

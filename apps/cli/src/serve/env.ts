@@ -72,6 +72,8 @@ export const SERVE_ENV_KEYS = [
   'MB_WRITE_PRICE_CHANGE_PCT',
   // Self-monitoring (ADR-0029).
   ...TELEMETRY_ENV_KEYS,
+  // MCP Tasks (ADR-0030, experimental).
+  'MB_TASKS',
 ] as const;
 
 /** Names the `admin` commands read: serve's (local mode opens the same database) and the remote target. */
@@ -95,6 +97,8 @@ export interface ServeConfig {
   /** Self-monitoring (ADR-0029): absent when off. */
   readonly telemetry?: TelemetrySettings;
   readonly endpointOverride: string | undefined;
+  /** `MB_TASKS` (default false): offer MCP Tasks (ADR-0030, experimental). */
+  readonly tasks: boolean;
   /** Reverse proxies whose X-Forwarded-For is believed (MB_TRUSTED_PROXIES). Empty: the socket address only. */
   readonly trustedProxies: readonly Cidr[];
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
@@ -250,6 +254,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     app,
     ...(options.mode === 'serve' ? telemetryFrom(env) : {}),
     endpointOverride,
+    tasks: flag('MB_TASKS', env['MB_TASKS']),
     trustedProxies: parseTrustedProxies(list(env['MB_TRUSTED_PROXIES']) ?? []),
     logLevel: oneOf('MB_LOG_LEVEL', env['MB_LOG_LEVEL'], ['debug', 'info', 'warn', 'error'] as const, 'info'),
   };

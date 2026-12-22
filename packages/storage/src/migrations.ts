@@ -380,6 +380,32 @@ export const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX quota_usage_day ON quota_usage (day)`,
     ],
   },
+  {
+    // ADR-0030: MCP task records. Short-lived (they expire within minutes), never exported; the result is sealed with
+    // the master key. No foreign key: every read joins nothing and filters on the owner's ids, which a deleted row of
+    // theirs can no longer present; the purge removes the rest.
+    version: 7,
+    statements: [
+      `CREATE TABLE tasks (
+        id TEXT PRIMARY KEY NOT NULL,
+        user_id TEXT NOT NULL,
+        token_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL,
+        grant_id TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('working','completed','failed','cancelled')),
+        status_message TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        lease_expires_at INTEGER NOT NULL,
+        result TEXT
+      )`,
+      `CREATE INDEX tasks_user ON tasks (user_id, status)`,
+      `CREATE INDEX tasks_expiry ON tasks (expires_at)`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

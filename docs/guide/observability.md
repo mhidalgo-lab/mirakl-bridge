@@ -73,7 +73,11 @@ unknown tools), prompts, resources, the panel, the admin API and scheduled jobs.
 
 - Plain `http` is accepted only to loopback. A collector reached over a network, a Docker Compose service such as
   `http://otel-collector:4318` included, needs `https` (or a sidecar that shares the server's loopback).
-- Refused requests (authentication, rate limits, unknown tools) are not counted; the audit log has them.
+- Refused requests (authentication, rate limits, quotas, unknown tools) are not counted; the audit log has them.
+- A call that runs as an [MCP Task](../adr/0030-mcp-tasks.md) is recorded once, when its work ends, with the outcome the
+  tool returned. A report that is cancelled or runs out of time while reading can still answer with notes about the
+  missing sections, and is then `ok`, as in the audit log.
+- A call answered from the [query cache](../adr/0025-query-cache.md) shows no upstream request for what was cached.
 
 ## When the collector is slow or away
 

@@ -64,6 +64,8 @@ export async function panel(
     clientMetadataFetch?: NonNullable<Parameters<typeof harness>[0]>['clientMetadataFetch'];
     /** A storage to use instead of a fresh in-memory one (to count queries). */
     storage?: NonNullable<Parameters<typeof harness>[0]>['storage'];
+    /** Other harness options (the upstream fetch, tasks). */
+    harness?: Pick<NonNullable<Parameters<typeof harness>[0]>, 'fetch' | 'tasks'>;
   } = {},
 ): Promise<Panel> {
   let h!: Harness;
@@ -72,6 +74,7 @@ export async function panel(
   h = await harness({
     config: { testMode: true, identity, ...options.config },
     identityFetch: idp.fetch,
+    ...options.harness,
     ...(options.pages === undefined ? {} : { pages: options.pages }),
     ...(options.clientAddress === undefined ? {} : { clientAddress: options.clientAddress }),
     ...(options.fake === undefined ? {} : { fake: options.fake }),

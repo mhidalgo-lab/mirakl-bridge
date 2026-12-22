@@ -9,6 +9,7 @@ import {
   buildMcpServer,
   CORE_TOOLS,
   type Connection,
+  createBudget,
   createLogger,
   createOtlpExporter,
   ErrorCode,
@@ -19,6 +20,7 @@ import {
   newTelemetryTally,
   type OtlpExporter,
   parseTelemetrySettings,
+  QueryCache,
   type TelemetryObserver,
   type ToolContext,
   type ToolRecord,
@@ -431,6 +433,41 @@ describe('nothing sensitive leaves (every tool, hostile marketplace)', () => {
       expect.arrayContaining(['PUT', 'POST']),
     );
     assertClean(c.exports);
+  });
+});
+
+describe('the query cache (ADR-0025)', () => {
+  it('is not counted: a call answered from it has no upstream request', async () => {
+    const c = collector();
+    const exporter = exporterFor(c.fetch);
+    const fake = new FakeMirakl();
+    const base = testContext({ fetch: fake.fetch });
+    const services = {
+      ...base.services,
+      queryCache: new QueryCache({ clock: { now: () => Date.now() } }),
+    };
+    const mcp = buildMcpServer({
+      tools: CORE_TOOLS,
+      contextFor: () => ({ ...base, services, budget: createBudget(base.limits.callBudget) }),
+      telemetry: exporter.observer,
+    });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await mcp.connect(b);
+    const client = new Client({ name: 't', version: '0' });
+    await client.connect(a);
+    for (let i = 0; i < 2; i++)
+      await client.callTool({ name: 'list_reference_data', arguments: { kind: 'reasons' } });
+    await exporter.flush();
+    expect(fake.apiRequests).toHaveLength(1);
+    const spans = spansOf(c.exports);
+    expect(spans.filter((s: { kind: number }) => s.kind === 3)).toHaveLength(1);
+    expect(
+      spans
+        .filter((s: { kind: number }) => s.kind === 2)
+        .map((s: Parameters<typeof attributesOf>[0]) =>
+          Number(attributesOf(s)['mirakl_bridge.upstream.requests']),
+        ),
+    ).toEqual([1, 0]);
   });
 });
 
