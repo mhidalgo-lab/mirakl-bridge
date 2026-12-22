@@ -18,6 +18,7 @@ import type { Role } from './mirakl/connection.ts';
 import { envelopeRenderer, newEnvelopeId } from './output/envelope.ts';
 import { completeConnection, completeShop } from './prompt-completion.ts';
 import { availablePrompts } from './prompts.ts';
+import { createCallCache } from './query-cache.ts';
 import { resourcesFor } from './resources.ts';
 import type { TelemetryObserver, ToolOutcome, UpstreamRecord } from './telemetry/types.ts';
 import { annotationsFor, type ToolDefinition, type ToolOutput } from './tool.ts';
@@ -82,6 +83,11 @@ export interface BuildServerOptions {
   readonly budgetReason?: string;
   /** Host text for `whoami`: how to be served tools that composites read through (ToolGrants.toolsAdvice). */
   readonly toolsAdvice?: string;
+  /**
+   * Set by a host that refuses this request's tool call before it runs (a quota, ADR-0028): every tool answers this
+   * error, nothing runs, and `onToolCall` is not called (the host audits the refusal itself).
+   */
+  readonly callRefusal?: { readonly error: MbError; readonly requestId: string };
   /**
    * The one JSON-RPC request this server will answer (HTTP, stateless: one message per request). Only what that
    * method can reach is registered, which saves the CPU of building the rest (P3-13). Absent: everything.
@@ -281,6 +287,7 @@ export function buildMcpServer({
   hiddenByBudget = [],
   budgetReason,
   toolsAdvice,
+  callRefusal,
   scope,
   sessionful = false,
 }: BuildServerOptions): McpServer {
@@ -320,6 +327,7 @@ export function buildMcpServer({
         annotations: annotationsFor(def),
       },
       async (input: unknown, sdk?: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
+        if (callRefusal !== undefined) return toToolErrorResult(callRefusal.error, callRefusal.requestId);
         let ctx: ToolContext;
         const upstream: UpstreamRecord[] = [];
         const measure = (
@@ -347,8 +355,10 @@ export function buildMcpServer({
         };
         try {
           const round = writeRoundOf(server, sdk, sessionful);
+          const base = contextFor();
           ctx = freezeContext({
-            ...contextFor(),
+            ...base,
+            ...(base.services.queryCache === undefined ? {} : { cacheUse: createCallCache() }),
             grantedTools: granted,
             grants,
             clientElicitation: { form: round.canElicitForm, url: round.canElicitUrl },

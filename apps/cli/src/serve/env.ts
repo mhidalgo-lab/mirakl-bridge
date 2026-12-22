@@ -54,6 +54,7 @@ export const SERVE_ENV_KEYS = [
   'MB_TEST_ENDPOINT',
   'MB_CALL_BUDGET',
   'MB_CONCURRENCY',
+  'MB_CACHE',
   'MB_LIMITS_DEFAULT_ROWS',
   'MB_LIMITS_MAX_ROWS',
   'MB_LIMITS_RESPONSE_BYTES',
@@ -239,6 +240,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     ...(identity === undefined ? {} : { identity }),
     ...(oauth === undefined ? {} : { oauth }),
     writes: writesFrom(env),
+    cache: flag('MB_CACHE', env['MB_CACHE']),
   };
   return {
     database: (env['MB_DATABASE'] as string).trim(),

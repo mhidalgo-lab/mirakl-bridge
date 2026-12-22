@@ -13,6 +13,8 @@ import {
   MbError,
   newRequestId,
   noRedirects,
+  QueryCache,
+  type QuotaStatus,
   type SharedServices,
   type ToolContext,
   TtlCache,
@@ -26,6 +28,14 @@ import type { AppDeps } from './deps.ts';
 export function createSharedServices(deps: AppDeps): SharedServices {
   return {
     fetch: noRedirects(deps.fetch),
+    ...(deps.config.cache === true
+      ? {
+          queryCache: new QueryCache({
+            clock: deps.clock,
+            ...(deps.sharedCache === undefined ? {} : { shared: deps.sharedCache }),
+          }),
+        }
+      : {}),
     limiters:
       deps.queueAcrossRequests === false ? UNQUEUED_LIMITERS : new LimiterPool(deps.config.concurrency),
     metadataCache: new TtlCache<unknown>({ max: 500, ttlMs: 10 * 60_000, clock: deps.clock }),
@@ -87,6 +97,7 @@ export function toolContext(
     readonly signal?: AbortSignal;
     readonly callerKey?: string;
     readonly writes?: WriteApprovals;
+    readonly quota?: readonly QuotaStatus[];
   } = {},
 ): ToolContext {
   return {
@@ -102,6 +113,7 @@ export function toolContext(
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.callerKey === undefined ? {} : { callerKey: options.callerKey }),
     ...(options.writes === undefined ? {} : { writes: options.writes }),
+    ...(options.quota === undefined ? {} : { quota: options.quota }),
     ...(deps.endpointOverride === undefined ? {} : { endpointOverride: deps.endpointOverride }),
   };
 }

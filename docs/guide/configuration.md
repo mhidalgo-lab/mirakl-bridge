@@ -7,7 +7,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MB_URL` | (required) | Instance address, e.g. `https://your-marketplace.mirakl.net` (`/api` is added). Without it the server starts in setup mode with only `whoami`. |
+| `MB_URL` | (required) | Instance address, e.g. `https://your-marketplace.mirakl.net` (`/api` is added). Without it, or without any credential, the server starts in setup mode with only `whoami`. |
 | `MB_API_KEY` | | A shop (seller) API key, or an existing operator API key with `MB_ROLE=operator` (Mirakl has deprecated operator keys; prefer `MB_TOKEN` or OAuth). Sent as the `Authorization` header. |
 | `MB_TOKEN` | | An operator API token, sent as `Authorization: Bearer …`. |
 | `MB_OAUTH_CLIENT_ID` / `MB_OAUTH_CLIENT_SECRET` | | An operator OAuth client (client credentials). The token is fetched and cached for you. |
@@ -25,6 +25,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_GROUPS` | `core,orders,offers,shops,catalog,imports,diagnostics,messages,reports` (plus `accounting` and `writes` when a connection turns them on) | Comma-separated tool groups to offer. `writes` cannot be listed here: it follows `MB_WRITES`. |
 | `MB_CALL_BUDGET` | `20` | Most Mirakl requests one tool call may make (max 100). Tools that need more are hidden. |
 | `MB_CONCURRENCY` | `3` | Parallel requests per credential (max 25). Keep it low: Mirakl limits call frequency per API. |
+| `MB_CACHE` | `false` | `true` turns on the query cache. See "Query cache" below. |
 | `MB_LIMITS_DEFAULT_ROWS` / `MB_LIMITS_MAX_ROWS` | `20` / `100` | Rows per call when `limit` is not given / at most. |
 | `MB_LIMITS_RESPONSE_BYTES` | 4 MiB | Largest upstream response read. |
 | `MB_LIMITS_TIMEOUT_MS` | `20000` | Per-request timeout. |
@@ -42,6 +43,41 @@ control OAuth for MCP clients (people connecting claude.ai, the mobile apps and 
 unrelated to the `MB_OAUTH_CLIENT_ID`, `MB_OAUTH_CLIENT_SECRET` and `MB_OAUTH_TOKEN_URL` above, which are the
 operator's client credentials for Mirakl itself. The local stdio server rejects the two team-server names. See
 [Connecting with OAuth](oauth.md#settings).
+
+## Keys in the OS keychain
+
+Instead of writing a key into your MCP client's configuration file, keep it in the macOS Keychain, the Windows
+Credential Manager or the Linux Secret Service, and write only its name there (ADR-0027).
+
+```sh
+npx -y mirakl-bridge keychain store harbor-shop --url https://harbor-lane.mirakl.net   # asks for the key, hidden
+npx -y mirakl-bridge keychain check harbor-shop                                        # never prints the key
+npx -y mirakl-bridge keychain delete harbor-shop
+```
+
+Then, in the client's `env` block:
+
+```json
+{ "MB_URL": "https://harbor-lane.mirakl.net", "MB_API_KEY": "keychain:harbor-shop" }
+```
+
+- `--kind token` for `MB_TOKEN`; `--kind oauth-client-secret` for `MB_OAUTH_CLIENT_SECRET`, with `--token-url` when the
+  token endpoint is not the production one. The client id stays in the configuration.
+- In an `MB_CONFIG` file write `apiKey: keychain:harbor-shop` (also `token` and `oauth.clientSecret`), or put
+  `keychain:harbor-shop` in the variable a `${NAME}` refers to.
+- A stored key works only with the instance, kind and token URL it was stored for. A configuration that points anywhere
+  else stops at startup, and so does a reference combined with `MB_TEST_ENDPOINT`. To move a key, store it again.
+- The secret can be piped (`printf '%s\n' "$KEY" | mirakl-bridge keychain store ...`) or read from a variable
+  (`--secret-env NAME`). It is never accepted on the command line. A secret of more than about 1,700 characters does not
+  fit.
+- What it protects: the key is no longer in a file that gets copied or committed. It does not protect against other
+  programs running as you, which can ask the same store.
+
+| System | Needs |
+|---|---|
+| macOS | Nothing. Over SSH run `security unlock-keychain` first. |
+| Windows | Windows PowerShell (part of Windows), not restricted by policy. |
+| Linux | `secret-tool` (`libsecret-tools` on Debian and Ubuntu) and a running keyring (GNOME Keyring, KWallet) on a D-Bus session. Headless servers, containers and most WSL setups have none: use variables there. |
 
 ## Several connections (YAML)
 
@@ -71,8 +107,23 @@ callBudget: 20
 ```
 
 Start with `MB_CONFIG=/path/mirakl-bridge.yaml` and the referenced variables set. Tools take `connection` to pick
-one; `whoami` lists them. A literal secret in the file is refused, and `MB_URL`/credential variables cannot be mixed
+one; `whoami` lists them. A literal secret in the file is refused (a `keychain:` name is not a secret), and `MB_URL`/credential variables cannot be mixed
 with `MB_CONFIG`.
+
+## Query cache
+
+Off unless `MB_CACHE=true` ([ADR-0025](../adr/0025-query-cache.md)). It reuses, per credential, answers that change
+rarely: platform reference data (10 minutes), hierarchies, attributes and value lists (5 minutes) and the shop list (2
+minutes). Orders, offers, messages, customer data, imports, accounting and writes are never cached, and `whoami` and the
+write tools always ask Mirakl.
+
+A result that used cached data says so in a note, with the age of the oldest data, and in
+`_meta["mirakl-bridge/result"].cache` (`hits`, `ageSeconds`). Cached data spends no call budget. There is no argument to
+skip the cache: if someone is changing the catalog or shops and needs every read to be current, leave it off. A key
+revoked in Mirakl can still be answered from the cache until the entry expires.
+
+The same setting works on the team server. On a Worker behind a custom domain the cache is also shared between isolates
+of one Cloudflare location through the Cache API; on a `workers.dev` address that API does nothing.
 
 ## Customer personal data
 
@@ -128,3 +179,23 @@ writes are allowed per rolling day for the process, and every proposal, approval
 
 `npx -y mirakl-bridge doctor` loads the configuration, prints each connection (never the secret) and checks it with
 one health call and one authenticated read.
+
+Two more checks, each on its own:
+
+```sh
+npx -y mirakl-bridge doctor --clients
+```
+
+reads the configuration files of MCP clients in their usual places (and `.mcp.json`, `.vscode/`, `.cursor/`, `.codex/`,
+`.devin/`, `.gemini/`, `.zed/` in the current folder) and reports, for the entries that run mirakl-bridge or point at a
+team server: broken files, unknown or deprecated settings, conflicting settings, keys and tokens written in the file and
+unsafe addresses. It only reads, uses no network and prints no value from a file. It exits 1 when it finds a problem.
+
+```sh
+DEVICE_TOKEN=... npx -y mirakl-bridge doctor --server https://<server>/w/<workspace>/mcp --secret-env DEVICE_TOKEN
+```
+
+reports the server's health, TLS, OAuth metadata, whether the device token works and how many tools it offers. Without
+`--secret-env` (or `--secret-stdin`) only the server is checked. The token is never an argument, and no redirect is
+followed. A workspace in pass-through mode also needs your Mirakl key, which `doctor` does not send.
+

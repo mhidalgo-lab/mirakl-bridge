@@ -73,7 +73,7 @@ Options: `--public-url URL`, `--name NAME` (Worker name), `--database NAME`, `--
 binding `LIMITER`, see [ADR-0020](../adr/0020-worker-limits.md)); it needs a Workers plan that includes Durable Objects.
 
 Settings that are not secrets (`MB_ALLOWED_INSTANCE_DOMAINS`, `MB_AUDIT_RETENTION_DAYS`, `MB_PASS_THROUGH`, the
-`MB_LIMITS_*` family; the full list is in [ADR-0019](../adr/0019-worker-contracts.md)) go in the `vars` of
+`MB_LIMITS_*` family, `MB_CACHE`; the full list is in [ADR-0019](../adr/0019-worker-contracts.md)) go in the `vars` of
 `apps/worker/wrangler.deploy.jsonc`; setup keeps what you add there when it runs again. Run
 `pnpm --filter @mirakl-bridge/worker exec wrangler deploy --config wrangler.deploy.jsonc` to apply a change.
 

@@ -45,10 +45,22 @@ endpoint is the operator's configuration, so a private address is allowed (a col
 its export to `waitUntil` (delta temporality); the isolate keeps only the count of dropped items and whether the last
 export failed.
 
-**Worker limits (amends ADR-0020).** One invocation may now make 3 more subrequests (one per signal). They are
-reserved in both derivations whether or not telemetry is on, so switching it on never changes which tools are served.
-The results do not change: Free stays at 5 upstream requests per call and 4 for a write tool, Paid at its values.
-The CPU cost of encoding is not part of the derivation and is not measured on a deployed Worker.
+**Worker limits (amends ADR-0020).** Each signal is at most one subrequest per invocation. Telemetry draws only from
+the plan preset's `spareSubrequests`, what the heaviest call leaves unused (2 on Free), so it never lowers the call
+budget or hides a tool. It is served first, in the order traces, metrics, logs; the query cache (ADR-0025) gets what is
+left, and all of it when telemetry is off:
+
+| Signals asked for | Free: sent | Free: cache calls | Paid: sent | Paid: cache calls |
+|---|---|---|---|---|
+| none (telemetry off) | - | 2 | - | 20 |
+| one | that one | 1 | that one | 20 |
+| two | both | 0 | both | 20 |
+| all three (default) | traces, metrics | 0 | all three | 20 |
+
+So a Free Worker does not send log records unless `MB_OTEL_SIGNALS` leaves out traces or metrics, and warns about it
+at boot; a failed call's span carries the same code. With telemetry and `MB_CACHE` both on, a Free Worker with two
+signals keeps no cache calls, so answers are cached in each isolate only. The CPU cost of encoding is not part of the
+derivation and is not measured on a deployed Worker.
 
 ## Consequences
 

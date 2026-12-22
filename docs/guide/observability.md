@@ -25,8 +25,10 @@ environment for other software never switch telemetry on, change where it goes o
 - **serve:** set them in the server's environment. The last records are sent on shutdown.
 - **Worker:** set `MB_OTEL` and `MB_OTEL_ENDPOINT` as `vars`, and `MB_OTEL_HEADERS` with
   `wrangler secret put MB_OTEL_HEADERS`. After a request that called a tool, the Worker sends at most one request per
-  signal through `waitUntil`; they count as subrequests and are included in the plan presets. They also use some CPU
-  time, which has not been measured on a deployed Free-plan Worker: if you hit the limit, send fewer signals.
+  signal through `waitUntil`. They count as subrequests: the Free preset has room for two, so with all three signals
+  asked for it sends traces and metrics and no log records, and telemetry is served before the query cache
+  ([limits](cloudflare-limits.md#telemetry)). They also use some CPU time, which has not been measured on a deployed
+  Free-plan Worker: if you hit the limit, send fewer signals.
 
 The exporter speaks OTLP/HTTP with JSON encoding (not gRPC, not protobuf), so the receiver must accept
 `application/json`; the OpenTelemetry Collector's `otlp` receiver does.

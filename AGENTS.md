@@ -13,7 +13,7 @@ Rules for anyone changing this repository, human or coding agent. They hold unle
 | `packages/auth` | Secret sealing (envelope encryption), master keys, device and admin tokens, the permission resolver. **Web runtime only.** |
 | `packages/http-app` | The Hono app of the team server: MCP endpoints, token auth, limits, audit, pass-through, admin API, sign-in, sessions and panel routes. **Web runtime only.** |
 | `packages/admin-ui` | The panel's rendering: Hono JSX components, auth pages, CSS and JS assets, CSP. Renders only. **Web runtime only.** `docs/dev/admin-ui.md` |
-| `apps/cli` | `mirakl-bridge`, the published npm package: config, stdio, `doctor`, snippets, `serve`, `admin`. Bundles the packages above. |
+| `apps/cli` | `mirakl-bridge`, the published npm package: config, stdio, `doctor`, snippets, `keychain`, `serve`, `admin`. Bundles the packages above. |
 | `apps/worker` | The team server on Cloudflare Workers + D1 (ADR-0019); its tests run under workerd (`--project worker`). Not published to npm. |
 | `plugins/mirakl-bridge` | Claude Code plugin: `.mcp.json` (generated), commands, skills. |
 | `docker/` | Dockerfile of the team server image (distroless, non-root, read-only root); `pnpm smoke:docker`. |
@@ -57,9 +57,10 @@ pnpm docs:tools    # regenerate docs/reference/tools.md after changing a tool
 7. **Outbound requests only through `outbound.ts`**, only to the configured instance and the Mirakl authentication
    server (or a loopback test endpoint). No redirects followed; responses capped before parsing. There are two other
    outbound paths, both in `packages/auth`: the identity fetch of sign-in, only to the enabled identity providers
-   (ADR-0022), and the client-metadata fetch of OAuth, only for a signed-in person, https only (ADR-0023). One more,
-   in core and off unless `MB_OTEL=true`: telemetry export, only to the configured collector, https (loopback http
-   allowed), bounded and dropped on failure, carrying only allow-listed names and numbers (ADR-0029).
+   (ADR-0022), and the client-metadata fetch of OAuth, only for a signed-in person, https only (ADR-0023). The CLI also
+   calls a team server the person names (`admin --remote`; `doctor --server`, ADR-0034), with the same function. One
+   more, in core and off unless `MB_OTEL=true`: telemetry export, only to the configured collector, https (loopback
+   http allowed), bounded and dropped on failure, carrying only allow-listed names and numbers (ADR-0029).
 8. **Declared cost is a ceiling** (ADR-0009). A tool's `cost` is the most upstream requests one call can make
    (retries and OAuth token exchanges spend the budget but are not counted in it); tests assert it.
 9. **Writes are opt-in and approved by a person** (ADR-0024, superseding ADR-0010 for its operations). Only the

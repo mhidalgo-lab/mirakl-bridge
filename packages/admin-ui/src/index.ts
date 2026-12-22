@@ -146,6 +146,7 @@ export {
   WRITES_FIELD,
 } from './screens/oauth.tsx';
 export * from './screens/people.tsx';
+export { type QuotaValues, quotaPages, type UsageRow } from './screens/quotas.tsx';
 export * as resources from './screens/resources.tsx';
 export {
   CLIENT_IDS,

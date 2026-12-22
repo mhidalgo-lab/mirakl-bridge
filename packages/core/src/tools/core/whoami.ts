@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
-import type { ToolContext } from '../../context.ts';
+import type { QuotaStatus, ToolContext } from '../../context.ts';
 import { isMbError } from '../../errors.ts';
 import { compositeGaps, NO_GRANTS } from '../../grants.ts';
 import { callMirakl } from '../../mirakl/client.ts';
@@ -21,6 +21,30 @@ const input = z.object({
     .default(true)
     .describe('true: check the connection with two small reads (health, then one authenticated read).'),
 });
+
+const QUOTA_WORDS = { calls: 'tool calls', upstream: 'Mirakl requests' } as const;
+
+/** The caller's quotas in our words, this call counted (with its declared upstream cost until it ends). */
+function describeQuota(quota: readonly QuotaStatus[]): {
+  note: string;
+  structured: Record<string, unknown>[];
+} {
+  const at = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
+  const parts = quota.map(
+    (q) =>
+      `${q.remaining} of ${q.limit} ${QUOTA_WORDS[q.metric]} left this ${q.period} (resets ${at(q.resetsAt)})`,
+  );
+  return {
+    note: `Your quota on this server: ${parts.join('; ')}. This call is counted, with up to its declared Mirakl requests.`,
+    structured: quota.map((q) => ({
+      metric: q.metric,
+      period: q.period,
+      limit: q.limit,
+      remaining: q.remaining,
+      resetsAt: at(q.resetsAt),
+    })),
+  };
+}
 
 /** The write pipeline as `whoami` explains it, in our words: no upstream request. */
 async function describeWrites(
@@ -106,7 +130,7 @@ export const whoami: ToolDefinition = defineTool({
           const state = str(a['shop_state']);
           if (state !== undefined && /^[A-Z_]{1,20}$/.test(state)) steps['shopState'] = state;
         } else {
-          await callMirakl(ctx, conn, SHOPS, { query: { max: 1 } });
+          await callMirakl(ctx, conn, SHOPS, { query: { max: 1 } }, { fresh: true });
           steps['authenticated'] = 'ok';
         }
         check = { status: 'ok', ...steps };
@@ -131,6 +155,9 @@ export const whoami: ToolDefinition = defineTool({
     }
     const writesInfo = ctx.writes === undefined ? undefined : await describeWrites(ctx, ctx.writes);
     if (writesInfo !== undefined) notes.push(writesInfo.note);
+    const quotaInfo =
+      ctx.quota === undefined || ctx.quota.length === 0 ? undefined : describeQuota(ctx.quota);
+    if (quotaInfo !== undefined) notes.push(quotaInfo.note);
     const connections = ctx.connections.all().map((c) => ({
       name: c.name,
       instance: c.apiBase,
@@ -170,6 +197,7 @@ export const whoami: ToolDefinition = defineTool({
         compositeGaps: gaps,
         hiddenByBudget: [...grants.hiddenByBudget],
         ...(writesInfo === undefined ? {} : { writes: writesInfo.structured }),
+        ...(quotaInfo === undefined ? {} : { quota: quotaInfo.structured }),
         ...(grants.budgetReason === undefined ? {} : { budgetReason: grants.budgetReason }),
       },
     });

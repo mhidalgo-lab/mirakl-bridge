@@ -2,6 +2,7 @@
 // Request shapes of the admin API. Every object is strict (unknown keys are refused). Our own refinements carry
 // messages that never contain input.
 import { MAX_SHOP_ALLOWLIST, TOOL_GROUPS } from '@mirakl-bridge/core';
+import { MAX_QUOTA } from '@mirakl-bridge/storage';
 import { z } from 'zod';
 
 const NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -50,6 +51,20 @@ const shopIds = z
   .max(MAX_SHOP_ALLOWLIST)
   .refine((l) => new Set(l).size === l.length, { message: 'must not repeat a shop' });
 const locale = z.string().refine((s) => LOCALE_RE.test(s), { message: 'must look like en_US' });
+
+// Quotas (ADR-0028), field by field: in a change, a field left out is kept and `null` removes it.
+const quota = z.number().int().min(1).max(MAX_QUOTA);
+const quotaObject = <S extends z.ZodType>(value: S) =>
+  z.strictObject({
+    callsPerDay: value.optional(),
+    callsPerMonth: value.optional(),
+    upstreamPerDay: value.optional(),
+    upstreamPerMonth: value.optional(),
+  });
+/** A grant may also lift the workspace's default for one person. */
+const grantQuota = z.union([quota, z.literal('unlimited')], {
+  error: 'must be a whole number from 1, or "unlimited"',
+});
 
 // ---- bodies ---------------------------------------------------------------------------------------------------
 
@@ -119,6 +134,7 @@ export const WorkspaceCreate = z.strictObject({
   writesExperimental: z.boolean().default(false),
   approvalPolicy: z.enum(['panel', 'client']).default('panel'),
   locale: locale.optional(),
+  quotas: quotaObject(quota).optional(),
 });
 
 /** The panel and the REST API accept the same shape (all three modes). */
@@ -134,6 +150,7 @@ export const WorkspacePatch = z
     writesExperimental: z.boolean().optional(),
     approvalPolicy: z.enum(['panel', 'client']).optional(),
     locale: locale.optional(),
+    quotas: quotaObject(quota.nullable()).optional(),
   })
   .refine((o) => Object.keys(o).length > 0, { message: 'send at least one field to change' });
 
@@ -145,6 +162,7 @@ export const GrantCreate = z.strictObject({
   accounting: z.boolean().default(false),
   writes: z.boolean().default(false),
   shopIds: shopIds.optional(),
+  quotas: quotaObject(grantQuota).optional(),
 });
 
 export const GrantPatch = z
@@ -155,6 +173,7 @@ export const GrantPatch = z
     writes: z.boolean().optional(),
     /** `null` clears the allowlist (every shop). */
     shopIds: shopIds.nullable().optional(),
+    quotas: quotaObject(grantQuota.nullable()).optional(),
   })
   .refine((o) => Object.keys(o).length > 0, { message: 'send at least one field to change' });
 

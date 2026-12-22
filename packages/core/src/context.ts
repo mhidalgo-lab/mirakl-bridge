@@ -8,6 +8,7 @@ import type { ToolGrants } from './grants.ts';
 import type { Logger } from './logger.ts';
 import type { ConnectionSet } from './mirakl/connection.ts';
 import type { FetchLike } from './outbound.ts';
+import type { CallCache, QueryCache } from './query-cache.ts';
 import type { UpstreamRecorder } from './telemetry/types.ts';
 import type { WriteApprovals } from './writes/types.ts';
 
@@ -122,8 +123,8 @@ export interface UpstreamGate {
   backoff(credentialId: string, operationCode: string, retryAfterMs: number | undefined): Promise<void>;
 }
 
-/** Process-lifetime services a host owns and shares across calls. They hold counters and cached metadata, never
- * request data or results. */
+/** Process-lifetime services a host owns and shares across calls. They hold counters and completed cached answers
+ * keyed by credential, never request data. */
 export interface SharedServices {
   readonly fetch: FetchLike;
   readonly limiters: LimiterSource;
@@ -131,8 +132,20 @@ export interface SharedServices {
   readonly metadataCache: TtlCache<unknown>;
   /** OAuth access tokens, keyed by credential id; completed tokens only (auth.ts). */
   readonly tokenCache: TtlCache<string>;
+  /** The query cache (ADR-0025); absent: it is off (`MB_CACHE`). */
+  readonly queryCache?: QueryCache;
   /** Limits shared with other processes; absent: only the in-process limiter applies. */
   readonly upstreamGate?: UpstreamGate;
+}
+
+/** What is left of one of the caller's quotas after this call was counted (ADR-0028). Numbers only. */
+export interface QuotaStatus {
+  readonly metric: 'calls' | 'upstream';
+  readonly period: 'day' | 'month';
+  readonly limit: number;
+  readonly remaining: number;
+  /** When the UTC period ends and the count starts again, epoch milliseconds. */
+  readonly resetsAt: number;
 }
 
 export interface ToolContext {
@@ -162,6 +175,13 @@ export interface ToolContext {
   readonly writes?: WriteApprovals;
   /** Set by the MCP layer while the call is observed (ADR-0029): upstream requests are reported to it. */
   readonly telemetry?: UpstreamRecorder;
+  /**
+   * This call's cache state (ADR-0025). The query cache is used only by a call that has one, so that every answer
+   * taken from it can be reported: credential probes and the write pipeline have none and always ask Mirakl.
+   */
+  readonly cacheUse?: CallCache;
+  /** The host's quotas for this caller, for `whoami` (ADR-0028). Absent: none is set. */
+  readonly quota?: readonly QuotaStatus[];
   /** What this client can show for an approval, filled by the MCP layer on every call (`whoami` reports it). */
   readonly clientElicitation?: { readonly form: boolean; readonly url: boolean };
 }

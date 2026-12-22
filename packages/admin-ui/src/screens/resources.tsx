@@ -26,6 +26,7 @@ import {
 } from '../components.tsx';
 import type { FlashMessage } from '../flash.ts';
 import { localHref } from '../href.ts';
+import { QuotaForm, type QuotaValues } from './quotas.tsx';
 
 interface Common {
   readonly user: LayoutUser;
@@ -589,6 +590,7 @@ export interface WorkspaceRow {
   readonly writesExperimental: boolean;
   readonly approvalPolicy: 'panel' | 'client';
   readonly locale?: string | undefined;
+  readonly quotas?: QuotaValues | undefined;
   readonly createdAt: number;
 }
 
@@ -725,6 +727,7 @@ export interface GrantRow {
   readonly accounting: boolean;
   readonly writes: boolean;
   readonly shopIds?: readonly number[] | undefined;
+  readonly quotas?: QuotaValues | undefined;
   readonly createdAt: number;
 }
 
@@ -810,6 +813,10 @@ export function WorkspaceDetailPage(props: WorkspaceDetailProps): Child {
           <Button>Save</Button>
         </Form>
       </section>
+      <QuotaForm action={`${base}/quotas`} csrf={props.user.csrf} values={w.quotas} />
+      <p>
+        <a href={localHref(`${base}/usage`)}>Quota usage</a>
+      </p>
       <section aria-label="Grants">
         <h2>Who can use it</h2>
         <p>
@@ -1016,6 +1023,12 @@ export function GrantEditPage(props: GrantEditProps): Child {
         <ShopFields picker={props.picker} />
         <Button>Save</Button>
       </Form>
+      <QuotaForm
+        action={`${base}/quotas`}
+        csrf={props.user.csrf}
+        values={g.quotas}
+        grant={{ defaults: w.quotas }}
+      />
       <section aria-label="Remove this access">
         <h2>Remove</h2>
         <DangerForm

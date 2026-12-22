@@ -20,8 +20,10 @@ import {
 import { type AppDeps, createApp } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
 import { type D1DriverOptions, openD1Storage } from '@mirakl-bridge/storage-d1';
+import { cacheApiTier } from './cache.ts';
 import { parseWorkerEnv, type WorkerConfig, WorkerConfigError, type WorkerEnv } from './env.ts';
 import { durableGateStore, isLimiterNamespace, LIMITER_BINDING } from './limiter.ts';
+import { optionalShares } from './plans.ts';
 
 export interface WorkerRuntime {
   readonly config: WorkerConfig;
@@ -127,6 +129,20 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
   };
   const limiter = env[LIMITER_BINDING];
   const exactLimiter = isLimiterNamespace(limiter) ? limiter : undefined;
+  // Optional work shares the subrequests the plan leaves spare: telemetry first, the shared cache the rest (ADR-0029).
+  const shares = optionalShares(config.plan, config.telemetry?.signals);
+  const telemetry =
+    config.telemetry === undefined ? undefined : { ...config.telemetry, signals: shares.telemetrySignals };
+  const unsent = config.telemetry?.signals.filter((s) => !shares.telemetrySignals.includes(s)) ?? [];
+  if (unsent.length > 0)
+    logger.warn(
+      `MB_PLAN=${config.plan.name} has room for ${shares.telemetrySignals.length} telemetry exports per request: ${unsent.join(', ')} not sent`,
+    );
+  const sharedCache = config.app.cache === true ? cacheApiTier(config.app.publicUrl, shares) : undefined;
+  if (sharedCache !== undefined && new URL(config.app.publicUrl).hostname.endsWith('.workers.dev'))
+    logger.info(
+      'MB_CACHE is on: the Cache API does nothing on a workers.dev address, so answers are cached in each isolate only',
+    );
   const deps: AppDeps = {
     storage,
     keyring,
@@ -139,15 +155,16 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     ...(config.endpointOverride === undefined ? {} : { endpointOverride: config.endpointOverride }),
     clientAddress,
     queueAcrossRequests: false,
-    ...(config.telemetry === undefined
+    ...(telemetry === undefined
       ? {}
       : {
-          telemetry: requestTelemetry(config.telemetry, {
+          telemetry: requestTelemetry(telemetry, {
             fetch: options.telemetryFetch ?? platformFetch,
             clock: options.clock ?? systemClock,
             logger,
           }),
         }),
+    ...(sharedCache === undefined ? {} : { sharedCache }),
     // A cancelled invocation may never release its lease: let it expire soon after one upstream request could end.
     // Waiting requests poll D1 every 300 ms (each pass is a few queries) for at most 3 s.
     gate: { leaseTtlMs: config.app.limits.requestTimeoutMs + 15_000, pollMs: 300, maxWaitMs: 3_000 },

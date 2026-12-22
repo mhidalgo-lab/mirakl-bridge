@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared limits in SQL (P2-07, L-202): they hold across processes because each decision is one statement or one batch.
 
-import { type LimitStore, type SqlDriver, StorageError } from './types.ts';
+import { type LimitStore, type SqlDriver, type SqlStatement, StorageError } from './types.ts';
 
 const posInt = (n: number, what: string): void => {
   if (!Number.isSafeInteger(n) || n < 1)
@@ -32,7 +32,12 @@ export const LIMIT_TABLES: readonly string[] = [
   )`,
 ];
 
-export function createLimitStore(driver: SqlDriver, newLeaseId: (prefix: string) => string): LimitStore {
+export function createLimitStore(
+  driver: SqlDriver,
+  newLeaseId: (prefix: string) => string,
+  /** More expired rows to delete in the same batch as `purge` (the main database's quota counters, ADR-0028). */
+  alsoPurge?: (now: number, max: number) => SqlStatement,
+): LimitStore {
   const count = async (key: string, now: number): Promise<number> => {
     const rows = await driver.all({
       sql: 'SELECT COUNT(*) AS n FROM limit_leases WHERE key = ? AND expires_at > ?',
@@ -104,6 +109,7 @@ export function createLimitStore(driver: SqlDriver, newLeaseId: (prefix: string)
           sql: 'DELETE FROM limit_backoff WHERE key IN (SELECT key FROM limit_backoff WHERE until <= ? LIMIT ?)',
           params: [now, max],
         },
+        ...(alsoPurge === undefined ? [] : [alsoPurge(now, max)]),
       ]);
       return res.reduce((n, r) => n + r.changes, 0);
     },

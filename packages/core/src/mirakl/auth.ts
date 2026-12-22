@@ -28,6 +28,20 @@ export function tokenEndpoint(ctx: ToolContext, conn: Connection): string | unde
     : `${trimTrailingSlashes(ctx.endpointOverride)}/oauth/token`;
 }
 
+/**
+ * A digest of the credential (its secret included) and `parts`, as hex: the query cache's key (ADR-0025). A replaced or
+ * different key never reads what another one was answered, and the digest reveals nothing.
+ */
+export async function credentialDigest(conn: Connection, parts: readonly string[]): Promise<string> {
+  const material =
+    conn.auth.kind === 'oauth2'
+      ? [conn.auth.kind, conn.auth.clientId, conn.auth.tokenUrl, conn.auth.clientSecret.reveal()]
+      : [conn.auth.kind, conn.auth.secret.reveal()];
+  const bytes = new TextEncoder().encode(JSON.stringify([material, parts]));
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** Forgets a cached token (after a 401, so the next call exchanges again). */
 export function forgetToken(ctx: ToolContext, conn: Connection): void {
   ctx.services.tokenCache.delete(conn.credentialId);
