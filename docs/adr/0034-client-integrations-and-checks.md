@@ -19,8 +19,8 @@ of a workspace, because it is pasted into a shell command. Each format's source 
 
 **Setup mode.** A stdio server with `MB_URL` and no credential at all now starts and serves only the setup `whoami`,
 where it used to exit with a configuration error. Every other setting is checked first, as if a key were there, so another mistake is still fatal. It applies to every stdio user. Nothing is sent anywhere. `doctor` and every other configuration
-mistake behave as before. No new setting. The Claude Code plugin is not
-changed here: it pins the published package, so its part follows the release that has this mode.
+mistake behave as before. The plugin's API key option becomes optional, so that a plugin without a key reaches this
+mode (Claude Code does not start a server whose required option is unset). No new setting.
 
 **`doctor --clients` (P8-04).** Reads the known configuration files of the clients above, per system, plus the project
 files of the folder it runs in, and reports on the entries that run mirakl-bridge or point at a team server: broken
