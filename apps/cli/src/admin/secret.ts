@@ -16,7 +16,7 @@ export interface TtyLike extends NodeJS.ReadableStream {
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
-function readLine(stdin: TtyLike, prompt: (text: string) => void): Promise<string> {
+function readLine(stdin: TtyLike, prompt: (text: string) => void, label: string): Promise<string> {
   const tty = stdin.isTTY === true && typeof stdin.setRawMode === 'function';
   return new Promise((resolve, reject) => {
     let text = '';
@@ -64,39 +64,44 @@ function readLine(stdin: TtyLike, prompt: (text: string) => void): Promise<strin
     stdin.on('end', finish);
     stdin.on('error', fail);
     if (tty) {
-      prompt('Secret (input is hidden): ');
+      prompt(`${label} (input is hidden): `);
       stdin.setRawMode?.(true);
     }
     (stdin as { resume?: () => void }).resume?.();
   });
 }
 
-/** Reads the secret from the source the flags name; refuses when none or both are given. */
+/**
+ * Reads the secret from the source the flags name; refuses when none or both are given. `noun` names it in messages
+ * and in the flags (`--<noun>-stdin`, `--<noun>-env`).
+ */
 export async function readSecret(
   input: SecretInput,
   env: Env,
   stdin: TtyLike | undefined,
   prompt: (text: string) => void,
+  noun: 'secret' | 'passphrase' = 'secret',
 ): Promise<string> {
+  const label = noun === 'secret' ? 'Secret' : 'Passphrase';
   if (input.stdin === true && input.env !== undefined)
-    throw new UsageError('Give the secret with --secret-stdin or --secret-env, not both.');
+    throw new UsageError(`Give the ${noun} with --${noun}-stdin or --${noun}-env, not both.`);
   let value: string | undefined;
   if (input.env !== undefined) {
     if (!ENV_NAME.test(input.env))
-      throw new UsageError('--secret-env takes the NAME of an environment variable, not the secret.');
+      throw new UsageError(`--${noun}-env takes the NAME of an environment variable, not the ${noun}.`);
     value = env[input.env];
     // The argument is not repeated: `--secret-env "$TOKEN"` puts the secret itself there.
     if (value === undefined || value.trim() === '')
       throw new UsageError(
-        '--secret-env: the environment variable it names is not set. It takes the NAME of a variable, not the secret.',
+        `--${noun}-env: the environment variable it names is not set. It takes the NAME of a variable, not the ${noun}.`,
       );
   } else if (input.stdin === true) {
-    if (stdin === undefined) throw new UsageError('--secret-stdin needs standard input.');
-    value = await readLine(stdin, prompt);
-    if (value.trim() === '') throw new UsageError('No secret was read from standard input.');
+    if (stdin === undefined) throw new UsageError(`--${noun}-stdin needs standard input.`);
+    value = await readLine(stdin, prompt, label);
+    if (value.trim() === '') throw new UsageError(`No ${noun} was read from standard input.`);
   } else {
     throw new UsageError(
-      'A secret is needed: pass --secret-stdin (type or pipe it) or --secret-env NAME (read it from that environment variable).',
+      `A ${noun} is needed: pass --${noun}-stdin (type or pipe it) or --${noun}-env NAME (read it from that environment variable).`,
     );
   }
   return value.trim();
