@@ -166,7 +166,8 @@ Notes for Workers:
 
 `MB_PUBLIC_CATALOGUE` set to `"true"` as a `var` serves `/catalogue/mcp`: tool, prompt and reference lists without a
 token, every call refused ([ADR-0032](../adr/0032-public-tool-catalogue.md), and the
-[self-hosting guide](self-hosting.md#public-tool-catalogue)). It makes no D1 query. Its limits are counted per isolate,
+[self-hosting guide](self-hosting.md#public-tool-catalogue)). It makes no D1 query beyond the start
+(a cold isolate still checks its migrations). Its limits are counted per isolate,
 so add the edge limit or a rate limiting rule for `/catalogue/` ([limits](cloudflare-limits.md)): each request still
 counts against the Worker's daily allowance. Off by default.
 

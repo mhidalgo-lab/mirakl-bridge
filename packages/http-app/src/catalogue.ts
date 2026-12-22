@@ -6,7 +6,7 @@
 
 import { CATALOGUE_METHODS, createCatalogueServerFactory, TtlCache } from '@mirakl-bridge/core';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import type { Context } from 'hono';
+import type { Context, Next } from 'hono';
 import type { AppDeps } from './deps.ts';
 import { errorResponse, retryAfterSeconds } from './http.ts';
 import type { AppVariables } from './mcp.ts';
@@ -72,8 +72,22 @@ function createLimiter(clock: AppDeps['clock']) {
   };
 }
 
-export function catalogueRoute(deps: AppDeps) {
+/** Runs before anything reads the body, so every request counts, an oversized one included. */
+export function catalogueRateLimit(deps: AppDeps) {
   const limit = createLimiter(deps.clock);
+  return async (c: Context<{ Variables: AppVariables }>, next: Next): Promise<Response | void> => {
+    const resetAt = limit(clientBucket(deps.clientAddress?.(c.req.raw, c.env)));
+    if (resetAt === undefined) return next();
+    const wait = retryAfterSeconds(resetAt, deps.clock.now());
+    return errorResponse(429, 'MB_RATE_LIMITED', 'Too many requests to the public catalogue.', {
+      hint: `Wait ${wait} s and try again.`,
+      headers: { 'retry-after': String(wait) },
+      fields: { retryAfterSeconds: wait },
+    });
+  };
+}
+
+export function catalogueRoute(deps: AppDeps) {
   const handler = createMcpHandler(createCatalogueServerFactory(), {
     onerror: (error) => deps.logger.debug('catalogue handler error', { error }),
     maxRequestBodySize: CATALOGUE_MAX_BODY_BYTES,
@@ -81,15 +95,6 @@ export function catalogueRoute(deps: AppDeps) {
 
   return async (c: Context<{ Variables: AppVariables }>): Promise<Response> => {
     const req = c.req.raw;
-    const resetAt = limit(clientBucket(deps.clientAddress?.(req, c.env)));
-    if (resetAt !== undefined) {
-      const wait = retryAfterSeconds(resetAt, deps.clock.now());
-      return errorResponse(429, 'MB_RATE_LIMITED', 'Too many requests to the public catalogue.', {
-        hint: `Wait ${wait} s and try again.`,
-        headers: { 'retry-after': String(wait) },
-        fields: { retryAfterSeconds: wait },
-      });
-    }
     if (req.method !== 'POST')
       return errorResponse(405, 'MB_INPUT_INVALID', 'This endpoint takes POST requests only.', {
         headers: { allow: 'POST' },

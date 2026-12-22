@@ -5,7 +5,6 @@
 import { Server, type StandardSchemaWithJSON } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
 import { availablePrompts } from './prompts.ts';
-import { ToolRegistry } from './registry.ts';
 import { resourcesFor } from './resources.ts';
 import { advertisedSchema, DEFAULT_SERVER_INFO } from './server.ts';
 import { annotationsFor, DEFAULT_GROUPS, type ToolDefinition } from './tool.ts';
@@ -30,9 +29,8 @@ export const CATALOGUE_INSTRUCTIONS =
  * named: they are opt-in, so whether a deployment has them is a fact about that deployment.
  */
 export function catalogueTools(): readonly ToolDefinition[] {
-  const registry = new ToolRegistry();
-  for (const tool of CORE_TOOLS) registry.register(tool);
-  return Object.freeze(registry.select({ groups: DEFAULT_GROUPS }));
+  // Filtered directly: registering would convert every input schema again on a cold isolate.
+  return Object.freeze(CORE_TOOLS.filter((t) => t.kind === 'read' && DEFAULT_GROUPS.includes(t.group)));
 }
 
 const HOUR_MS = 3_600_000;

@@ -8,7 +8,7 @@ import { isLoopbackEndpoint } from '@mirakl-bridge/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { adminApi, bootstrapPage } from './admin/index.ts';
-import { CATALOGUE_MAX_BODY_BYTES, CATALOGUE_PATH, catalogueRoute } from './catalogue.ts';
+import { CATALOGUE_MAX_BODY_BYTES, CATALOGUE_PATH, catalogueRateLimit, catalogueRoute } from './catalogue.ts';
 import { HttpCode } from './codes.ts';
 import type { AppDeps } from './deps.ts';
 import { errorResponse } from './http.ts';
@@ -83,23 +83,24 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
     }
   });
 
-  // Request body cap, enforced while the body is read.
-  app.use(
-    '*',
-    bodyLimit({
-      maxSize: deps.config.maxRequestBytes,
-      onError: () =>
-        errorResponse(413, HttpCode.PayloadTooLarge, 'The request is larger than this server accepts.', {
-          hint: 'Send a smaller request.',
-        }),
-    }),
-  );
+  // Request body cap, enforced while the body is read. The public catalogue, when on, is left out: it has a smaller
+  // cap of its own behind its rate limiter (below), and this one would buffer up to 1 MiB before either.
+  const bodyCap = bodyLimit({
+    maxSize: deps.config.maxRequestBytes,
+    onError: () =>
+      errorResponse(413, HttpCode.PayloadTooLarge, 'The request is larger than this server accepts.', {
+        hint: 'Send a smaller request.',
+      }),
+  });
+  app.use('*', (c, next) => (publicCatalogue && c.req.path === CATALOGUE_PATH ? next() : bodyCap(c, next)));
 
   app.get('/healthz', (c) => c.text('ok'));
   // Not mounted when off, so the path answers like any unknown one (ADR-0032).
   if (publicCatalogue) {
+    // The rate limiter first, so a refused request has none of its body read; then the cap.
     app.use(
       CATALOGUE_PATH,
+      catalogueRateLimit(deps),
       bodyLimit({
         maxSize: CATALOGUE_MAX_BODY_BYTES,
         onError: () =>

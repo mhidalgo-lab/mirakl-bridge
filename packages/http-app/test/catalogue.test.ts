@@ -2,12 +2,12 @@
 // The public tool catalogue (ADR-0032, T70, T71): no credential in, no call out, no storage, nothing about the
 // deployment.
 
-import { CORE_TOOLS, catalogueTools } from '@mirakl-bridge/core';
+import { CORE_TOOLS, catalogueTools, DEFAULT_GROUPS, ToolRegistry } from '@mirakl-bridge/core';
 import { openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 import { CATALOGUE_LIMITS, CATALOGUE_MAX_BODY_BYTES } from '../src/catalogue.ts';
-import { type Harness, harness, PUBLIC_URL, rpc } from './helpers.ts';
+import { type Harness, harness, PUBLIC_URL, rpc, WRITES_ON } from './helpers.ts';
 
 const PATH = '/catalogue/mcp';
 const on = (options: Parameters<typeof harness>[0] = {}) =>
@@ -232,5 +232,56 @@ describe('the public catalogue is rate limited in memory', () => {
     expect((await ping()).status).toBe(429);
     h.clock.advance(60_000);
     expect((await ping()).status).toBe(200);
+  });
+});
+
+describe('the public catalogue reads no more body than it accepts', () => {
+  /** A chunked body: no content-length, pulled piece by piece. */
+  function chunked(total: number) {
+    const chunk = new Uint8Array(1024).fill(32);
+    const read = { bytes: 0 };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (read.bytes >= total) return controller.close();
+          read.bytes += chunk.byteLength;
+          controller.enqueue(chunk);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { read, body };
+  }
+
+  const send = (h: Harness, body: ReadableStream<Uint8Array>) =>
+    h.request(PATH, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+      body,
+      duplex: 'half',
+    } as RequestInit);
+
+  it('stops a chunked oversized body at its own cap, counts it, and then reads nothing', async () => {
+    const h = await on({ clientAddress: () => '203.0.113.9' });
+    for (let i = 0; i < CATALOGUE_LIMITS.perAddressPerMinute; i++) {
+      const { read, body } = chunked(1_000_000);
+      expect((await send(h, body)).status).toBe(413);
+      expect(read.bytes).toBeLessThanOrEqual(CATALOGUE_MAX_BODY_BYTES + 1024);
+    }
+    const { read, body } = chunked(1_000_000);
+    expect((await send(h, body)).status).toBe(429);
+    expect(read.bytes).toBe(0);
+  });
+});
+
+describe('the public catalogue depends on no deployment setting', () => {
+  it('lists the same tools whatever the writes, budget and limits', async () => {
+    const h = await on({ config: { writes: WRITES_ON }, limits: { callBudget: 1, maxRows: 1 } });
+    const client = await connect(h, 'modern');
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(catalogueTools().map((t) => t.name));
+    const registry = new ToolRegistry();
+    for (const tool of CORE_TOOLS) registry.register(tool);
+    expect(catalogueTools()).toEqual(registry.select({ groups: DEFAULT_GROUPS }));
+    await client.close();
   });
 });
