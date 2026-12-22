@@ -54,7 +54,12 @@ export interface MigrateIo {
 const MAX_FILE_BYTES = 1024 * 1024 * 1024;
 
 /** Writes a new private file; an existing one is replaced only with --force. */
-function writePrivate(path: string, content: string, force: boolean, warn: (text: string) => void): void {
+export function writePrivate(
+  path: string,
+  content: string,
+  force: boolean,
+  warn: (text: string) => void,
+): void {
   // A replaced file must not keep the old file's mode: remove it, then create the new one exclusively with 0600.
   if (force) rmSync(path, { force: true });
   try {

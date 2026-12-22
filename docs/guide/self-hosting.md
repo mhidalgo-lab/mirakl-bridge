@@ -625,6 +625,53 @@ mirakl-bridge serve
 mirakl-bridge admin credential validate operator
 ```
 
+### Configuration files
+
+A configuration file holds the **instances, shared credentials, workspaces (switches, groups, quotas) and grants**, for
+another deployment, a staging server or a second backup. It can be imported into a server that already has data. It
+never holds people, sign-in identities, sessions, tokens, OAuth clients, the audit log, pending writes, usage counters or
+anyone's personal key.
+
+| You want | Use |
+|---|---|
+| to restore this server as it was | the database backup above |
+| to move everything to a Cloudflare Worker (an empty D1) | `admin export` and `admin import-sql` ([cloudflare.md](cloudflare.md)) |
+| to copy the configuration into another, possibly used, `serve` database | `admin config export` and `admin config import` |
+
+Both commands work on the local database only (`MB_DATABASE` and `MB_MASTER_KEY`), not on a remote server or a Worker.
+
+<!-- check-guide -->
+```sh
+mkdir -p backups
+mirakl-bridge admin config export --out "backups/config-$(date +%F).json"
+mirakl-bridge admin config import --in "backups/config-$(date +%F).json"   # a dry run: nothing changes
+```
+
+By default the file holds **no secrets**. With them, each Mirakl key is sealed under a passphrase of at least 15
+characters, which is typed at a hidden prompt (`--passphrase-stdin`) or read from an environment variable
+(`--passphrase-env NAME`), never written on the command line. The target server seals them again under its own master
+key. A forgotten passphrase cannot be recovered.
+
+```sh
+mirakl-bridge admin config export --out config.json --include-secrets --passphrase-stdin
+# on the target server:
+mirakl-bridge admin config import --in config.json --passphrase-stdin            # review the list
+mirakl-bridge admin config import --in config.json --passphrase-stdin --apply    # make the changes
+```
+
+- **Records are matched by name** (instance and credential names, workspace slugs, a person's email). What exists is left
+  alone; `--update` changes it. An instance's addresses, and a workspace's instance, credential, mode and role, never
+  change by import.
+- **People are not created.** A grant for an email the target does not have is skipped and listed: add the person, then
+  import again.
+- **Without secrets**, a credential the target lacks is skipped with its stored workspaces: add it with
+  `admin credential add`, then import again.
+- **Switches** (writes, customer data, accounting, client approval) that the file would turn on are listed by the dry run,
+  and applied only with `--allow-switches`.
+- **All or nothing**, and audited. Imported keys are not tried against their instance: run `admin credential validate`.
+- A file without a passphrase is not authenticated. Treat every configuration file as sensitive, and read the dry run of
+  a file you did not write yourself.
+
 ## 15. Master-key rotation
 
 Rotate the master key on a schedule you set, and at once if it may have been exposed. The credentials' own secrets are

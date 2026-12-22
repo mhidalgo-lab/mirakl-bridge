@@ -243,6 +243,10 @@ credentials are useless without the master key.
   deleted since).
 - Store backups encrypted at rest (disk or object-store encryption) and restrict who can read them like the database.
 
+A configuration file (`admin config export`, ADR-0031) is a partial copy: instance addresses, credential names (and,
+with `--include-secrets`, the secrets sealed under a passphrase), workspaces and grants **with each person's email
+address**. It holds no name, identity, token or audit row. Retention and erasure do not reach it: delete it after use.
+
 ## 6. Retention summary
 
 | Data | Kept | Removed by |

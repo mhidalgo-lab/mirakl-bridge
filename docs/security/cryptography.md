@@ -264,3 +264,13 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
 - **Client-metadata fetch.** TLS verification as everywhere (section 7); no redirects, 5 s, 16 KiB, JSON only. It
   authenticates nothing: the document is trusted to the extent that it is served from the host in the client id.
 - **Not used:** no JWTs for MCP clients (tokens are opaque), no signing keys, no client assertions.
+
+## 13. Configuration files (ADR-0031)
+
+`admin config export --include-secrets` seals each shared credential's secret under a key made from a passphrase:
+PBKDF2-SHA-256 (600 000 iterations, 16-byte random salt, both stated in the file and bounded to 600 000 to 5 000 000 on
+import), split by HKDF into a wrapping key and a MAC key. The secrets use the envelope of section 1 under the wrapping
+key, with the instance name, API address, token URL, credential name, role, auth kind, client id and shop id as
+associated data. HMAC-SHA-256 over the canonical JSON of the whole file is verified before its content is read. The
+passphrase has at least 15 characters. PBKDF2 is not memory-hard: whoever holds the file can guess offline, so the
+passphrase's strength is what protects it. A file without a passphrase holds no secret and is not authenticated.

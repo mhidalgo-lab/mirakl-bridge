@@ -38,11 +38,14 @@ import {
   type AccountWorkspace,
   type AuditRecord,
   type CredentialRecord,
+  type CredentialValidation,
   type GrantRecord,
   type IdentityRecord,
   type InstanceRecord,
   type MutationOptions,
   type NewAuditRecord,
+  type NewGrant,
+  type NewWorkspace,
   type Page,
   type PageRequest,
   type SealedSecret,
@@ -143,6 +146,152 @@ function auditStatement(a: NewAuditRecord, guard: Guard | undefined): SqlStateme
     sql: `INSERT INTO audit (at, kind, action, outcome, user_id, token_id, workspace_id, target_id, arg_names, error_code, upstream_requests, duration_ms, request_id, pass_through) SELECT ${params.map(() => '?').join(', ')}${guard ? ` WHERE ${guard.sql}` : ''}`,
     params: [...params, ...(guard?.params ?? [])],
   };
+}
+
+// ---- statements shared by the single-record writes and `config.apply` (ADR-0031) -------------------------------
+
+type Sets = Array<[string, SqlValue]>;
+
+function instanceInsert(
+  rowId: string,
+  input: { name: string; apiBase: string; tokenUrl?: string },
+  now: number,
+): SqlStatement {
+  need(LABEL.test(input.name), 'instances.name');
+  need(input.apiBase.length > 0 && input.apiBase.length <= 512, 'instances.apiBase');
+  return {
+    sql: 'INSERT INTO instances (id, name, api_base, token_url, created_at) VALUES (?, ?, ?, ?, ?)',
+    params: [rowId, input.name, input.apiBase, input.tokenUrl ?? null, now],
+  };
+}
+
+function credentialInsert(
+  input: Omit<CredentialRecord, 'createdAt' | 'validation'> & { validation?: CredentialValidation },
+  now: number,
+): SqlStatement {
+  need(ID.test(input.id), 'credentials.id');
+  need(LABEL.test(input.name), 'credentials.name');
+  need(input.hint.length <= 16, 'credentials.hint');
+  need(isInt(input.sealed.kv), 'credentials.sealed');
+  return {
+    sql: `INSERT INTO credentials (${CREDENTIAL_COLS.join(', ')}, kv) VALUES (${CREDENTIAL_COLS.map(() => '?').join(', ')}, ?)`,
+    params: [
+      input.id,
+      input.instanceId,
+      input.name,
+      input.role,
+      input.authKind,
+      input.clientId ?? null,
+      JSON.stringify(input.sealed),
+      input.hint,
+      input.shopId ?? null,
+      input.validation ? JSON.stringify(input.validation) : null,
+      now,
+      input.userId ?? null,
+      input.sealed.kv,
+    ],
+  };
+}
+
+function workspaceInsert(wid: string, input: NewWorkspace, now: number): SqlStatement {
+  need(SLUG.test(input.slug), 'workspaces.slug');
+  need(input.name.trim().length > 0 && input.name.length <= 200, 'workspaces.name');
+  checkGroups(input.groups, 'workspaces.groups');
+  if (input.quotas !== undefined) checkQuotas(input.quotas, 'workspaces.quotas', {});
+  need(
+    input.mode === 'stored' ? input.credentialId !== undefined : input.credentialId === undefined,
+    'workspaces.credentialId',
+  );
+  return {
+    sql: `INSERT INTO workspaces (${WORKSPACE_COLS.join(', ')}) VALUES (${WORKSPACE_COLS.map(() => '?').join(', ')})`,
+    params: [
+      wid,
+      input.slug,
+      input.name,
+      input.mode,
+      input.instanceId,
+      input.credentialId ?? null,
+      input.role,
+      JSON.stringify(input.groups),
+      bit(input.customerData),
+      bit(input.accounting),
+      input.locale ?? null,
+      now,
+      bit(input.writes ?? false),
+      bit(input.writesExperimental ?? false),
+      input.approvalPolicy ?? 'panel',
+      quotaColumn(input.quotas),
+    ],
+  };
+}
+
+function grantInsert(gid: string, input: NewGrant, now: number): SqlStatement {
+  checkGroups(input.groups, 'grants.groups');
+  if (input.quotas !== undefined) checkQuotas(input.quotas, 'grants.quotas', { unlimited: true });
+  if (input.shopIds !== undefined) checkShops(input.shopIds, 'grants.shopIds');
+  return {
+    sql: `INSERT INTO grants (${GRANT_COLS.join(', ')}) VALUES (${GRANT_COLS.map(() => '?').join(', ')})`,
+    params: [
+      gid,
+      input.workspaceId,
+      input.userId,
+      JSON.stringify(input.groups),
+      bit(input.customerData),
+      bit(input.accounting),
+      input.shopIds === undefined ? null : JSON.stringify(input.shopIds),
+      now,
+      input.credentialId ?? null,
+      bit(input.writes ?? false),
+      quotaColumn(input.quotas),
+    ],
+  };
+}
+
+function workspaceSets(patch: Parameters<Storage['workspaces']['update']>[1]): Sets {
+  const sets: Sets = [];
+  if (patch.name !== undefined) {
+    need(patch.name.trim().length > 0 && patch.name.length <= 200, 'workspaces.name');
+    sets.push(['name', patch.name]);
+  }
+  if (patch.groups !== undefined) {
+    checkGroups(patch.groups, 'workspaces.groups');
+    sets.push(['"groups"', JSON.stringify(patch.groups)]);
+  }
+  if (patch.customerData !== undefined) sets.push(['customer_data', bit(patch.customerData)]);
+  if (patch.accounting !== undefined) sets.push(['accounting', bit(patch.accounting)]);
+  if (patch.locale !== undefined) sets.push(['locale', patch.locale]);
+  if (patch.writes !== undefined) sets.push(['writes', bit(patch.writes)]);
+  if (patch.writesExperimental !== undefined)
+    sets.push(['writes_experimental', bit(patch.writesExperimental)]);
+  if (patch.approvalPolicy !== undefined) {
+    need(patch.approvalPolicy === 'panel' || patch.approvalPolicy === 'client', 'workspaces.approvalPolicy');
+    sets.push(['approval_policy', patch.approvalPolicy]);
+  }
+  if (patch.quotas !== undefined) {
+    checkQuotas(patch.quotas, 'workspaces.quotas', { removal: true });
+    sets.push(['quotas', JSON.stringify(patch.quotas)]);
+  }
+  return sets;
+}
+
+function grantSets(patch: Parameters<Storage['grants']['update']>[1]): Sets {
+  const sets: Sets = [];
+  if (patch.groups !== undefined) {
+    checkGroups(patch.groups, 'grants.groups');
+    sets.push(['"groups"', JSON.stringify(patch.groups)]);
+  }
+  if (patch.customerData !== undefined) sets.push(['customer_data', bit(patch.customerData)]);
+  if (patch.accounting !== undefined) sets.push(['accounting', bit(patch.accounting)]);
+  if (patch.writes !== undefined) sets.push(['writes', bit(patch.writes)]);
+  if (patch.quotas !== undefined) {
+    checkQuotas(patch.quotas, 'grants.quotas', { unlimited: true, removal: true });
+    sets.push(['quotas', JSON.stringify(patch.quotas)]);
+  }
+  if (patch.shopIds !== undefined) {
+    if (patch.shopIds !== null) checkShops(patch.shopIds, 'grants.shopIds');
+    sets.push(['shop_ids', patch.shopIds === null ? null : JSON.stringify(patch.shopIds)]);
+  }
+  return sets;
 }
 
 export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions = {}): Storage {
@@ -683,18 +832,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
   // -------------------------------------------------------------------------------------------------------------
   const instances: Storage['instances'] = {
     async create(input, now, opts) {
-      need(LABEL.test(input.name), 'instances.name');
-      need(input.apiBase.length > 0 && input.apiBase.length <= 512, 'instances.apiBase');
       const iid = id('ins');
-      await write(
-        [
-          {
-            sql: 'INSERT INTO instances (id, name, api_base, token_url, created_at) VALUES (?, ?, ?, ?, ?)',
-            params: [iid, input.name, input.apiBase, input.tokenUrl ?? null, now],
-          },
-        ],
-        { audit: forCreate(opts, iid) },
-      );
+      await write([instanceInsert(iid, input, now)], { audit: forCreate(opts, iid) });
       return (await instances.get(iid)) as InstanceRecord;
     },
     get: (iid) => getById('instances', INSTANCE_COLS, iid, mapInstance),
@@ -725,33 +864,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
   // -------------------------------------------------------------------------------------------------------------
   const credentials: Storage['credentials'] = {
     async create(input, now, opts) {
-      need(ID.test(input.id), 'credentials.id');
-      need(LABEL.test(input.name), 'credentials.name');
-      need(input.hint.length <= 16, 'credentials.hint');
-      need(isInt(input.sealed.kv), 'credentials.sealed');
-      await write(
-        [
-          {
-            sql: `INSERT INTO credentials (${CREDENTIAL_COLS.join(', ')}, kv) VALUES (${CREDENTIAL_COLS.map(() => '?').join(', ')}, ?)`,
-            params: [
-              input.id,
-              input.instanceId,
-              input.name,
-              input.role,
-              input.authKind,
-              input.clientId ?? null,
-              JSON.stringify(input.sealed),
-              input.hint,
-              input.shopId ?? null,
-              input.validation ? JSON.stringify(input.validation) : null,
-              now,
-              input.userId ?? null,
-              input.sealed.kv,
-            ],
-          },
-        ],
-        { audit: forCreate(opts, input.id), fk: 'create' },
-      );
+      await write([credentialInsert(input, now)], { audit: forCreate(opts, input.id), fk: 'create' });
       return (await credentials.get(input.id)) as CredentialRecord;
     },
     get: (cid) => getById('credentials', CREDENTIAL_COLS, cid, mapCredential),
@@ -844,14 +957,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
   // -------------------------------------------------------------------------------------------------------------
   const workspaces: Storage['workspaces'] = {
     async create(input, now, opts) {
-      need(SLUG.test(input.slug), 'workspaces.slug');
-      need(input.name.trim().length > 0 && input.name.length <= 200, 'workspaces.name');
-      checkGroups(input.groups, 'workspaces.groups');
-      if (input.quotas !== undefined) checkQuotas(input.quotas, 'workspaces.quotas', {});
-      need(
-        input.mode === 'stored' ? input.credentialId !== undefined : input.credentialId === undefined,
-        'workspaces.credentialId',
-      );
+      const wid = id('wsp');
+      const insert = workspaceInsert(wid, input, now);
       if (input.credentialId !== undefined) {
         const cred = await credentials.get(input.credentialId);
         if (!cred) notFound('credential');
@@ -859,33 +966,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         // A person's own key is never a shared credential (ADR-0022).
         need(cred.userId === undefined, 'workspaces.credentialId');
       }
-      const wid = id('wsp');
-      await write(
-        [
-          {
-            sql: `INSERT INTO workspaces (${WORKSPACE_COLS.join(', ')}) VALUES (${WORKSPACE_COLS.map(() => '?').join(', ')})`,
-            params: [
-              wid,
-              input.slug,
-              input.name,
-              input.mode,
-              input.instanceId,
-              input.credentialId ?? null,
-              input.role,
-              JSON.stringify(input.groups),
-              bit(input.customerData),
-              bit(input.accounting),
-              input.locale ?? null,
-              now,
-              bit(input.writes ?? false),
-              bit(input.writesExperimental ?? false),
-              input.approvalPolicy ?? 'panel',
-              quotaColumn(input.quotas),
-            ],
-          },
-        ],
-        { audit: forCreate(opts, wid, wid), fk: 'create' },
-      );
+      await write([insert], { audit: forCreate(opts, wid, wid), fk: 'create' });
       return (await workspaces.get(wid)) as WorkspaceRecord;
     },
     get: (wid) => getById('workspaces', WORKSPACE_COLS, wid, mapWorkspace),
@@ -895,32 +976,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       listPage({ table: 'workspaces', cols: WORKSPACE_COLS, tag: 'wsp', page, map: mapWorkspace }),
     async update(wid, patch, opts) {
       if ((await workspaces.get(wid)) === undefined) notFound('workspace');
-      const sets: Array<[string, SqlValue]> = [];
-      if (patch.name !== undefined) {
-        need(patch.name.trim().length > 0 && patch.name.length <= 200, 'workspaces.name');
-        sets.push(['name', patch.name]);
-      }
-      if (patch.groups !== undefined) {
-        checkGroups(patch.groups, 'workspaces.groups');
-        sets.push(['"groups"', JSON.stringify(patch.groups)]);
-      }
-      if (patch.customerData !== undefined) sets.push(['customer_data', bit(patch.customerData)]);
-      if (patch.accounting !== undefined) sets.push(['accounting', bit(patch.accounting)]);
-      if (patch.locale !== undefined) sets.push(['locale', patch.locale]);
-      if (patch.writes !== undefined) sets.push(['writes', bit(patch.writes)]);
-      if (patch.writesExperimental !== undefined)
-        sets.push(['writes_experimental', bit(patch.writesExperimental)]);
-      if (patch.approvalPolicy !== undefined) {
-        need(
-          patch.approvalPolicy === 'panel' || patch.approvalPolicy === 'client',
-          'workspaces.approvalPolicy',
-        );
-        sets.push(['approval_policy', patch.approvalPolicy]);
-      }
-      if (patch.quotas !== undefined) {
-        checkQuotas(patch.quotas, 'workspaces.quotas', { removal: true });
-        sets.push(['quotas', JSON.stringify(patch.quotas)]);
-      }
+      const sets = workspaceSets(patch);
       await write([patchSql('workspaces', wid, sets)], {
         audit: opts?.audit,
         guard: exists('workspaces', wid),
@@ -948,31 +1004,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
   // -------------------------------------------------------------------------------------------------------------
   const grants: Storage['grants'] = {
     async create(input, now, opts) {
-      checkGroups(input.groups, 'grants.groups');
-      if (input.quotas !== undefined) checkQuotas(input.quotas, 'grants.quotas', { unlimited: true });
-      if (input.shopIds !== undefined) checkShops(input.shopIds, 'grants.shopIds');
       const gid = id('grt');
-      await write(
-        [
-          {
-            sql: `INSERT INTO grants (${GRANT_COLS.join(', ')}) VALUES (${GRANT_COLS.map(() => '?').join(', ')})`,
-            params: [
-              gid,
-              input.workspaceId,
-              input.userId,
-              JSON.stringify(input.groups),
-              bit(input.customerData),
-              bit(input.accounting),
-              input.shopIds === undefined ? null : JSON.stringify(input.shopIds),
-              now,
-              input.credentialId ?? null,
-              bit(input.writes ?? false),
-              quotaColumn(input.quotas),
-            ],
-          },
-        ],
-        { audit: forCreate(opts, gid), fk: 'create' },
-      );
+      await write([grantInsert(gid, input, now)], { audit: forCreate(opts, gid), fk: 'create' });
       return (await grants.get(gid)) as GrantRecord;
     },
     get: (gid) => getById('grants', GRANT_COLS, gid, mapGrant),
@@ -991,22 +1024,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     },
     async update(gid, patch, opts) {
       if ((await grants.get(gid)) === undefined) notFound('grant');
-      const sets: Array<[string, SqlValue]> = [];
-      if (patch.groups !== undefined) {
-        checkGroups(patch.groups, 'grants.groups');
-        sets.push(['"groups"', JSON.stringify(patch.groups)]);
-      }
-      if (patch.customerData !== undefined) sets.push(['customer_data', bit(patch.customerData)]);
-      if (patch.accounting !== undefined) sets.push(['accounting', bit(patch.accounting)]);
-      if (patch.writes !== undefined) sets.push(['writes', bit(patch.writes)]);
-      if (patch.quotas !== undefined) {
-        checkQuotas(patch.quotas, 'grants.quotas', { unlimited: true, removal: true });
-        sets.push(['quotas', JSON.stringify(patch.quotas)]);
-      }
-      if (patch.shopIds !== undefined) {
-        if (patch.shopIds !== null) checkShops(patch.shopIds, 'grants.shopIds');
-        sets.push(['shop_ids', patch.shopIds === null ? null : JSON.stringify(patch.shopIds)]);
-      }
+      const sets = grantSets(patch);
       await write([patchSql('grants', gid, sets)], { audit: opts?.audit, guard: exists('grants', gid) });
       return (await grants.get(gid)) ?? notFound('grant');
     },
@@ -1173,6 +1191,34 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
           Number(r['n']),
         )) ?? 0
       );
+    },
+  };
+
+  // -------------------------------------------------------------------------------------------------------------
+  // A configuration import (ADR-0031): every change and every audit row in ONE batch.
+  const config: Storage['config'] = {
+    async apply(c, now) {
+      const statements: SqlStatement[] = [
+        ...c.audit.map((a) => auditStatement(a, undefined)),
+        ...c.instances.map((i) => instanceInsert(i.id, i, now)),
+        ...c.credentials.map((i) => credentialInsert(i, now)),
+        ...c.workspaces.map((w) => workspaceInsert(w.id, w, now)),
+        ...c.grants.map((g) => grantInsert(g.id, g, now)),
+        ...c.secrets.map((u) => {
+          need(isInt(u.sealed.kv) && u.hint.length <= 16, 'credentials.sealed');
+          return {
+            sql: 'UPDATE credentials SET sealed = ?, kv = ?, hint = ?, validation = NULL WHERE id = ? AND user_id IS NULL',
+            params: [JSON.stringify(u.sealed), u.sealed.kv, u.hint, u.id],
+          };
+        }),
+        ...c.workspaceUpdates.map((u) => patchSql('workspaces', u.id, workspaceSets(u.patch))),
+        ...c.grantUpdates.map((u) => patchSql('grants', u.id, grantSets(u.patch))),
+      ];
+      try {
+        if (statements.length > 0) await driver.batch(statements);
+      } catch (e) {
+        throw mapDbError(e, 'create');
+      }
     },
   };
 
@@ -1550,6 +1596,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     credentials,
     workspaces,
     grants,
+    config,
     tokens,
     audit,
     directory,
