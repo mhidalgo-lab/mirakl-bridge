@@ -52,7 +52,7 @@ file reads), and `pnpm lint` checks that the generated module is current.
 
 ## Consequences
 
-- Core ships about 20 KB of view text to every host, used only when the switch is on.
+- The CLI bundle and the Worker grow by about 29 KB each (about 6.5 KB gzipped), used only when the switch is on.
 - Views are English, draw at most 200 rows per table, and take only the light or dark theme from the host (not its
   colours or fonts, so nothing of the host's can load into the document).
 - Customer data is in no view: the timeline does not draw it, even where the result carries it.
