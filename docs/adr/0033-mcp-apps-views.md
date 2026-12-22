@@ -64,7 +64,7 @@ file reads), and `pnpm lint` checks that the generated module is current.
 
 - With [MCP Tasks](0030-mcp-tasks.md) also on, `report_shop_health` and `report_import_triage` can be answered with a
   task instead of a result. Whether a host then feeds the finished result to the view is not verified.
-- The CLI bundle and the Worker grow by about 29 KB each (about 6.5 KB gzipped), used only when the switch is on.
+- The CLI bundle and the Worker grow by about 36 KB each before compression, used only when the switch is on.
 - Views are English and take only the light or dark theme from the host (not its
   colours or fonts, so nothing of the host's can load into the document).
 - Customer data is in no view: the timeline does not draw it, even where the result carries it.
