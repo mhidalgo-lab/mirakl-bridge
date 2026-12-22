@@ -100,6 +100,18 @@ function busy(): Response {
   );
 }
 
+/** The JSON-RPC answer to a body that is not JSON, as the SDK words it. */
+function parseError(): Response {
+  return new Response(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32700, message: 'Parse error: the request body is not valid JSON' },
+    }),
+    { status: 400, headers: { 'content-type': 'application/json; charset=utf-8' } },
+  );
+}
+
 export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: ToolRegistry) {
   const { storage, config, clock, logger } = deps;
   // Completed values only: when a token was last touched by this process.
@@ -273,7 +285,9 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       try {
         parsedBody = JSON.parse(rawBody);
       } catch {
-        // Not JSON: the raw text goes to the SDK, which refuses it.
+        // Never handed on: the SDK would decode and parse the text again, more leniently than we do (it drops a
+        // byte-order mark), and a body we could not read skipped the batch refusal and the checks below.
+        return parseError();
       }
       if (Array.isArray(parsedBody))
         return errorResponse(
