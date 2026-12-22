@@ -35,6 +35,8 @@ export function startProcessTelemetry(
   });
   const timer = setInterval(() => void exporter.flush(), settings.intervalMs);
   timer.unref();
+  // At once, so that the count of dropped items is there as zero before anything can be dropped.
+  void exporter.flush();
   let stopping: Promise<void> | undefined;
   return {
     observer: exporter.observer,

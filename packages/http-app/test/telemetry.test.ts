@@ -111,4 +111,50 @@ describe('team server telemetry', () => {
     expect(await res.text()).not.toContain('"isError":true');
     expect(requests).toBeGreaterThan(0);
   });
+
+  it('exports the record of a call that runs into the request time limit', async () => {
+    const bodies: string[] = [];
+    let hang = true;
+    const h = await harness({
+      telemetry: source(async (_url, init) => {
+        bodies.push(String(init.body));
+        return new Response('{}');
+      }),
+      config: { requestTimeoutMs: 100 },
+      limits: { requestTimeoutMs: 30_000 },
+      // Mirakl answers only by giving up when the call is aborted, a little later.
+      fetch: (_url, init) =>
+        new Promise((_resolve, reject) => {
+          if (hang)
+            init.signal?.addEventListener('abort', () => setTimeout(() => reject(new Error('aborted')), 50));
+        }),
+    });
+    const seeded = await h.seed();
+    const waited: Promise<unknown>[] = [];
+    const executionCtx = {
+      waitUntil: (p: Promise<unknown>) => void waited.push(p),
+      passThroughOnException: () => undefined,
+    };
+    const res = await (
+      h.app as unknown as { fetch(r: Request, env: unknown, ctx: unknown): Promise<Response> }
+    ).fetch(
+      new Request('https://mcp.example.test/w/harbor-lane/mcp', {
+        method: 'POST',
+        headers: {
+          host: 'mcp.example.test',
+          authorization: `Bearer ${seeded.token}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify(call('search_orders', { limit: 1 })),
+      }),
+      {},
+      executionCtx,
+    );
+    hang = false;
+    expect(res.status).toBe(504);
+    // As the platform does: everything handed to waitUntil, also what is added while waiting.
+    for (let i = 0; i < waited.length; i++) await waited[i];
+    expect(bodies.join('')).toContain('tools/call search_orders');
+  });
 });

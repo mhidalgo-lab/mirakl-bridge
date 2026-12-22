@@ -103,6 +103,7 @@ export {
   MAX_EXPORT_BYTES,
   MAX_QUEUED_LOGS,
   MAX_QUEUED_SPANS,
+  MAX_SERIES,
   newTelemetryTally,
   type OtlpExporter,
   type OtlpExporterOptions,

@@ -108,7 +108,9 @@ describe('stdio telemetry', () => {
       MB_OTEL_INTERVAL_MS: '300000',
     });
     expect(r.text).toMatch(/^3 of 3 order/);
-    expect(received.map((x) => x.path).sort()).toEqual(['/v1/metrics', '/v1/traces']);
+    // One export of metrics at start (the dropped count at zero) and the last one on the way out.
+    expect(received.map((x) => x.path).sort()).toEqual(['/v1/metrics', '/v1/metrics', '/v1/traces']);
+    expect(received[0]?.body).toContain('mirakl_bridge.telemetry.dropped');
     expect(received.every((x) => x.key === 'otlp-SECRET')).toBe(true);
     expect(received.map((x) => x.body).join('')).not.toContain(FAKE_SELLER_KEY);
     expect(r.stderr).not.toContain('otlp-SECRET');
@@ -175,7 +177,7 @@ describe('serve telemetry', () => {
       });
       expect(res.status).toBe(200);
       await res.text();
-      expect(received).toEqual([]);
+      expect(received.map((x) => x.path)).not.toContain('/v1/traces');
       await handle.close();
       const traces = received.find((x) => x.path === '/v1/traces')?.body ?? '';
       expect(traces).toContain('tools/call search_orders');

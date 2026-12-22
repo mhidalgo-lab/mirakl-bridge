@@ -55,7 +55,7 @@ The duration of a child span ends when the response headers arrive. Trace contex
 | `mcp.server.operation.duration` | s | the tool span's `mcp.method.name`, `gen_ai.tool.name`, group, outcome, `error.type` |
 | `mirakl_bridge.upstream.request.duration` | s | operation, method, status class |
 | `mirakl_bridge.budget.utilization` | 1 | `gen_ai.tool.name` (used / limit of the call's upstream budget) |
-| `mirakl_bridge.telemetry.dropped` (sum) | items | none |
+| `mirakl_bridge.telemetry.dropped` (sum) | items | none; stdio and `serve` send it from the start, as 0 |
 
 Temporality is cumulative from stdio and `serve`, delta from the Worker.
 
@@ -67,10 +67,16 @@ Span and metric names follow the OpenTelemetry MCP semantic conventions where th
 in development and may change. Not covered: requests refused before a tool runs (authentication, rate limits,
 unknown tools), prompts, resources, the panel, the admin API and scheduled jobs. The audit log covers those.
 
+## Known limits
+
+- Plain `http` is accepted only to loopback. A collector reached over a network, a Docker Compose service such as
+  `http://otel-collector:4318` included, needs `https` (or a sidecar that shares the server's loopback).
+- Refused requests (authentication, rate limits, unknown tools) are not counted; the audit log has them.
+
 ## When the collector is slow or away
 
 Telemetry never delays or fails a tool call. Queues are bounded (2000 spans, 500 log records, 1000 metric series),
-a request carries at most 200 spans or log records and 512 KiB, redirects are not followed, and a failed export is
+a request carries at most 200 spans, log records or metric series and 512 KiB, redirects are not followed, and a failed export is
 **dropped, not retried**. One warning is logged per failing streak, and `mirakl_bridge.telemetry.dropped` counts what
 was lost (on the Worker, per isolate). Cumulative metrics lose nothing: the next export carries the totals.
 
@@ -134,6 +140,12 @@ groups:
       - alert: MiraklBridgeTelemetryDropped
         expr: sum(increase(mirakl_bridge_telemetry_dropped_total{job="mirakl-bridge"}[15m])) > 0
 ```
+
+**A new series is not an increase.** `increase()` and `rate()` need an earlier sample, so the first events of a series
+that did not exist yet (the first failure with a given tool and code since the process started) are not counted: an
+alert on a rare error, such as refused credentials, can stay silent until it happens again. Alert on the log records
+too if every occurrence matters. The dropped counter does not have this limit on stdio and `serve`, which export it as
+0 from the start; on the Worker it does.
 
 The status class does not tell HTTP 429 from other 4xx answers; calls that failed because of it carry
 `error_type="MB_UPSTREAM_RATE_LIMITED"`. There is no alert for "no data": stdio servers are often not running.

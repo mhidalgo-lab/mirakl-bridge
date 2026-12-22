@@ -9,10 +9,13 @@ import {
   buildMcpServer,
   CORE_TOOLS,
   type Connection,
+  createLogger,
   createOtlpExporter,
   ErrorCode,
   type FetchLike,
+  MAX_EXPORT_BYTES,
   MAX_QUEUED_SPANS,
+  MAX_SERIES,
   newTelemetryTally,
   type OtlpExporter,
   parseTelemetrySettings,
@@ -232,6 +235,7 @@ describe('what is exported', () => {
       'mcp.server.operation.duration',
       'mirakl_bridge.upstream.request.duration',
       'mirakl_bridge.budget.utilization',
+      'mirakl_bridge.telemetry.dropped',
     ]);
     const resource = attributesOf(
       c.exports[0]?.json.resourceSpans?.[0].resource ?? c.exports[1]?.json.resourceSpans[0].resource,
@@ -495,6 +499,75 @@ describe('a collector that misbehaves changes nothing', () => {
     expect(spansOf([c.exports[1] as Export])).toHaveLength(1); // not the lost one again
   });
 
+  it('exports the dropped count as zero from the start when cumulative, and nothing idle when delta', async () => {
+    for (const temporality of ['cumulative', 'delta'] as const) {
+      const c = collector();
+      await exporterFor(c.fetch, { temporality }).flush();
+      expect(metricsOf(c.exports).map((m) => [m.name, m.sum.dataPoints[0].asInt])).toEqual(
+        temporality === 'delta' ? [] : [['mirakl_bridge.telemetry.dropped', '0']],
+      );
+    }
+  });
+
+  it('warns once per failing streak of each signal', async () => {
+    const warnings: unknown[] = [];
+    const settings = parseTelemetrySettings({ ...ENV, MB_OTEL_SIGNALS: 'traces,metrics' });
+    if (settings === undefined) throw new Error('off');
+    const exporter = createOtlpExporter({
+      settings,
+      // Traces are refused, metrics are taken.
+      fetch: async (url) => new Response('{}', { status: url.endsWith('/v1/traces') ? 500 : 200 }),
+      clock: { now: () => 0 },
+      random: webCryptoRandom,
+      host: 'serve',
+      temporality: 'cumulative',
+      logger: createLogger({ level: 'warn', sink: (line) => void warnings.push(JSON.parse(line)) }),
+    });
+    const s = await server(exporter.observer);
+    for (let i = 0; i < 3; i++) {
+      await s.call('whoami', { probe: false });
+      await exporter.flush();
+    }
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('splits the metrics so that the series cap fits the size limit of a request', async () => {
+    const c = collector();
+    const tally = newTelemetryTally();
+    const settings = parseTelemetrySettings({ ...ENV, MB_OTEL_SIGNALS: 'metrics' });
+    if (settings === undefined) throw new Error('off');
+    const exporter = createOtlpExporter({
+      settings,
+      fetch: c.fetch,
+      clock: { now: () => Date.now() },
+      random: webCryptoRandom,
+      host: 'serve',
+      temporality: 'cumulative',
+      tally,
+    });
+    // The longest names and large numbers: two series per tool (duration and budget), up to the cap.
+    for (let i = 0; i < MAX_SERIES / 2; i++)
+      for (let n = 0; n < 2; n++)
+        exporter.observer.toolCall({
+          tool: `t${i}_`.padEnd(64, 'x'),
+          group: 'diagnostics',
+          outcome: 'input_required',
+          errorCode: ErrorCode.WriteOutcomeUnknown,
+          startedAt: 0,
+          endedAt: 987_654_321_012,
+          budgetUsed: 1,
+          budgetLimit: 3,
+          upstream: [],
+        });
+    await exporter.flush();
+    expect(tally.dropped).toBe(0);
+    expect(c.exports.length).toBe(MAX_SERIES / BATCH_ITEMS);
+    for (const e of c.exports)
+      expect(new TextEncoder().encode(e.body).byteLength).toBeLessThanOrEqual(MAX_EXPORT_BYTES);
+    const points = metricsOf(c.exports).flatMap((m) => m.histogram?.dataPoints ?? []);
+    expect(points).toHaveLength(MAX_SERIES);
+  });
+
   it('reports lost items in the dropped counter', async () => {
     const again = collector((n) => new Response('{}', { status: n === 1 ? 500 : 200 }));
     const exporter = exporterFor(again.fetch, { env: { MB_OTEL_SIGNALS: 'traces,metrics' } });
@@ -502,7 +575,7 @@ describe('a collector that misbehaves changes nothing', () => {
     await s.call('whoami', { probe: false });
     await exporter.flush();
     await exporter.flush();
-    const dropped = metricsOf(again.exports).find((m) => m.name === 'mirakl_bridge.telemetry.dropped');
+    const dropped = metricsOf(again.exports).findLast((m) => m.name === 'mirakl_bridge.telemetry.dropped');
     expect(dropped.sum.dataPoints[0].asInt).toBe('1');
   });
 

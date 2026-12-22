@@ -20,11 +20,11 @@ export interface TelemetryTally {
   dropped: number;
   /** Delta temporality: how much of `dropped` has been reported. */
   reported: number;
-  /** The last export failed (one warning per failing streak). */
-  failing: boolean;
+  /** The signals whose last export failed (one warning per failing streak of each). */
+  readonly failing: Set<TelemetrySignal>;
 }
 
-export const newTelemetryTally = (): TelemetryTally => ({ dropped: 0, reported: 0, failing: false });
+export const newTelemetryTally = (): TelemetryTally => ({ dropped: 0, reported: 0, failing: new Set() });
 
 export interface OtlpExporterOptions {
   readonly settings: TelemetrySettings;
@@ -253,54 +253,67 @@ export function createOtlpExporter(options: OtlpExporterOptions): OtlpExporter {
     if (spans.length >= BATCH_ITEMS || logs.length >= BATCH_ITEMS) options.onBatchReady?.();
   }
 
-  /** The metrics document and its number of points; a delta exporter starts again from empty. */
-  function takeMetrics(): { body: unknown; items: number; drops: number } | undefined {
+  /**
+   * The metrics documents, each with at most `BATCH_ITEMS` series so that the worst case fits the size limit; a delta
+   * exporter starts again from empty. A cumulative one always carries the count of drops, zero included, from its
+   * first export on: a counter that first appears above zero is not seen as an increase.
+   */
+  function takeMetrics(): Array<{ body: unknown; items: number; drops: number }> {
     const undelivered = delta ? tally.dropped - tally.reported : tally.dropped;
     // A delta exporter sends only when it has something new: a count of drops alone would cost a request each time.
-    if (delta ? !dirty : series.size === 0 && undelivered === 0) return undefined;
+    if (delta && !dirty) return [];
     const now = clock.now();
     const times = { startTimeUnixNano: nanos(since), timeUnixNano: nanos(now) };
     const temporality = delta ? 1 : 2;
-    const byName = new Map<Instrument, unknown[]>();
-    for (const { instrument, point } of series.values()) {
-      const points = byName.get(instrument) ?? [];
-      points.push({
-        ...times,
-        attributes: keyValues(point.attributes),
-        count: String(point.count),
-        sum: point.sum,
-        bucketCounts: point.buckets.map(String),
-        explicitBounds: instrument.bounds,
+    const all = [...series.values()];
+    const documents: Array<{ body: unknown; items: number; drops: number }> = [];
+    for (let at = 0; at === 0 || at < all.length; at += BATCH_ITEMS) {
+      const batch = all.slice(at, at + BATCH_ITEMS);
+      const byName = new Map<Instrument, unknown[]>();
+      for (const { instrument, point } of batch) {
+        const points = byName.get(instrument) ?? [];
+        points.push({
+          ...times,
+          attributes: keyValues(point.attributes),
+          count: String(point.count),
+          sum: point.sum,
+          bucketCounts: point.buckets.map(String),
+          explicitBounds: instrument.bounds,
+        });
+        byName.set(instrument, points);
+      }
+      const metrics: unknown[] = [...byName].map(([i, dataPoints]) => ({
+        name: i.name,
+        unit: i.unit,
+        description: i.description,
+        histogram: { aggregationTemporality: temporality, dataPoints },
+      }));
+      const withDrops = at === 0 && (!delta || undelivered > 0);
+      if (withDrops)
+        metrics.push({
+          name: 'mirakl_bridge.telemetry.dropped',
+          unit: '{item}',
+          description: 'Spans, log records and data points that could not be delivered.',
+          sum: {
+            aggregationTemporality: temporality,
+            isMonotonic: true,
+            dataPoints: [{ ...times, asInt: String(undelivered) }],
+          },
+        });
+      documents.push({
+        body: { resourceMetrics: [{ resource, scopeMetrics: [{ scope, metrics }] }] },
+        items: batch.length,
+        // A delta count of drops that does not arrive is reported again.
+        drops: delta && withDrops ? undelivered : 0,
       });
-      byName.set(instrument, points);
     }
-    const metrics: unknown[] = [...byName].map(([i, dataPoints]) => ({
-      name: i.name,
-      unit: i.unit,
-      description: i.description,
-      histogram: { aggregationTemporality: temporality, dataPoints },
-    }));
-    if (undelivered > 0)
-      metrics.push({
-        name: 'mirakl_bridge.telemetry.dropped',
-        unit: '{item}',
-        description: 'Spans, log records and data points that could not be delivered.',
-        sum: {
-          aggregationTemporality: temporality,
-          isMonotonic: true,
-          dataPoints: [{ ...times, asInt: String(undelivered) }],
-        },
-      });
-    const items = series.size;
     dirty = false;
     if (delta) {
       series.clear();
       since = now;
       tally.reported = tally.dropped;
     }
-    const body = { resourceMetrics: [{ resource, scopeMetrics: [{ scope, metrics }] }] };
-    // A delta count of drops that does not arrive is reported again.
-    return { body, items, drops: delta ? undelivered : 0 };
+    return documents;
   }
 
   async function send(signal: TelemetrySignal, document: unknown, items: number, drops = 0): Promise<void> {
@@ -325,7 +338,7 @@ export function createOtlpExporter(options: OtlpExporterOptions): OtlpExporter {
         // The answer is not read: nothing in it changes what happens next.
         await response.body?.cancel().catch(() => undefined);
         if (response.status >= 200 && response.status < 300) {
-          tally.failing = false;
+          tally.failing.delete(signal);
           return;
         }
         problem = response.status;
@@ -338,8 +351,8 @@ export function createOtlpExporter(options: OtlpExporterOptions): OtlpExporter {
     }
     tally.dropped += lost;
     tally.reported -= drops;
-    if (!tally.failing) {
-      tally.failing = true;
+    if (!tally.failing.has(signal)) {
+      tally.failing.add(signal);
       logger?.warn('telemetry export failed: data is dropped until the collector answers again', {
         signal,
         problem,
@@ -376,8 +389,12 @@ export function createOtlpExporter(options: OtlpExporterOptions): OtlpExporter {
         }
       })(),
     );
-    const metrics = wants('metrics') ? takeMetrics() : undefined;
-    if (metrics !== undefined) requests.push(send('metrics', metrics.body, metrics.items, metrics.drops));
+    const metrics = wants('metrics') ? takeMetrics() : [];
+    requests.push(
+      (async () => {
+        for (const m of metrics) await send('metrics', m.body, m.items, m.drops);
+      })(),
+    );
     await Promise.all(requests);
   }
 
