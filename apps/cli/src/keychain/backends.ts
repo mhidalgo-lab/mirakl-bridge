@@ -136,7 +136,9 @@ function linux(options: BackendOptions): Backend {
     return ran(options.run({ file, args, input, env, cwd: '/' }), 'secret-tool', missing);
   };
   const item = (name: string): string[] => ['service', SERVICE, 'account', name];
+  /** Why a command failed. A successful one may still warn on stderr (GLib, D-Bus), which means nothing. */
   const check = (r: CommandResult): void => {
+    if (r.status === 0) return;
     if (
       /d-?bus|autolaunch|\$DISPLAY|org\.freedesktop\.secrets|ServiceUnknown|could not connect/i.test(r.stderr)
     )
@@ -144,8 +146,7 @@ function linux(options: BackendOptions): Backend {
     if (/dismiss|denied|cancel/i.test(r.stderr))
       throw new KeychainError('The keyring prompt was dismissed or access was denied.');
     if (/locked/i.test(r.stderr)) throw new KeychainError(LOCKED);
-    if (r.status !== 0 && r.stderr.trim() !== '')
-      throw new KeychainError(`secret-tool failed (exit ${r.status}).`);
+    if (r.stderr.trim() !== '') throw new KeychainError(`secret-tool failed (exit ${r.status}).`);
   };
   const get = (name: string): string | undefined => {
     const r = tool(['lookup', ...item(name)]);
@@ -154,7 +155,11 @@ function linux(options: BackendOptions): Backend {
     if (r.status === 1) {
       // Silence means "no such item", but also a keyring that stays locked. `search` lists a locked item (without
       // its secret), so only whether it lists anything is looked at.
-      if (tool(['search', ...item(name)]).stdout.trim() === '') return undefined;
+      const found = tool(['search', ...item(name)]);
+      // A search that failed says nothing about whether the item exists.
+      check(found);
+      if (found.status !== 0) throw new KeychainError(`secret-tool failed (exit ${found.status}).`);
+      if (found.stdout.trim() === '') return undefined;
       throw new KeychainError(LOCKED);
     }
     throw new KeychainError(`secret-tool failed (exit ${r.status}).`);
