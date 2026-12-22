@@ -4,6 +4,8 @@
 // written once in this package (SQLite dialect, which D1 speaks too). Records hold our own configuration and counters,
 // never Mirakl response data. Secrets are stored sealed (P2-03) and only `@mirakl-bridge/auth` opens them.
 
+import type { GrantQuotaSettings, QuotaPatch, QuotaSettings, QuotaStore } from './quotas.ts';
+
 // ---------------------------------------------------------------------------------------------------------------
 // Driver
 
@@ -156,6 +158,8 @@ export interface WorkspaceRecord {
   /** Where a person approves a write: only on the panel page, or in the client when it can ask (ADR-0024). */
   readonly approvalPolicy: 'panel' | 'client';
   readonly locale?: string;
+  /** The quota each grant gets unless it overrides it (ADR-0028). Absent: none. */
+  readonly quotas?: QuotaSettings;
   readonly createdAt: number;
 }
 
@@ -174,6 +178,8 @@ export interface GrantRecord {
   readonly shopIds?: readonly number[];
   /** Personal workspaces: the grant holder's own credential (ADR-0022). */
   readonly credentialId?: string;
+  /** This person's quota overrides (ADR-0028). Absent: the workspace's. */
+  readonly quotas?: GrantQuotaSettings;
   readonly createdAt: number;
 }
 
@@ -939,7 +945,7 @@ export interface Storage {
           | 'writesExperimental'
           | 'approvalPolicy'
         >
-      >,
+      > & { quotas?: QuotaPatch<QuotaSettings> },
       opts?: MutationOptions,
     ): Promise<WorkspaceRecord>;
     /** Deletes its grants and revokes its device tokens in the same batch. */
@@ -954,6 +960,7 @@ export interface Storage {
       id: string,
       patch: Partial<Pick<GrantRecord, 'groups' | 'customerData' | 'accounting' | 'writes'>> & {
         shopIds?: readonly number[] | null;
+        quotas?: QuotaPatch<GrantQuotaSettings>;
       },
       opts?: MutationOptions,
     ): Promise<GrantRecord>;
@@ -1055,6 +1062,8 @@ export interface Storage {
   /** OAuth for MCP clients (ADR-0023). */
   readonly oauth: OAuthStore;
   readonly limits: LimitStore;
+  /** Per-grant quota counters (ADR-0028). */
+  readonly quotas: QuotaStore;
   /** Pending writes of opt-in writes (ADR-0024). */
   readonly pendingWrites: PendingWriteStore;
   /** Key-value settings of the server (audit retention days, owner bootstrapped). */

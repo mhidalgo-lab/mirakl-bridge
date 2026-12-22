@@ -16,6 +16,7 @@ authenticates, and whether a health call and an authenticated read work.
 | Redirect reported | `MB_URL` points at the back office or an old host | Use the API host; the server never follows redirects. |
 | Error report "is a binary file" | The import produced a spreadsheet report | Download it from the back office. |
 | `MB_SHOP_NOT_GRANTED` (team server) | The request names a shop outside the shop list of your grant; nothing was sent to Mirakl | Ask for a shop on your list, or ask an administrator to change your grant (`grant update --shop-ids`). |
+| `MB_QUOTA_EXCEEDED` (team server) | A daily or monthly quota on your access to the workspace is used up, or fewer Mirakl requests are left than the tool may make; nothing was sent to Mirakl | Wait for the reset time given (UTC), use a narrower tool, or ask an administrator to raise the quota. |
 | `MB_RATE_LIMITED` (team server) | A limit of the server: yours (per device or per person) or the Mirakl credential's, shared by everyone who uses it. The result names the limit and when to retry | Wait the time given; ask narrower questions. A 429 over HTTP says the same with `Retry-After`. |
 
 Connecting claude.ai, a phone or an IDE with OAuth (a client that cannot find the authorization server, a consent page

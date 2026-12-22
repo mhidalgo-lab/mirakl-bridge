@@ -36,7 +36,7 @@ describe('migration 3 on D1', () => {
     // Step 5 added the write switches, all off: the other columns are what they were.
     const after = await d.all({ sql: 'SELECT * FROM workspaces ORDER BY id ASC' });
     const strip = (r: Record<string, unknown>) => {
-      const { writes, writes_experimental, approval_policy, ...rest } = r;
+      const { writes, writes_experimental, approval_policy, quotas, ...rest } = r;
       return rest;
     };
     expect(after.map(strip)).toEqual(before.map(strip));
@@ -44,6 +44,8 @@ describe('migration 3 on D1', () => {
       [0, 0, 'panel'],
       [0, 0, 'panel'],
     ]);
+    // Step 6 added the quotas, unset.
+    expect(after.map((r) => r['quotas'])).toEqual([null, null]);
     const grants = await s.grants.list({ limit: 10 });
     expect(grants.items.map((g) => [g.id, g.workspaceId, g.userId, g.shopIds, g.credentialId])).toEqual([
       ['grt_a', 'wsp_a', 'usr_b', [1, 2], undefined],

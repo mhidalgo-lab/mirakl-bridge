@@ -38,6 +38,8 @@ export const ErrorCode = {
   WriteLimit: 'MB_WRITE_LIMIT',
   /** The write was sent but its outcome is unknown (timeout, network failure, 5xx): read the state back (ADR-0024). */
   WriteOutcomeUnknown: 'MB_WRITE_OUTCOME_UNKNOWN',
+  /** A daily or monthly quota of this server on the caller's grant is used up, with when it resets (ADR-0028). */
+  QuotaExceeded: 'MB_QUOTA_EXCEEDED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -70,6 +72,7 @@ const FAULT: Readonly<Record<ErrorCode, FaultClass>> = {
   MB_APPROVAL_INVALID: 'caller',
   MB_WRITE_LIMIT: 'caller',
   MB_WRITE_OUTCOME_UNKNOWN: 'upstream',
+  MB_QUOTA_EXCEEDED: 'caller',
 };
 
 export const faultClass = (code: string): FaultClass => FAULT[code as ErrorCode] ?? 'server';

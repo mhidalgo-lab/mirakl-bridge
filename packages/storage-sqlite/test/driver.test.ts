@@ -103,6 +103,18 @@ describe('two connections on one file (two processes)', () => {
     expect(await b.limits.acquire('lease', 2, 1000, T + 10_000)).toMatchObject({ acquired: true, held: 1 });
   });
 
+  it('shares quota counters: two connections cannot both take the last unit', async () => {
+    const limits = { callsPerDay: 5, upstreamPerDay: 100 };
+    const all = await Promise.all(
+      Array.from({ length: 12 }, (_, i) => (i % 2 ? b : a).quotas.charge('grt_shared', limits, 2, T)),
+    );
+    expect(all.filter((c) => c.charged)).toHaveLength(5);
+    expect((await b.quotas.usage(['grt_shared'], T)).get('grt_shared')).toMatchObject({
+      callsDay: 5,
+      upstreamDay: 10,
+    });
+  });
+
   it('shares back-off and keeps it monotonic across connections', async () => {
     await a.limits.setBackoff('up', T + 500);
     await b.limits.setBackoff('up', T + 100);

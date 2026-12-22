@@ -10,6 +10,7 @@ import {
   flashFromQuery,
   flashLocation,
   nextHref,
+  quotaPages,
   resources,
 } from '@mirakl-bridge/admin-ui';
 import { isRecentAuth } from '@mirakl-bridge/auth';
@@ -21,6 +22,7 @@ import type {
   UserRecord,
   WorkspaceRecord,
 } from '@mirakl-bridge/storage';
+import { QUOTA_FIELDS } from '@mirakl-bridge/storage';
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import {
@@ -42,6 +44,7 @@ import {
   SecretReplace,
   WorkspacePatch,
 } from '../../admin/schemas.ts';
+import { workspaceUsage } from '../../admin/usage.ts';
 import {
   createGrant,
   createWorkspace,
@@ -319,6 +322,7 @@ export function registerResourcesScreens(
     writesExperimental: w.writesExperimental,
     approvalPolicy: w.approvalPolicy,
     locale: w.locale,
+    quotas: w.quotas,
     createdAt: w.createdAt,
   });
 
@@ -342,6 +346,7 @@ export function registerResourcesScreens(
     accounting: gr.accounting,
     writes: gr.writes,
     shopIds: gr.shopIds,
+    quotas: gr.quotas,
     createdAt: gr.createdAt,
   });
 
@@ -718,9 +723,69 @@ export function registerResourcesScreens(
     return out.ok ? go('/admin/workspaces', 'deleted') : go(here, out.code);
   });
 
+  /** The quota fields of a form: an empty field removes the setting (no quota, or the workspace's for a grant). */
+  const quotasOf = (f: Form): Record<string, unknown> =>
+    Object.fromEntries(
+      QUOTA_FIELDS.map((name) => {
+        const text = field(f, name)?.trim();
+        if (text === undefined) return [name, null];
+        return [name, /^\d{1,10}$/.test(text) ? Number(text) : text];
+      }),
+    );
+
+  post('/admin/workspaces/:id/quotas', false, async (c, s) => {
+    const id = idParam(c, 'id');
+    if (id === undefined) return notFoundPage();
+    const f = await form(c);
+    const out = await run(s, 'workspace.quotas', id, (q) =>
+      updateWorkspace(q, id, parse(WorkspacePatch, { quotas: quotasOf(f) })),
+    );
+    return go(`/admin/workspaces/${id}`, out.ok ? 'saved' : out.code);
+  });
+
+  get('/admin/workspaces/:id/usage', async (c, s) => {
+    const id = idParam(c, 'id');
+    if (id === undefined || (await storage.workspaces.get(id)) === undefined) return notFoundPage();
+    const base = `/admin/workspaces/${id}/usage`;
+    const r = await paged(c, base, (after) =>
+      workspaceUsage(opFor(s, 'workspace.usage'), id, {
+        limit: PAGE,
+        ...(after === undefined ? {} : { after }),
+      }),
+    );
+    if (r instanceof Response) return r;
+    return page(
+      quotaPages.usage({
+        user: userOf(s),
+        flash: flashOf(c),
+        workspace: { id, name: r.workspace.name },
+        rows: r.items.map((i) => ({
+          grantId: i.grant.id,
+          person: i.user === undefined ? 'unknown user' : i.user.name,
+          quotas: i.quotas,
+          usage: i.usage,
+        })),
+        next: nextHref(base, {}, r.next),
+        dayResetsAt: r.dayResetsAt,
+        monthResetsAt: r.monthResetsAt,
+      }),
+    );
+  });
+
   // =============================================================================================================
   // Grants
   // =============================================================================================================
+
+  post('/admin/workspaces/:id/grants/:gid/quotas', false, async (c, s) => {
+    const found = await grantOf(c);
+    if (found === undefined) return notFoundPage();
+    const { w, grant } = found;
+    const f = await form(c);
+    const out = await run(s, 'grant.quotas', grant.id, (q) =>
+      updateGrant(q, grant.id, parse(GrantPatch, { quotas: quotasOf(f) })),
+    );
+    return go(`/admin/workspaces/${w.id}/grants/${grant.id}`, out.ok ? 'saved' : out.code);
+  });
 
   get('/admin/workspaces/:id/grants/new', async (c, s) => {
     const found = await workspaceOf(c);
