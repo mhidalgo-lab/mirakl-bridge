@@ -504,3 +504,19 @@ test('a result sent before the handshake ends is ignored', async ({ page }) => {
   await o.post({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result });
   await expect(o.frame.getByRole('heading', { name: 'Order A' })).toBeVisible();
 });
+
+test('back-office links of a result are not drawn and never become a link', async ({ page }) => {
+  const result = await toolResult('get_order');
+  const plain = await open(page, 'get_order', result);
+  const before = await plain.frame.locator('main').innerHTML();
+  const url = 'https://backoffice.example.test/orders/ORD-1001-A';
+  const linked = await open(page, 'get_order', {
+    structuredContent: {
+      ...result.structuredContent,
+      backofficeLinks: [{ id: 'ORD-1001-A', url }],
+    },
+  });
+  expect(await linked.frame.locator('main').innerHTML()).toBe(before);
+  await expect(linked.frame.locator('a')).toHaveCount(0);
+  await expectInert(page, linked);
+});

@@ -7,6 +7,7 @@ import type { ToolContext } from '../context.ts';
 import { ErrorCode, MbError } from '../errors.ts';
 import { readCapped, readJsonPrefix, throwIfStopped, timeLimitError } from '../http/read.ts';
 import { noRedirects } from '../outbound.ts';
+import { recordedFetch } from '../telemetry/record.ts';
 import { USER_AGENT } from '../version.ts';
 import type { Connection } from './connection.ts';
 import { trimTrailingSlashes } from './endpoints.ts';
@@ -78,7 +79,11 @@ async function exchangeOnce(
     ctx.signal === undefined ? controller.signal : AbortSignal.any([controller.signal, ctx.signal]);
   let res: Response;
   try {
-    res = await noRedirects(ctx.services.fetch)(url, {
+    res = await recordedFetch(
+      noRedirects(ctx.services.fetch),
+      ctx,
+      AUTH_OPERATION,
+    )(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',

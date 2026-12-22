@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // MCP Apps views on the team server (ADR-0033): the deployment switch and the capability of each request.
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
-import { harness } from './helpers.ts';
+import { harness, PUBLIC_URL } from './helpers.ts';
 
 const APPS = {
   extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
@@ -37,5 +38,26 @@ describe('MCP Apps views over HTTP', () => {
     ['a 2025-era client, whose capabilities a stateless request does not carry', true, 'legacy', APPS],
   ] as const)('offers nothing: %s', async (_, views, era, capabilities) => {
     expect(await seen(views, era, capabilities)).toEqual(NOTHING);
+  });
+});
+
+describe('the public catalogue with views switched on (ADR-0032, ADR-0033)', () => {
+  it.each(['legacy', 'modern'] as const)('offers no view and no ui resource (%s)', async (era) => {
+    const h = await harness({ config: { views: true, publicCatalogue: true } });
+    const transport = new StreamableHTTPClientTransport(new URL(`${PUBLIC_URL}/catalogue/mcp`), {
+      fetch: (input, init) =>
+        Promise.resolve(h.app.request(input instanceof Request ? input : String(input), init)),
+    });
+    const client = new Client({ name: 'indexer', version: '0.0.0' }, {
+      capabilities: APPS,
+      ...(era === 'modern' ? { versionNegotiation: { mode: 'auto' } } : {}),
+    } as ConstructorParameters<typeof Client>[1]);
+    await client.connect(transport);
+    const tools = await client.listTools();
+    const resources = await client.listResources();
+    expect(tools.tools.length).toBeGreaterThan(0);
+    expect(JSON.stringify([tools, resources])).not.toMatch(/ui:\/\/|resourceUri|profile=mcp-app/);
+    await expect(client.readResource({ uri: 'ui://mirakl-bridge/order-timeline' })).rejects.toThrow();
+    await client.close();
   });
 });

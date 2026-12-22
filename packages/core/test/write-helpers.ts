@@ -10,6 +10,7 @@ import {
   type Connection,
   createLogger,
   MemoryWriteApprovals,
+  type TelemetryObserver,
   type ToolContext,
   webCryptoRandom,
 } from '../src/index.ts';
@@ -46,6 +47,7 @@ export async function setup(
     writes?: boolean;
     connections?: readonly Connection[];
     approvals?: MemoryWriteApprovals;
+    telemetry?: TelemetryObserver;
     /**
      * `modern` (default): protocol 2026-07-28, approvals ride on input_required results. `legacy-session`: a 2025-era
      * client on a session (stdio), served by the SDK's shim. `legacy-stateless`: a 2025-era client on stateless HTTP.
@@ -91,6 +93,7 @@ export async function setup(
         ...(options.writes === false ? {} : { writes: approvals }),
       }),
       sessionful: era === 'legacy-session',
+      ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
     });
   const elicitations: Array<Record<string, unknown>> = [];
   const capabilities = (

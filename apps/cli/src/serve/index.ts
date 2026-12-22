@@ -8,6 +8,7 @@ import { createLogger, type Logger } from '@mirakl-bridge/core';
 import { createApp, HostedTasks, purgeAudit } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
 import { ConfigError, type Env } from '../config.ts';
+import { startProcessTelemetry } from '../telemetry.ts';
 import { openRuntime } from './boot.ts';
 import { isLoopbackHost, parseServeEnv } from './env.ts';
 import { createNodeServer } from './node-http.ts';
@@ -51,7 +52,13 @@ export async function startServe(env: Env, options: ServeOptions = {}): Promise<
     logger,
     ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
   });
-  const { deps, storage } = runtime;
+  const { storage } = runtime;
+  // Self-monitoring (ADR-0029): off unless MB_OTEL is on.
+  const telemetry =
+    config.telemetry === undefined
+      ? undefined
+      : startProcessTelemetry(config.telemetry, { host: 'serve', logger });
+  const deps = telemetry === undefined ? runtime.deps : { ...runtime.deps, telemetry };
   let server: Server | undefined;
   try {
     const tasks = config.tasks
@@ -145,6 +152,7 @@ export async function startServe(env: Env, options: ServeOptions = {}): Promise<
         await stopped;
         clearTimeout(force);
         await tasksStopped;
+        await telemetry?.shutdown();
         await runtime.close();
       })();
       return closing;
@@ -159,6 +167,7 @@ export async function startServe(env: Env, options: ServeOptions = {}): Promise<
         open.closeAllConnections();
       });
     }
+    await telemetry?.shutdown();
     await runtime.close().catch(() => undefined);
     throw error;
   }

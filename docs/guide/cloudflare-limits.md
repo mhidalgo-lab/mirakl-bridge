@@ -33,6 +33,22 @@ Behind a custom domain, answers that hold no shop data are shared between isolat
 Cloudflare location; each Cache API call is a subrequest, so a tool call makes at most 2 on Free and 20 on Paid. On a
 `workers.dev` address the Cache API does nothing and each isolate caches by itself.
 
+## Telemetry
+
+With `MB_OTEL=true` ([self-monitoring](observability.md)) a call also makes one subrequest per signal after its answer.
+They come out of what the heaviest call leaves unused, 2 on Free, so no tool is hidden and no budget shrinks.
+Telemetry is served first and the query cache gets the rest:
+
+| `MB_OTEL_SIGNALS` | Free: sent | Free: Cache API calls with `MB_CACHE` |
+|---|---|---|
+| telemetry off | nothing | 2 |
+| one signal | that one | 1 |
+| two signals | both | 0 |
+| all three (default) | `traces`, `metrics` (no `logs`) | 0 |
+
+On Paid every signal is sent and the cache keeps its 20. When a signal is left out the Worker says so in its log at
+boot. Encoding uses CPU time that has not been measured on a deployed Worker.
+
 ## Writes
 
 Write tools exist only when every write switch is on ([ADR-0024](../adr/0024-opt-in-writes.md)). A call that runs the

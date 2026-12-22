@@ -10,7 +10,9 @@ import type {
   Limits,
   Logger,
   Random,
+  RoleBackofficeLinks,
   SharedCacheTier,
+  TelemetrySource,
 } from '@mirakl-bridge/core';
 import type { Storage } from '@mirakl-bridge/storage';
 import type { AuthPages } from './panel/pages.ts';
@@ -62,6 +64,10 @@ export interface AppConfig {
    * Absent: off.
    */
   readonly oauth?: OAuthConfig;
+  /** `MB_PUBLIC_CATALOGUE` (ADR-0032): the unauthenticated, list-only endpoint `/catalogue/mcp`. Absent: off. */
+  readonly publicCatalogue?: boolean;
+  /** `MB_BACKOFFICE_LINKS` (ADR-0026): back-office path templates by role, for every workspace. Absent: no links. */
+  readonly backofficeLinks?: RoleBackofficeLinks;
   /** Opt-in writes (ADR-0024). Absent: off, with the default limits. */
   readonly writes?: WritesConfig;
   /** `MB_CACHE` (ADR-0025): the query cache. Absent: off. */
@@ -115,6 +121,8 @@ export interface AppDeps {
   readonly clock: Clock;
   readonly random: Random;
   readonly logger: Logger;
+  /** Self-monitoring (ADR-0029), when the host has it on. Absent: nothing is recorded or sent. */
+  readonly telemetry?: TelemetrySource;
   /** Test only: every upstream request goes to this loopback endpoint (core `isLoopbackEndpoint`; needs testMode). */
   readonly endpointOverride?: string;
   /**

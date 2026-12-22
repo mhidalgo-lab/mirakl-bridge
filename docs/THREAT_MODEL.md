@@ -1,6 +1,6 @@
 # Threat model
 
-Scope: the stdio server (phase 1, threats T1 to T11), the team server `mirakl-bridge serve` (phase 2, [below](#team-server-serve), T12 to T26), the same server on Cloudflare Workers (phase 3, [below](#cloudflare-worker), T27 to T34) the admin panel and sign-in (phase 4, [below](#admin-panel-and-sign-in), T35 to T37) OAuth for MCP clients (phase 5, [below](#oauth-for-mcp-clients), T38 to T48) and opt-in writes (phase 7, [below](#opt-in-writes), T49 to T58).
+Scope: the stdio server (phase 1, threats T1 to T11), the team server `mirakl-bridge serve` (phase 2, [below](#team-server-serve), T12 to T26), the same server on Cloudflare Workers (phase 3, [below](#cloudflare-worker), T27 to T34) the admin panel and sign-in (phase 4, [below](#admin-panel-and-sign-in), T35 to T37) OAuth for MCP clients (phase 5, [below](#oauth-for-mcp-clients), T38 to T48) opt-in writes (phase 7, [below](#opt-in-writes), T49 to T58) and self-monitoring (phase 8, [below](#self-monitoring), T63 and T64).
 
 Inventories behind this model: [cryptography](security/cryptography.md), [logging and audit](security/logging.md), [data protection](security/data-protection.md). The OAuth guide is [guide/oauth.md](guide/oauth.md).
 
@@ -210,6 +210,15 @@ after a proposal approves and charges nothing.
 **Not covered in this version:** verification against a real writable instance (P7-09), attachments on replies, price
 or stock imports by file, and any write not listed in ADR-0024.
 
+## Back-office links
+
+Phase 8 ([ADR-0026](adr/0026-back-office-deep-links.md)) can add links to the Mirakl back office to single-record
+answers, from path templates in configuration. Off unless a template is set.
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T72 | **A link leads a person somewhere harmful.** A marketplace id or a template points the link at another site or page, or the link text smuggles instructions. | Templates come from configuration only and are paths: no scheme, host, user name, `//`, `..` or `%`; the built URL must parse back to itself on the instance's origin. Ids follow the path rules of `buildUrl`, or no link is made. Links sit in an untrusted-data block and `structuredContent`, never in our summary or notes, and each answer says they are unchecked. The server never requests them. No link for a record outside the grant's shops. *Residual:* a template that names a page that changes something when opened is the operator's configuration; a model may still present a link as trustworthy. | `backoffice.test.ts`, `hostile.test.ts` |
+
 ## MCP Tasks
 
 Phase 8 ([ADR-0030](adr/0030-mcp-tasks.md)) adds experimental tasks, off unless `MB_TASKS=true`, on stdio and `serve`
@@ -221,6 +230,17 @@ result with marketplace data rests in the database until it is read or expires.
 | T65 | **A task result reaches someone else, or someone who lost access.** A task id is guessed, leaked or reused by another person, device or workspace; a revoked token, removed grant or disabled user still reads a result; a copy of the database reveals results. | Random UUID ids; every read and cancel filters on person, token, grant, workspace and a hash of the reachable scope, and answers "Task not found" for anything else; each request authenticates anew; results are sealed with the master key, bound to their record, kept 15 minutes, capped at 1 MiB and never exported; deleted with an erased person or a deleted workspace; no tasks on pass-through workspaces. *Residual:* the rows name the tool, the person and the time until they expire; on stdio the result is in process memory. | `packages/http-app/test/tasks.test.ts`, `packages/storage/test/tasks-contract.ts`, `packages/storage-sqlite/test/task-migration.test.ts` |
 | T66 | **Work that outlives its authority or its limits.** Background work keeps reading after a revocation or a cancel, piles up to exhaust the server or the Mirakl quota, escapes the audit or quota, or two writers leave a record in the wrong state. | Each 2 second lease renewal checks token, user, grant and the credential in use in the same statement and aborts the upstream requests otherwise (bound: 2 seconds, 15 if storage is unreachable); caps of 3 per person, 8 per process, 20 stored (cancelled work counts until it stops, and its waits end at once); 5 minute time limit; call budget and upstream gate as for any call; quota charged once at the call; audit rows on create, end and cancel; status changes are compare-and-swap, terminal states final; a lapsed lease is failed; `tasks/*` count in the request limits. *Residual:* a narrowed (not removed) grant does not stop running work, only its result; a killed process leaves the task "working" until the lease lapses. | `packages/http-app/test/tasks.test.ts`, `packages/core/test/tasks.test.ts`, `packages/storage/test/tasks-contract.ts` |
 
+## Self-monitoring
+
+Phase 8 ([ADR-0029](adr/0029-self-monitoring-opentelemetry.md)) can send traces, metrics and logs to a collector the
+operator names. Off unless `MB_OTEL=true`. **New boundary:** server to collector, a system that may be run by another
+team or a third party and that keeps what it receives. Guide: [observability](guide/observability.md).
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T63 | **Data or secrets leave in telemetry.** Arguments, ids, people, hosts, keys or marketplace text reach the collector and whoever reads it. | Core hands the exporter typed records with no field for a value, URL, id or text; the exporter is the only encoder and builds every attribute from constants, registered tool names, `MB_*` codes and operation codes checked against a fixed shape; no workspace, user, connection or host name; error messages and upstream text are never read; header values are `Secret` and never logged; export errors are logged as a status or `timeout`/`network` only. *Residual:* the collector learns which tools are used, how often and when, and the server's address. | `packages/core/test/telemetry.test.ts` (every tool over the hostile marketplace, allow-list on every exported string), `packages/http-app/test/telemetry.test.ts`, `apps/cli/test/telemetry.test.ts` |
+| T64 | **The export path misused or harmful.** Another program's `OTEL_*` variables switch it on or redirect it; a redirect carries the API key elsewhere; a slow or absent collector delays calls or fills memory. | Only `MB_*` settings are read; `https` only (loopback `http` excepted), no credentials in the URL, redirects not followed; a timeout, bounded queues, series and request size; no retries, failures dropped and counted; a tool call only appends to a queue; on Workers the export runs in `waitUntil` with at most one subrequest per signal, drawn from the subrequests the plan preset leaves spare. *Residual:* the operator can name any `https` collector, private addresses included. | `packages/core/test/telemetry.test.ts` (settings, failing, hanging, overflow), `apps/worker/test/telemetry.test.ts` |
+
 ## Query cache
 
 Phase 8 ([ADR-0025](adr/0025-query-cache.md)) adds an opt-in cache (`MB_CACHE`) of reference data, the catalog model and
@@ -231,3 +251,14 @@ them sit in the Cloudflare location's cache.
 |---|---|---|---|
 | T68 | **One caller's answer served to another, or served after access was lost.** | The key is a digest over the credential id and secret, role, instance, operation and full URL; entries are JSON text parsed per reader; grant allowlists are applied after the cache, as to a fresh answer; no in-flight read is shared between calls. Token, user and grant are checked before any tool; a 401 or 403 from Mirakl drops the cache (a 401 also the resolved shop names); probes, `whoami` and writes never read it; lifetimes of 2 to 10 minutes; every result says it used the cache and how old the data is. *Residual:* a key revoked or narrowed in Mirakl is answered from the cache until the entry expires; a 401 seen by one isolate does not reach others. | `packages/core/test/query-cache.test.ts`, `packages/http-app/test/query-cache.test.ts` |
 | T69 | **Cached data read from where it is kept, personal data kept, or the cache used to exhaust memory or subrequests.** | Only declared operations are stored, and only whole answers; only those without personal data are shared, never for a pass-through caller; S20 is memory only and stripped to the fields tools read (no bank, billing or contact details); the Cache API entries are in a named cache apart from the one serving visitors, under a digest, on a path with no route; 200 entries, 8 MiB, 1 MiB per entry; a fixed number of Cache API calls per tool call. *Residual:* whoever can deploy code to the Cloudflare account can read the cache, as they can the database and secrets. | `packages/core/test/query-cache.test.ts`, `apps/worker/test/query-cache.test.ts` |
+
+## Public tool catalogue
+
+Phase 8 ([ADR-0032](adr/0032-public-tool-catalogue.md)) can serve `/catalogue/mcp` on a team server: tool, prompt and
+resource lists without authentication, off unless `MB_PUBLIC_CATALOGUE=true`. **New boundary:** an anonymous caller
+reaches the MCP protocol code.
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T70 | **The anonymous endpoint does or tells more than list.** A call reaches Mirakl or a stored credential, or the answer names a workspace, instance or setting of the deployment. | A separate route and a server with list handlers only: no tool handler, context, credential or budget exists. The route never reads storage, the keyring or an authorization, key or cookie header, and forwards only protocol headers. Only the list and handshake methods reach the SDK; batches and unparsed bodies are refused first. The lists come from the release's definitions alone (default read tools; no accounting, no writes). Off, the path is the ordinary 404. *Residual:* the product name and tool list are public while it is on; the release is not stated, but the tool list can hint at it. | `catalogue.test.ts`, `d1-usage.test.ts` |
+| T71 | **Flooding the anonymous endpoint** spends the server's CPU, database or daily request allowance, or crowds out real users. | No database query and no upstream request per call; 16 KiB body cap; in-memory limits of 60 per address and 600 in total per minute and process or isolate; lists built once; no subscription stream (`subscriptions/listen` is refused); Host and Origin checks; the Worker's edge throttle (ADR-0020). *Residual:* the memory limits are per isolate, so a distributed flood still costs Worker requests; a zone or proxy rate limit is the operator's. One caller can use up the shared total and refuse indexers for the rest of the minute. | `catalogue.test.ts` |

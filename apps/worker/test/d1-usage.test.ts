@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
 import { bootRuntime, type WorkerRuntime } from '../src/boot.ts';
 import type { WorkerEnv } from '../src/env.ts';
-import { mcpRequest, rpcResult, type SeededWorld, seedWorld } from './world.ts';
+import { mcpRequest, PUBLIC_URL, rpcResult, type SeededWorld, seedWorld } from './world.ts';
 
 /** Ceilings for one read-only tool call making one upstream request. Raise only with a reason in the commit. */
 export const D1_CEILING_PER_TOOL_CALL = { calls: 12, rowsWritten: 16 } as const;
@@ -50,5 +50,30 @@ describe('D1 usage', () => {
     console.error(`D1 per read-only tool call: ${JSON.stringify(usage)}`);
     expect(usage.calls).toBeLessThanOrEqual(D1_CEILING_PER_TOOL_CALL.calls);
     expect(usage.rowsWritten).toBeLessThanOrEqual(D1_CEILING_PER_TOOL_CALL.rowsWritten);
+  });
+});
+
+describe('the public catalogue (ADR-0032)', () => {
+  it('costs no D1 work and reaches no upstream', async () => {
+    const open = await bootRuntime(
+      { ...(env as unknown as WorkerEnv), MB_PUBLIC_CATALOGUE: 'true' },
+      { fetch: fake.fetch, onUsage: meter.onUsage },
+    );
+    meter.take();
+    const before = fake.requests.length;
+    for (const method of ['tools/list', 'tools/call']) {
+      const res = await open.app.fetch(
+        new Request(`${PUBLIC_URL}/catalogue/mcp`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { name: 'whoami' } }),
+        }),
+      );
+      expect(res.status).toBe(200);
+      const message = await rpcResult(res);
+      expect(method === 'tools/list' ? message.result : message.error).toBeDefined();
+    }
+    expect(meter.take().calls).toBe(0);
+    expect(fake.requests.length).toBe(before);
   });
 });

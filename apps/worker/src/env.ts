@@ -16,6 +16,12 @@ import {
   isLoopbackEndpoint,
   type Limits,
   MAX_CONCURRENCY,
+  parseRoleBackofficeLinks,
+  parseTelemetrySettings,
+  type RoleBackofficeLinks,
+  TELEMETRY_ENV_KEYS,
+  TelemetryConfigError,
+  type TelemetrySettings,
 } from '@mirakl-bridge/core';
 import {
   type AppConfig,
@@ -63,6 +69,10 @@ export const WORKER_ENV_KEYS = [
   // OAuth for MCP clients (ADR-0023).
   'MB_OAUTH',
   'MB_OAUTH_CLIENT_HOSTS',
+  // The public tool catalogue (ADR-0032).
+  'MB_PUBLIC_CATALOGUE',
+  // Back-office links in results (ADR-0026).
+  'MB_BACKOFFICE_LINKS',
   // Opt-in writes (ADR-0024).
   'MB_WRITES',
   'MB_WRITES_EXPERIMENTAL',
@@ -71,6 +81,8 @@ export const WORKER_ENV_KEYS = [
   'MB_WRITE_PRICE_CHANGE_PCT',
   // MCP Apps views (ADR-0033).
   'MB_VIEWS',
+  // Self-monitoring (ADR-0029). MB_OTEL_HEADERS is a Worker secret (`wrangler secret put`), never a `var`.
+  ...TELEMETRY_ENV_KEYS.filter((name) => name !== 'MB_OTEL_INTERVAL_MS'),
 ] as const;
 
 /** `serve` settings that have no meaning on Workers, with the reason given to the operator. */
@@ -79,6 +91,7 @@ const NOT_ON_WORKERS: Readonly<Record<string, string>> = {
   MB_LISTEN: 'the platform serves the Worker',
   MB_TRUSTED_PROXIES: 'the client address comes from the CF-Connecting-IP header Cloudflare sets',
   MB_ALLOW_PRIVATE_ADDRESSES: 'a Worker cannot reach private networks',
+  MB_OTEL_INTERVAL_MS: 'a Worker exports after each request that called a tool',
   MB_TASKS:
     'MCP Tasks need a process that outlives the request, and a Worker may cancel work 30 seconds after its response (ADR-0030); use the Node server for tasks',
 };
@@ -86,6 +99,8 @@ const NOT_ON_WORKERS: Readonly<Record<string, string>> = {
 export interface WorkerConfig {
   readonly app: AppConfig;
   readonly plan: PlanPreset;
+  /** Self-monitoring (ADR-0029): absent when off. */
+  readonly telemetry?: TelemetrySettings;
   readonly masterKey: string | undefined;
   readonly masterKeyPrevious: string | undefined;
   readonly endpointOverride: string | undefined;
@@ -247,6 +262,17 @@ function oauthFrom(env: WorkerEnv): OAuthConfig {
   }
 }
 
+/** `MB_BACKOFFICE_LINKS` (ADR-0026). */
+function backofficeLinksFrom(env: WorkerEnv): { backofficeLinks?: RoleBackofficeLinks } {
+  const value = text(env, 'MB_BACKOFFICE_LINKS');
+  if (value === undefined) return {};
+  try {
+    return { backofficeLinks: parseRoleBackofficeLinks(value, 'MB_BACKOFFICE_LINKS') };
+  } catch (error) {
+    throw new WorkerConfigError((error as Error).message);
+  }
+}
+
 /** Opt-in writes (ADR-0024): both switches off unless set; the limits are bounded. */
 function writesFrom(env: WorkerEnv, plan: PlanPreset): WritesConfig {
   return {
@@ -272,6 +298,19 @@ function writesFrom(env: WorkerEnv, plan: PlanPreset): WritesConfig {
       50,
     ),
   };
+}
+
+/** Self-monitoring (ADR-0029): nothing unless MB_OTEL is on. */
+function telemetryFrom(env: WorkerEnv): { telemetry?: TelemetrySettings } {
+  const values: Record<string, string | undefined> = {};
+  for (const name of TELEMETRY_ENV_KEYS) values[name] = text(env, name);
+  try {
+    const telemetry = parseTelemetrySettings(values);
+    return telemetry === undefined ? {} : { telemetry };
+  } catch (error) {
+    if (error instanceof TelemetryConfigError) throw new WorkerConfigError(error.message);
+    throw error;
+  }
 }
 
 /** Reads and validates the Worker's settings. Throws `WorkerConfigError`; messages name settings, never values. */
@@ -325,6 +364,8 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', text(env, 'MB_AUDIT_RETENTION_DAYS'), 90, 3650),
     identity: identityFrom(env, testMode),
     oauth: oauthFrom(env),
+    publicCatalogue: flag('MB_PUBLIC_CATALOGUE', text(env, 'MB_PUBLIC_CATALOGUE')),
+    ...backofficeLinksFrom(env),
     writes: writesFrom(env, plan),
     cache: flag('MB_CACHE', text(env, 'MB_CACHE')),
     views: flag('MB_VIEWS', text(env, 'MB_VIEWS')),
@@ -332,6 +373,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
   return {
     app,
     plan,
+    ...telemetryFrom(env),
     masterKey: text(env, 'MB_MASTER_KEY'),
     masterKeyPrevious: text(env, 'MB_MASTER_KEY_PREVIOUS'),
     endpointOverride,

@@ -12,6 +12,21 @@ describe('parseWorkerEnv', () => {
     expect(() => parseWorkerEnv({ ...base, MB_VIEWS: 'maybe' })).toThrow(WorkerConfigError);
   });
 
+  it('keeps the public catalogue off unless MB_PUBLIC_CATALOGUE is true (ADR-0032)', () => {
+    expect(parseWorkerEnv(base).app.publicCatalogue).toBe(false);
+    expect(parseWorkerEnv({ ...base, MB_PUBLIC_CATALOGUE: 'true' }).app.publicCatalogue).toBe(true);
+    expect(() => parseWorkerEnv({ ...base, MB_PUBLIC_CATALOGUE: 'maybe' })).toThrow(WorkerConfigError);
+  });
+
+  it('reads back-office link templates by role (ADR-0026)', () => {
+    expect(parseWorkerEnv(base).app.backofficeLinks).toBeUndefined();
+    const value = '{"operator":{"shop":"/s/{shop_id}"}}';
+    expect(parseWorkerEnv({ ...base, MB_BACKOFFICE_LINKS: value }).app.backofficeLinks).toEqual({
+      operator: { shop: '/s/{shop_id}' },
+    });
+    expect(() => parseWorkerEnv({ ...base, MB_BACKOFFICE_LINKS: '{}x' })).toThrow(WorkerConfigError);
+  });
+
   it('keeps OAuth for MCP clients off unless MB_OAUTH is true (owner decision 5)', () => {
     expect(parseWorkerEnv(base).app.oauth).toEqual({ enabled: false, clientHosts: [] });
     expect(parseWorkerEnv({ ...base, MB_OAUTH: true }).app.oauth?.enabled).toBe(true);

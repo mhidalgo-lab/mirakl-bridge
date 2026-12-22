@@ -16,6 +16,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_SHOP_ID` | | Seller users with several shops: the shop every call acts for. |
 | `MB_LOCALE` | | Locale for labels, e.g. `en_US`, on APIs that accept one. |
 | `MB_CUSTOMER_DATA` | `false` | `true` shows customer personal data (name, notification email, shipping address and phone) in `get_order` and `search_orders`. See below. |
+| `MB_BACKOFFICE_LINKS` | none | Path templates that add [back-office links](#back-office-links) to single-record answers. |
 | `MB_ACCOUNTING` | `false` | `true` allows the accounting tools (invoices and credit notes, read only) on this connection. See below. |
 | `MB_WRITES` | `false` | `true` offers the experimental write tools on this connection. Needs `MB_WRITES_EXPERIMENTAL=true`. See "Writes (experimental)" below. |
 | `MB_TASKS` | `false` | `true` offers experimental MCP Tasks. See "Tasks (experimental)" below. |
@@ -34,6 +35,8 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_VIEWS` | `false` | `true` offers interactive views to clients that support MCP Apps. See "Views (MCP Apps)" below. |
 | `MB_CONFIG` | | Path to a YAML file (below). |
 | `MB_CONNECTION` | | With `MB_CONFIG`: which connection is the default. |
+| `MB_OTEL` | `false` | `true` sends traces, metrics and logs about the server to your OTLP collector. Needs `MB_OTEL_ENDPOINT`. See [self-monitoring](observability.md). |
+| `MB_OTEL_ENDPOINT`, `MB_OTEL_HEADERS`, `MB_OTEL_SIGNALS`, `MB_OTEL_TIMEOUT_MS`, `MB_OTEL_INTERVAL_MS`, `MB_OTEL_SERVICE_NAME` | | Where and how telemetry is sent; only used with `MB_OTEL=true`. |
 
 Set exactly one credential: `MB_API_KEY`, `MB_TOKEN`, or the OAuth pair. `MB_TEST_ENDPOINT` exists for this project's
 tests and only accepts a loopback URL.
@@ -139,6 +142,23 @@ their `description`. Hidden values read `(hidden: customer data off)`, and the a
 Attachment names, custom-field values and document file names stay visible.
 
 Turn it on only where your organisation allows customer data to be sent to the AI assistant you use.
+
+## Back-office links
+
+`get_order`, `get_offer`, `get_shop` and `get_import_status` can add a link to the record in your Mirakl back office
+([ADR-0026](../adr/0026-back-office-deep-links.md)). It is off until you give the paths: mirakl-bridge knows none,
+because Mirakl does not document them publicly. Open the record in your own back office, copy the part of the address
+after the host name, and put the placeholder where the id is. The paths below are made up to show the form:
+
+```sh
+MB_BACKOFFICE_LINKS='{"seller":{"order":"/your/order/page/{order_id}","offer":"/your/offer/page?id={offer_id}"}}'
+```
+
+Keys, per role (`operator`, `seller`): `order` (`{order_id}`), `offer` (`{offer_id}`), `shop` (`{shop_id}`),
+`product_import` and `offer_import` (`{import_id}`). In `MB_CONFIG`, give a connection a `backofficeLinks` mapping with
+those keys instead (the variable is refused there). A path starts with `/`, is at most 200 characters, and takes no
+host, `//`, `..` or `%`. The link uses your instance's own host. The server never opens it and cannot tell whether it
+is right, and every answer with a link says so.
 
 ## Accounting documents
 

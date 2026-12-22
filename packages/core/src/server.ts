@@ -22,6 +22,7 @@ import { availablePrompts } from './prompts.ts';
 import { createCallCache } from './query-cache.ts';
 import { resourcesFor } from './resources.ts';
 import { isTaskCapable, type TaskHosting, taskContext } from './tasks/common.ts';
+import type { TelemetryObserver, ToolOutcome, UpstreamRecord } from './telemetry/types.ts';
 import { annotationsFor, type ToolDefinition, type ToolOutput } from './tool.ts';
 import { CORE_TOOLS } from './tools/index.ts';
 import { VERSION } from './version.ts';
@@ -75,6 +76,8 @@ export interface BuildServerOptions {
   readonly contextFor: () => ToolContext;
   readonly info?: ServerInfo;
   readonly onToolCall?: (event: ToolCallEvent) => void;
+  /** Self-monitoring (ADR-0029): hears of every tool call with its upstream requests. Absent: nothing is recorded. */
+  readonly telemetry?: TelemetryObserver;
   /** Hears of every prompt request and argument completion this server answers. */
   readonly onProtocolCall?: (event: ProtocolCallEvent) => void;
   /** Granted tools the call budget hides, named by `whoami` (registry.hiddenByBudget). */
@@ -308,6 +311,7 @@ export function buildMcpServer({
   info = DEFAULT_SERVER_INFO,
   onToolCall,
   onProtocolCall,
+  telemetry,
   hiddenByBudget = [],
   budgetReason,
   toolsAdvice,
@@ -356,6 +360,30 @@ export function buildMcpServer({
       async (input: unknown, sdk?: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
         if (callRefusal !== undefined) return toToolErrorResult(callRefusal.error, callRefusal.requestId);
         let ctx: ToolContext;
+        const upstream: UpstreamRecord[] = [];
+        const measure = (
+          outcome: ToolOutcome,
+          errorCode: string | null,
+          startedAt: number,
+          endedAt: number,
+          budget?: ToolContext['budget'],
+        ) => {
+          try {
+            telemetry?.toolCall({
+              tool: def.name,
+              group: def.group,
+              outcome,
+              errorCode,
+              startedAt,
+              endedAt,
+              budgetUsed: budget?.used ?? 0,
+              budgetLimit: budget?.limit ?? 0,
+              upstream,
+            });
+          } catch {
+            // An observer never changes a tool result.
+          }
+        };
         try {
           const round = writeRoundOf(server, sdk, sessionful);
           const base = contextFor();
@@ -365,6 +393,9 @@ export function buildMcpServer({
             grantedTools: granted,
             grants,
             clientElicitation: { form: round.canElicitForm, url: round.canElicitUrl },
+            ...(telemetry === undefined
+              ? {}
+              : { telemetry: { upstream: (record: UpstreamRecord) => void upstream.push(record) } }),
           });
         } catch (error) {
           // No context, so no request id or logger of the call: the observer still hears of it (audit).
@@ -384,6 +415,9 @@ export function buildMcpServer({
           } catch {
             // An observer never changes a tool result.
           }
+          const now = Date.now();
+          const code = (result._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code;
+          measure('error', code ?? ErrorCode.Internal, now, now);
           return result;
         }
         const argNames = argumentNames(def, input);
@@ -415,11 +449,14 @@ export function buildMcpServer({
                 writeRoundOf(server, sdk, sessionful),
               );
               observe('ok', null);
-              return 'resultType' in out ? out : toCallToolResult(out);
+              const waiting = 'resultType' in out;
+              measure(waiting ? 'input_required' : 'ok', null, started, callCtx.clock.now(), callCtx.budget);
+              return waiting ? out : toCallToolResult(out);
             }
             const out = await def.handler(parseInput(def, input), callCtx);
             logger.debug('tool ok', { ms: callCtx.clock.now() - started, requests: callCtx.budget.used });
             observe('ok', null);
+            measure('ok', null, started, callCtx.clock.now(), callCtx.budget);
             return toCallToolResult(out);
           } catch (error) {
             const result = toToolErrorResult(error, callCtx.requestId, {
@@ -428,6 +465,7 @@ export function buildMcpServer({
             const code = (result._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code ?? null;
             logger.warn('tool error', { ms: callCtx.clock.now() - started, code, error });
             observe('error', code);
+            measure('error', code ?? ErrorCode.Internal, started, callCtx.clock.now(), callCtx.budget);
             return result;
           }
         };
@@ -449,6 +487,8 @@ export function buildMcpServer({
           ctx.logger
             .child({ requestId: ctx.requestId, tool: def.name })
             .warn('tool error', { ms: 0, code, error });
+          const refused = ctx.clock.now();
+          measure('error', code ?? ErrorCode.Internal, refused, refused, ctx.budget);
           try {
             onToolCall?.({
               tool: def.name,

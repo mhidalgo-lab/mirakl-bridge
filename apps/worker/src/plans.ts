@@ -3,7 +3,7 @@
 // may do. The preset picks per-call limits so that the heaviest call it allows still fits, using the platform's
 // published limits (docs/RESEARCH.md, "Cloudflare Workers limits") and the D1 cost measured under workerd
 // (test/plans.test.ts; the numbers below are asserted there, so a change to the hot path fails a test, not a customer).
-import { DEFAULT_LIMITS, HARD_LIMITS } from '@mirakl-bridge/core';
+import { DEFAULT_LIMITS, HARD_LIMITS, type TelemetrySignal } from '@mirakl-bridge/core';
 
 export type PlanName = 'free' | 'paid';
 
@@ -56,7 +56,10 @@ export interface PlanPreset {
   readonly writeCostCeiling: number;
   /** See `derivedSpareSubrequests`, for `maxCallBudget` and `writeCostCeiling`. */
   readonly spareSubrequests: number;
-  /** Most Cache API calls one tool call may make (ADR-0025). Each is a subrequest, drawn from `spareSubrequests`. */
+  /**
+   * Most Cache API calls one tool call may make (ADR-0025) with telemetry off. Each is a subrequest, drawn from
+   * `spareSubrequests`; with telemetry on, see `optionalShares`.
+   */
   readonly sharedCacheCalls: number;
   /** Default and ceiling of the upstream response cap, bytes. */
   readonly responseBytes: number;
@@ -149,6 +152,24 @@ export const PLANS: Readonly<Record<PlanName, PlanPreset>> = Object.freeze({
     maxResponseBytes: HARD_LIMITS.maxResponseBytes,
   }),
 });
+
+/** Which signals a Worker keeps when its plan cannot pay for all: a log record repeats what the failed span says. */
+const SIGNAL_PRIORITY: readonly TelemetrySignal[] = ['traces', 'metrics', 'logs'];
+
+/**
+ * How the optional work of one invocation shares `spareSubrequests` (ADR-0029). Telemetry is served first, one export
+ * per signal, and leaves out the last signals in the priority when they do not fit; the query cache has what is left.
+ */
+export function optionalShares(
+  plan: Pick<PlanPreset, 'spareSubrequests'>,
+  telemetrySignals: readonly TelemetrySignal[] = [],
+): { readonly telemetrySignals: readonly TelemetrySignal[]; readonly sharedCacheCalls: number } {
+  const signals = SIGNAL_PRIORITY.filter((s) => telemetrySignals.includes(s)).slice(0, plan.spareSubrequests);
+  return {
+    telemetrySignals: signals,
+    sharedCacheCalls: Math.min(MAX_SHARED_CACHE_CALLS, plan.spareSubrequests - signals.length),
+  };
+}
 
 export function isPlanName(value: string): value is PlanName {
   return value === 'free' || value === 'paid';

@@ -6,13 +6,24 @@
 // boots by itself if none came. A failed boot is remembered with a growing pause, so a broken configuration costs one
 // attempt per pause and not one per request.
 import { KeyError, type Keyring, loadKeyring } from '@mirakl-bridge/auth';
-import { createLogger, type Logger, redact, systemClock, webCryptoRandom } from '@mirakl-bridge/core';
+import {
+  createLogger,
+  createOtlpExporter,
+  type Logger,
+  newTelemetryTally,
+  redact,
+  systemClock,
+  type TelemetrySettings,
+  type TelemetrySource,
+  webCryptoRandom,
+} from '@mirakl-bridge/core';
 import { type AppDeps, createApp } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
 import { type D1DriverOptions, openD1Storage } from '@mirakl-bridge/storage-d1';
 import { cacheApiTier } from './cache.ts';
 import { parseWorkerEnv, type WorkerConfig, WorkerConfigError, type WorkerEnv } from './env.ts';
 import { durableGateStore, isLimiterNamespace, LIMITER_BINDING } from './limiter.ts';
+import { optionalShares } from './plans.ts';
 
 export interface WorkerRuntime {
   readonly config: WorkerConfig;
@@ -29,6 +40,8 @@ export interface BootOptions {
   readonly fetch?: AppDeps['fetch'];
   /** Fetch that reaches the identity providers; defaults to the platform's `fetch`. */
   readonly identityFetch?: AppDeps['fetch'];
+  /** Fetch that reaches the telemetry collector (ADR-0029); defaults to the platform's `fetch`. */
+  readonly telemetryFetch?: AppDeps['fetch'];
   readonly onUsage?: D1DriverOptions['onUsage'];
   readonly logger?: Logger;
   readonly clock?: AppDeps['clock'];
@@ -43,6 +56,30 @@ export interface BootOptions {
 export function cfConnectingIp(request: Request): string | undefined {
   const v = request.headers.get('cf-connecting-ip');
   return v === null || v.trim() === '' ? undefined : v.trim();
+}
+
+/**
+ * Self-monitoring on Workers (ADR-0029): a new exporter for each request, so nothing recorded outlives its request;
+ * the isolate keeps only counters (what was dropped). Delta temporality, sent with `waitUntil`.
+ */
+function requestTelemetry(
+  settings: TelemetrySettings,
+  host: { fetch: AppDeps['fetch']; clock: AppDeps['clock']; logger: Logger },
+): TelemetrySource {
+  const tally = newTelemetryTally();
+  return {
+    scope() {
+      const exporter = createOtlpExporter({
+        ...host,
+        settings,
+        tally,
+        random: webCryptoRandom,
+        host: 'worker',
+        temporality: 'delta',
+      });
+      return { observer: exporter.observer, done: () => exporter.flush() };
+    },
+  };
 }
 
 /** Boots a runtime from the environment. Throws `WorkerConfigError` (safe to log) or the storage's own error. */
@@ -92,7 +129,16 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
   };
   const limiter = env[LIMITER_BINDING];
   const exactLimiter = isLimiterNamespace(limiter) ? limiter : undefined;
-  const sharedCache = config.app.cache === true ? cacheApiTier(config.app.publicUrl, config.plan) : undefined;
+  // Optional work shares the subrequests the plan leaves spare: telemetry first, the shared cache the rest (ADR-0029).
+  const shares = optionalShares(config.plan, config.telemetry?.signals);
+  const telemetry =
+    config.telemetry === undefined ? undefined : { ...config.telemetry, signals: shares.telemetrySignals };
+  const unsent = config.telemetry?.signals.filter((s) => !shares.telemetrySignals.includes(s)) ?? [];
+  if (unsent.length > 0)
+    logger.warn(
+      `MB_PLAN=${config.plan.name} has room for ${shares.telemetrySignals.length} telemetry exports per request: ${unsent.join(', ')} not sent`,
+    );
+  const sharedCache = config.app.cache === true ? cacheApiTier(config.app.publicUrl, shares) : undefined;
   if (sharedCache !== undefined && new URL(config.app.publicUrl).hostname.endsWith('.workers.dev'))
     logger.info(
       'MB_CACHE is on: the Cache API does nothing on a workers.dev address, so answers are cached in each isolate only',
@@ -109,6 +155,15 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     ...(config.endpointOverride === undefined ? {} : { endpointOverride: config.endpointOverride }),
     clientAddress,
     queueAcrossRequests: false,
+    ...(telemetry === undefined
+      ? {}
+      : {
+          telemetry: requestTelemetry(telemetry, {
+            fetch: options.telemetryFetch ?? platformFetch,
+            clock: options.clock ?? systemClock,
+            logger,
+          }),
+        }),
     ...(sharedCache === undefined ? {} : { sharedCache }),
     // A cancelled invocation may never release its lease: let it expire soon after one upstream request could end.
     // Waiting requests poll D1 every 300 ms (each pass is a few queries) for at most 3 s.
