@@ -210,6 +210,17 @@ after a proposal approves and charges nothing.
 **Not covered in this version:** verification against a real writable instance (P7-09), attachments on replies, price
 or stock imports by file, and any write not listed in ADR-0024.
 
+## MCP Tasks
+
+Phase 8 ([ADR-0030](adr/0030-mcp-tasks.md)) adds experimental tasks, off unless `MB_TASKS=true`, on stdio and `serve`
+(never on the Worker). **New boundaries:** work goes on after the request that asked for it, and on a team server a
+result with marketplace data rests in the database until it is read or expires.
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T65 | **A task result reaches someone else, or someone who lost access.** A task id is guessed, leaked or reused by another person, device or workspace; a revoked token, removed grant or disabled user still reads a result; a copy of the database reveals results. | Random UUID ids; every read and cancel filters on person, token, grant, workspace and a hash of the reachable scope, and answers "Task not found" for anything else; each request authenticates anew; results are sealed with the master key, bound to their record, kept 15 minutes, capped at 1 MiB and never exported; deleted with an erased person or a deleted workspace; no tasks on pass-through workspaces. *Residual:* the rows name the tool, the person and the time until they expire; on stdio the result is in process memory. | `packages/http-app/test/tasks.test.ts`, `packages/storage/test/tasks-contract.ts`, `packages/storage-sqlite/test/task-migration.test.ts` |
+| T66 | **Work that outlives its authority or its limits.** Background work keeps reading after a revocation or a cancel, piles up to exhaust the server or the Mirakl quota, escapes the audit or quota, or two writers leave a record in the wrong state. | Each 2 second lease renewal checks token, user, grant and the credential in use in the same statement and aborts the upstream requests otherwise (bound: 2 seconds, 15 if storage is unreachable); caps of 3 per person, 8 per process, 20 stored (cancelled work counts until it stops, and its waits end at once); 5 minute time limit; call budget and upstream gate as for any call; quota charged once at the call; audit rows on create, end and cancel; status changes are compare-and-swap, terminal states final; a lapsed lease is failed; `tasks/*` count in the request limits. *Residual:* a narrowed (not removed) grant does not stop running work, only its result; a killed process leaves the task "working" until the lease lapses. | `packages/http-app/test/tasks.test.ts`, `packages/core/test/tasks.test.ts`, `packages/storage/test/tasks-contract.ts` |
+
 ## Query cache
 
 Phase 8 ([ADR-0025](adr/0025-query-cache.md)) adds an opt-in cache (`MB_CACHE`) of reference data, the catalog model and

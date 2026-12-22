@@ -68,6 +68,13 @@ describe('loadConfig (env)', () => {
     expect(() => loadConfig({ ...SELLER, MB_GROUPS: 'core,accounting' })).toThrow(/no connection turns/);
   });
 
+  it('keeps MCP Tasks off unless MB_TASKS is true (ADR-0030)', () => {
+    expect(ready(loadConfig({ ...SELLER })).tasks).toBeUndefined();
+    expect(ready(loadConfig({ ...SELLER, MB_TASKS: 'false' })).tasks).toBeUndefined();
+    expect(ready(loadConfig({ ...SELLER, MB_TASKS: 'true' })).tasks).toBe(true);
+    expect(() => loadConfig({ ...SELLER, MB_TASKS: 'maybe' })).toThrow(/MB_TASKS must be true or false/);
+  });
+
   it('keeps the query cache off unless MB_CACHE is true (ADR-0025)', () => {
     expect(ready(loadConfig(SELLER)).cache).toBe(false);
     expect(ready(loadConfig({ ...SELLER, MB_CACHE: 'true' })).cache).toBe(true);

@@ -357,7 +357,7 @@ async function sendMirakl<T>(
       // A token exchange passes the gate by itself and gives its slot back before this request takes one.
       const auth = await authorization(ctx, conn);
       // The shared gate (team servers) comes after the in-process slot; a refusal throws before anything is spent.
-      const release = await gate?.enter(conn.credentialId, op.code, ctx.callerKey);
+      const release = await gate?.enter(conn.credentialId, op.code, ctx.callerKey, ctx.signal);
       try {
         throwIfStopped(ctx.signal);
         ctx.budget.spend(1, `Mirakl ${op.code}`);
@@ -365,7 +365,7 @@ async function sendMirakl<T>(
       } finally {
         await release?.();
       }
-    });
+    }, ctx.signal);
     if (outcome.kind === 'ok') {
       return {
         data: outcome.data as T,

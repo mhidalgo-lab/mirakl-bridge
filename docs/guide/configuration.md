@@ -18,6 +18,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_CUSTOMER_DATA` | `false` | `true` shows customer personal data (name, notification email, shipping address and phone) in `get_order` and `search_orders`. See below. |
 | `MB_ACCOUNTING` | `false` | `true` allows the accounting tools (invoices and credit notes, read only) on this connection. See below. |
 | `MB_WRITES` | `false` | `true` offers the experimental write tools on this connection. Needs `MB_WRITES_EXPERIMENTAL=true`. See "Writes (experimental)" below. |
+| `MB_TASKS` | `false` | `true` offers experimental MCP Tasks. See "Tasks (experimental)" below. |
 | `MB_WRITES_EXPERIMENTAL` | `false` | `true` accepts that write tools are experimental and unverified against a real marketplace. Without it, `MB_WRITES` (or `writes: true` in the file) stops the server at startup. |
 | `MB_WRITE_LIMIT` | `20` | Approved writes per rolling day for this process (1 to 200). |
 | `MB_WRITE_PRICE_CHANGE_PCT` | `20` | A price change above this percentage needs its own confirmation (1 to 50). |
@@ -146,6 +147,17 @@ Invoices and credit notes carry the amounts charged to shops, their payment stat
 mode, `accounting: true` on a connection in the YAML file. The group is then offered, and its tools work only on
 connections that turned it on. `whoami` shows `accounting: on` or `off`. Documents are listed, never downloaded,
 and nothing related to payments is ever changed.
+
+## Tasks (experimental)
+
+With `MB_TASKS=true`, a client that supports the MCP Tasks extension (`io.modelcontextprotocol/tasks`, protocol
+2026-07-28) gets `list_offers` and the four `report_*` tools as **tasks**: the call answers at once with a task id, and
+the client polls `tasks/get` for a status message and, at the end, the result; `tasks/cancel` stops it. Other clients and
+other tools work as before. The feature rests on an experimental SDK API and may change
+([ADR-0030](../adr/0030-mcp-tasks.md)). There are no push notifications: clients poll.
+
+At most 3 tasks run at once, each for at most 5 minutes; a result can be read for 15 minutes from the start of the task.
+On stdio tasks end with the process.
 
 ## Writes (experimental)
 
