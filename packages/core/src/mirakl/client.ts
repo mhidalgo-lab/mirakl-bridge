@@ -4,7 +4,7 @@
 // (operations.ts): path segments are checked and encoded, query values typed and encoded by URLSearchParams
 // (THREAT_MODEL T6). Redirects are never followed; responses are capped before parsing.
 import { type ToolContext, uuidV4 } from '../context.ts';
-import { ErrorCode, MbError } from '../errors.ts';
+import { ErrorCode, isMbError, MbError } from '../errors.ts';
 import {
   discard,
   readCapped,
@@ -16,9 +16,10 @@ import {
 } from '../http/read.ts';
 import type { Logger } from '../logger.ts';
 import { noRedirects } from '../outbound.ts';
+import { noteCacheHit, shopNamesKey } from '../query-cache.ts';
 import { redact } from '../redact.ts';
-import { USER_AGENT } from '../version.ts';
-import { authorization, forgetToken } from './auth.ts';
+import { USER_AGENT, VERSION } from '../version.ts';
+import { authorization, credentialDigest, forgetToken } from './auth.ts';
 import type { Connection, Role } from './connection.ts';
 import { trimTrailingSlashes } from './endpoints.ts';
 import { isWriteOperation, type Operation, type ParamSpec } from './operations.ts';
@@ -58,6 +59,17 @@ export interface CallResult<T> {
   readonly attempts: number;
   /** For `text` operations: the response content type (lower case, without parameters). */
   readonly contentType?: string;
+  /** For an answer taken from the query cache: when Mirakl gave it, epoch ms. */
+  readonly cachedAt?: number;
+}
+
+/** Whether an answer is the whole one the operation's cache declaration expects: an object holding its list. */
+const holdsList = (data: unknown, list: string): boolean =>
+  data !== null && typeof data === 'object' && Array.isArray((data as Record<string, unknown>)[list]);
+
+interface SentResult<T> extends CallResult<T> {
+  /** HTTP status of the answer. */
+  readonly status: number;
 }
 
 export interface ClientOptions {
@@ -65,6 +77,8 @@ export interface ClientOptions {
   /** Jitter source in [0, 1). */
   readonly jitter?: () => number;
   readonly maxAttempts?: number;
+  /** Ask Mirakl even when the answer is cached, and do not cache it: a check of the credential itself. */
+  readonly fresh?: boolean;
 }
 
 export const DEFAULT_MAX_ATTEMPTS = 3;
@@ -189,7 +203,7 @@ export function sanitizeErrorBody(body: unknown): UpstreamMessage[] {
 }
 
 type Attempt =
-  | { readonly kind: 'ok'; readonly data: unknown; readonly contentType: string }
+  | { readonly kind: 'ok'; readonly data: unknown; readonly contentType: string; readonly status: number }
   | { readonly kind: 'retry'; readonly error: MbError; readonly retryAfterMs: number | undefined };
 
 /** The base a connection's requests go to: its instance, or the loopback test endpoint (`MB_TEST_ENDPOINT`). */
@@ -225,11 +239,17 @@ function encodeBody(
   return { body: form };
 }
 
+/** A refused credential (401), or a refused shop list (403), also drops the shop names resolved with it. */
+function forgetShopNames(ctx: ToolContext, conn: Connection, op: Operation, code: ErrorCode): void {
+  if (code !== ErrorCode.UpstreamAuth && !(code === ErrorCode.UpstreamForbidden && op.code === 'S20')) return;
+  const base = shopNamesKey(conn.credentialId);
+  ctx.services.metadataCache.delete(base);
+  ctx.services.metadataCache.deletePrefix(`${base}|`);
+}
+
 /**
- * Sends one operation for one connection. Reads retry only 429, 502, 503, 504 and network failures, at most 3
- * attempts with full-jitter backoff, each attempt spending the call's budget (ADR-0009). Timeouts and 4xx are not
- * retried. **Writes are never retried** (ADR-0024): one attempt, whatever `maxAttempts` says, because Mirakl offers no
- * idempotency key and a lost answer may hide an applied change.
+ * One operation for one connection: from the query cache when the operation allows it and the host has one (ADR-0025),
+ * from Mirakl otherwise. A cached answer spends no budget and does not touch the limiter or the gate.
  */
 export async function callMirakl<T = unknown>(
   ctx: ToolContext,
@@ -251,6 +271,77 @@ export async function callMirakl<T = unknown>(
     query['locale'] = conn.locale;
   const url = buildUrl(apiBaseFor(ctx, conn), op, conn.role, { ...input, query });
   const encoded = encodeBody(op, input.body);
+  const cache = ctx.services.queryCache;
+  const call = ctx.cacheUse;
+  const policy = op.cache;
+  const send = async (): Promise<SentResult<T>> => {
+    try {
+      return await sendMirakl<T>(ctx, conn, op, url, encoded, options);
+    } catch (error) {
+      // Access was lost: what was cached under it goes, all of it (401) or this operation's answers (403).
+      if (isMbError(error)) forgetShopNames(ctx, conn, op, error.code);
+      if (isMbError(error) && error.code === ErrorCode.UpstreamAuth) cache?.revoke(conn.credentialId);
+      if (isMbError(error) && error.code === ErrorCode.UpstreamForbidden)
+        cache?.revoke(conn.credentialId, op.code);
+      throw error;
+    }
+  };
+  if (cache === undefined || call === undefined || policy === undefined || options.fresh === true) {
+    const { status: _status, ...result } = await send();
+    return result;
+  }
+  throwIfStopped(ctx.signal);
+  // A pass-through caller's answers stay in this process: nothing obtained with their own key is put anywhere else.
+  const mayShare = conn.passThrough === true ? { ...policy, shared: false } : policy;
+  const key = {
+    credentialId: conn.credentialId,
+    operationCode: op.code,
+    digest: await credentialDigest(conn, [VERSION, conn.credentialId, conn.role, conn.apiBase, op.code, url]),
+  };
+  // Single flight inside this call only: the promise lives in the call's own state (L-201).
+  const running = call.inflight.get(key.digest) as Promise<string> | undefined;
+  if (running !== undefined) return { data: JSON.parse(await running) as T, attempts: 0 };
+  let attempts = 0;
+  let cachedAt: number | undefined;
+  const load = async (): Promise<string> => {
+    const hit = await cache.get(key, mayShare, call);
+    if (hit !== undefined) {
+      noteCacheHit(call, hit.storedAt);
+      cachedAt = hit.storedAt;
+      return hit.json;
+    }
+    const sent = await send();
+    attempts = sent.attempts;
+    // Only a whole answer is kept: not an empty, partial or unexpected one, which goes on as it came.
+    if (sent.status !== 200 || !holdsList(sent.data, policy.list)) return JSON.stringify(sent.data);
+    const json = JSON.stringify(policy.keep === undefined ? sent.data : policy.keep(sent.data));
+    await cache.set(key, json, mayShare, call);
+    return json;
+  };
+  const loading = load();
+  call.inflight.set(key.digest, loading);
+  try {
+    const data = JSON.parse(await loading) as T;
+    return { data, attempts, ...(cachedAt === undefined ? {} : { cachedAt }) };
+  } finally {
+    call.inflight.delete(key.digest);
+  }
+}
+
+/**
+ * Sends one request URL. Reads retry only 429, 502, 503, 504 and network failures, at most 3
+ * attempts with full-jitter backoff, each attempt spending the call's budget (ADR-0009). Timeouts and 4xx are not
+ * retried. **Writes are never retried** (ADR-0024): one attempt, whatever `maxAttempts` says, because Mirakl offers no
+ * idempotency key and a lost answer may hide an applied change.
+ */
+async function sendMirakl<T>(
+  ctx: ToolContext,
+  conn: Connection,
+  op: Operation,
+  url: string,
+  encoded: ReturnType<typeof encodeBody>,
+  options: ClientOptions,
+): Promise<SentResult<T>> {
   const maxAttempts = isWriteOperation(op) ? 1 : (options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
   const sleep = options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const jitter = options.jitter ?? Math.random;
@@ -266,7 +357,7 @@ export async function callMirakl<T = unknown>(
       // A token exchange passes the gate by itself and gives its slot back before this request takes one.
       const auth = await authorization(ctx, conn);
       // The shared gate (team servers) comes after the in-process slot; a refusal throws before anything is spent.
-      const release = await gate?.enter(conn.credentialId, op.code, ctx.callerKey);
+      const release = await gate?.enter(conn.credentialId, op.code, ctx.callerKey, ctx.signal);
       try {
         throwIfStopped(ctx.signal);
         ctx.budget.spend(1, `Mirakl ${op.code}`);
@@ -274,11 +365,12 @@ export async function callMirakl<T = unknown>(
       } finally {
         await release?.();
       }
-    });
+    }, ctx.signal);
     if (outcome.kind === 'ok') {
       return {
         data: outcome.data as T,
         attempts: attempt,
+        status: outcome.status,
         ...(op.response === 'text' ? { contentType: outcome.contentType } : {}),
       };
     }
@@ -409,10 +501,11 @@ async function attemptOnce(
     if (status >= 200 && status < 300) {
       const contentType = (res.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
       const bytes = await readCapped(res, ctx.limits.maxResponseBytes);
-      if (op.response === 'text') return { kind: 'ok', data: new TextDecoder().decode(bytes), contentType };
-      if (bytes.byteLength === 0) return { kind: 'ok', data: null, contentType };
+      if (op.response === 'text')
+        return { kind: 'ok', data: new TextDecoder().decode(bytes), contentType, status };
+      if (bytes.byteLength === 0) return { kind: 'ok', data: null, contentType, status };
       try {
-        return { kind: 'ok', data: JSON.parse(new TextDecoder().decode(bytes)), contentType };
+        return { kind: 'ok', data: JSON.parse(new TextDecoder().decode(bytes)), contentType, status };
       } catch {
         throw new MbError(ErrorCode.UpstreamError, `Mirakl returned an unreadable answer to ${op.code}.`, {
           hint: 'Check the instance URL with whoami: it must point at the API (…/api), not at the back office.',

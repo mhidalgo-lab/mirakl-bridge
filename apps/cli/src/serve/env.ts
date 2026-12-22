@@ -48,6 +48,7 @@ export const SERVE_ENV_KEYS = [
   'MB_TEST_ENDPOINT',
   'MB_CALL_BUDGET',
   'MB_CONCURRENCY',
+  'MB_CACHE',
   'MB_LIMITS_DEFAULT_ROWS',
   'MB_LIMITS_MAX_ROWS',
   'MB_LIMITS_RESPONSE_BYTES',
@@ -63,6 +64,8 @@ export const SERVE_ENV_KEYS = [
   'MB_WRITE_LIMIT_GRANT',
   'MB_WRITE_LIMIT_DEPLOYMENT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  // MCP Tasks (ADR-0030, experimental).
+  'MB_TASKS',
 ] as const;
 
 /** Names the `admin` commands read: serve's (local mode opens the same database) and the remote target. */
@@ -84,6 +87,8 @@ export interface ServeConfig {
   readonly listen: { readonly host: string; readonly port: number };
   readonly app: AppConfig;
   readonly endpointOverride: string | undefined;
+  /** `MB_TASKS` (default false): offer MCP Tasks (ADR-0030, experimental). */
+  readonly tasks: boolean;
   /** Reverse proxies whose X-Forwarded-For is believed (MB_TRUSTED_PROXIES). Empty: the socket address only. */
   readonly trustedProxies: readonly Cidr[];
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
@@ -229,6 +234,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     ...(identity === undefined ? {} : { identity }),
     ...(oauth === undefined ? {} : { oauth }),
     writes: writesFrom(env),
+    cache: flag('MB_CACHE', env['MB_CACHE']),
   };
   return {
     database: (env['MB_DATABASE'] as string).trim(),
@@ -237,6 +243,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     listen,
     app,
     endpointOverride,
+    tasks: flag('MB_TASKS', env['MB_TASKS']),
     trustedProxies: parseTrustedProxies(list(env['MB_TRUSTED_PROXIES']) ?? []),
     logLevel: oneOf('MB_LOG_LEVEL', env['MB_LOG_LEVEL'], ['debug', 'info', 'warn', 'error'] as const, 'info'),
   };

@@ -2,9 +2,19 @@
 // What the host (the `serve` command on Node, the Worker in Phase 3) hands the app. The app keeps no module state:
 // everything a request needs comes from here or from storage (ADR-0005, AGENTS.md rule 3).
 import type { IdentityConfig, Keyring } from '@mirakl-bridge/auth';
-import type { Clock, FetchLike, GatePolicy, GateStore, Limits, Logger, Random } from '@mirakl-bridge/core';
+import type {
+  Clock,
+  FetchLike,
+  GatePolicy,
+  GateStore,
+  Limits,
+  Logger,
+  Random,
+  SharedCacheTier,
+} from '@mirakl-bridge/core';
 import type { Storage } from '@mirakl-bridge/storage';
 import type { AuthPages } from './panel/pages.ts';
+import type { HostedTasks } from './tasks.ts';
 
 /** Per-person and per-device request limits of this server (P2-07), per minute. */
 export interface RateLimits {
@@ -54,6 +64,8 @@ export interface AppConfig {
   readonly oauth?: OAuthConfig;
   /** Opt-in writes (ADR-0024). Absent: off, with the default limits. */
   readonly writes?: WritesConfig;
+  /** `MB_CACHE` (ADR-0025): the query cache. Absent: off. */
+  readonly cache?: boolean;
 }
 
 export const DEFAULT_WRITE_LIMIT_GRANT = 20;
@@ -126,6 +138,8 @@ export interface AppDeps {
    * request runs at once and the shared gate's leases in storage keep the per-credential concurrency cap.
    */
   readonly queueAcrossRequests?: boolean;
+  /** Host hook (ADR-0025): a store the query cache shares between processes (Workers: the Cache API). */
+  readonly sharedCache?: SharedCacheTier;
   /**
    * Host tuning of the shared upstream gate (P2-07). Workers: a lease lives only a little longer than one upstream
    * request, because a cancelled invocation may never release it, and waiting requests poll storage less often.
@@ -150,4 +164,9 @@ export interface AppDeps {
   readonly clientMetadataFetch?: FetchLike;
   /** Renderer of the sign-in, setup, error and placeholder pages (`packages/admin-ui`); default: plain built-in pages. */
   readonly pages?: AuthPages;
+  /**
+   * MCP Tasks (ADR-0030, experimental): set only by a host whose process outlives a request (`serve` with MB_TASKS).
+   * Absent: tasks are not offered.
+   */
+  readonly tasks?: HostedTasks;
 }

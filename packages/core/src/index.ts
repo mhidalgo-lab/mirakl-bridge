@@ -67,6 +67,14 @@ export { cleanStructured, RESULT_META_KEY, shapeResult } from './output/result.t
 export { cleanText, htmlToText } from './output/text.ts';
 export { bindingHash, decodeCursor, encodeCursor } from './paging.ts';
 export { availablePrompts, PROMPT_MANIFEST, type PromptDefinition } from './prompts.ts';
+export {
+  type CallCache,
+  createCallCache,
+  MAX_CACHE_TTL_MS,
+  QUERY_CACHE_LIMITS,
+  QueryCache,
+  type SharedCacheTier,
+} from './query-cache.ts';
 export { redact, redactValue } from './redact.ts';
 export {
   collectPropertyNames,
@@ -96,6 +104,30 @@ export {
   toCallToolResult,
   writeRoundOf,
 } from './server.ts';
+// MCP Tasks (ADR-0030).
+export {
+  capError,
+  capTaskResult,
+  isTaskCapable,
+  progressStatus,
+  STATUS_ACCESS_ENDED,
+  STATUS_CANCELLED,
+  STATUS_DONE,
+  STATUS_DONE_ERROR,
+  STATUS_LOST,
+  STATUS_SHUTDOWN,
+  STATUS_STARTED,
+  STATUS_TIME_LIMIT,
+  STATUS_UNREADABLE,
+  TASK_LIMITS,
+  TASK_TOOLS,
+  type TaskControl,
+  type TaskHosting,
+  type TaskLimits,
+  type TaskWork,
+  timedSignal,
+} from './tasks/common.ts';
+export { createMemoryTaskHosting, type MemoryTaskHosting } from './tasks/memory.ts';
 export {
   annotationsFor,
   DEFAULT_GROUPS,

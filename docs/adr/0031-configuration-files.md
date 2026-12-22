@@ -19,7 +19,7 @@ CPU and the statements of one request (ADR-0020). `--remote` is refused.
 
 **Contents.** Instances, shared credentials, workspaces (switches, groups, quotas, approval policy) and grants. Records
 name each other (instance, credential, workspace slug, person's email), with no ids. Never tokens, sessions, identities,
-users, OAuth clients, audit, pending writes, counters, settings or members' personal keys. Secrets only with
+users, OAuth clients, audit, pending writes, MCP task records, counters, settings or members' personal keys. Secrets only with
 `--include-secrets` and a passphrase.
 
 **Format.** JSON, `format: mirakl-bridge-config`, `version: 1`. At most 5 MiB, 100 instances, 500 credentials, 500

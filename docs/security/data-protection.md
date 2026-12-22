@@ -122,6 +122,16 @@ For grants with a quota only: grant id, UTC day, number of tool calls and of Mir
 person used, per day. Readers: owners and admins (`admin workspace usage`, the panel). Deleted by the purge once their
 month is over; not exported.
 
+### `tasks` (only with `MB_TASKS`)
+
+Experimental MCP Tasks ([ADR-0030](../adr/0030-mcp-tasks.md)): person, token, grant and workspace ids, tool name,
+status, times, and the finished tool result **sealed with the master key**. A result holds marketplace data (offers,
+shop names, order ids, and whatever personal data the connection may see). Readers: only the person, with the same token.
+Kept 15 minutes from creation, then deleted (at the next task, every minute while `serve` runs, also with `MB_TASKS`
+turned off, and by the purge); a stopped server deletes nothing until it starts again, so rows can outlive the 15 minutes
+by as long as it is down. Erasing a person or deleting a workspace deletes their rows at once. Not exported. Backups
+taken meanwhile hold the sealed result.
+
 ### `tokens`
 
 | Field | Content | Sensitivity | Readers |
@@ -198,11 +208,11 @@ applied schema versions and times.
 
 | Data | Path | Stored? |
 |---|---|---|
-| **Mirakl responses** (orders, offers, shops, imports, threads, reference data, accounting documents) | Mirakl → server memory → the assistant, inside the `<untrusted-data>` envelope and `structuredContent` | **No.** Not in the database, not in the audit log, not in the process log. Held in memory for the length of one request; a small in-memory cache holds completed *reference* answers (shop names, reference data, OAuth access tokens) for minutes, keyed by credential, and is lost at restart. |
+| **Mirakl responses** (orders, offers, shops, imports, threads, reference data, accounting documents) | Mirakl → server memory → the assistant, inside the `<untrusted-data>` envelope and `structuredContent` | **No.** Not in the database, not in the audit log, not in the process log. Held in memory for the length of one request; a small in-memory cache holds completed *reference* answers (shop names, reference data, OAuth access tokens) for minutes, keyed by credential, and is lost at restart. With `MB_CACHE=true` (off by default, ADR-0025) the catalog model and the shop list (without bank, billing or contact details) are held the same way for 2 to 10 minutes; on a Worker behind a custom domain, reference data and the catalog model (never shop data, and nothing from a pass-through workspace) are also put in the Cloudflare location's Cache API for at most 10 minutes, under a digest. |
 | **Tool arguments** | assistant → server → Mirakl | **No.** Only their *names* are audited. (Values such as an order id or a shop name are sent to Mirakl in the request and pass through the proxy; they appear in no server record.) |
 | **Customer personal data** (names, addresses, phone numbers, the notification email, customer-written messages and return descriptions) | as above | **No**, and only **processed at all** when **both** the workspace (`customer_data`) **and** the person's grant (`customer_data`) allow it (ADR-0013). When either is off, the fields are replaced by a notice before the answer leaves the server. |
 | **Accounting documents** (invoices and credit notes: amounts, shop billing identity, payment state) | as above | **No**, and only offered when the connection, workspace **and** grant all allow it (ADR-0017). Documents cannot be downloaded. |
-| **The caller's Mirakl key** (pass-through workspaces) | `X-Mirakl-Authorization` header → used for one request → discarded | **No.** Nothing derived from it is kept: limits count per person (2). |
+| **The caller's Mirakl key** (pass-through workspaces) | `X-Mirakl-Authorization` header → used for one request → discarded | **No.** Limits count per person (2). Only with `MB_CACHE=true` is a digest that includes it kept, in memory, as part of the key of cached reference answers, for at most 10 minutes. |
 | **Device and admin tokens** | shown once, held by the person | Only the hash is stored. |
 | **OAuth codes, access and refresh tokens, client secrets** | sent to the app that asked; shown once | Only the hash is stored. The new pair is also held encrypted for 30 seconds after a refresh. |
 | **Client metadata documents** | fetched from the app's address for a signed-in person's authorization | Only the validated name and return addresses are kept; the document, its logo and other fields are discarded. |
@@ -259,11 +269,12 @@ address**. It holds no name, identity, token or audit row. Retention and erasure
 | Tokens (rows), including the devices made by OAuth | live, then as history until `MB_AUDIT_RETENTION_DAYS` after they were revoked or expired | automatic purge (start and every six hours; the Worker's daily run) |
 | OAuth codes and tokens | their lifetime (5 minutes, 1 hour, 30 days; at most the device's 90 days), then until `MB_AUDIT_RETENTION_DAYS` after they expired, were replaced or their device was revoked | the same purge |
 | OAuth apps | self-registered and never approved: 24 hours; others until changed by hand | the purge; disabling stops an app but keeps its row |
+| Task records and sealed results (`MB_TASKS`) | 15 minutes from creation (longer only while the server is stopped) | at the next task, every minute while `serve` runs, the purge; erasure and workspace deletion |
 | Quota counters | the current UTC month | the purge (start and every six hours; the Worker's daily run) |
 | Grants, workspaces, credentials, instances | until removed | the matching `remove` command |
 | Limiter counters, client addresses, user ids in limiter keys | until their window ends, purged with the audit purge (start and every six hours) | clearing the tables by hand |
 | Process log | host's policy | the host (journald, container log driver) |
-| Mirakl responses and customer data | **not stored** | not applicable |
+| Mirakl responses and customer data | **not stored**, except a task result (above) | not applicable |
 | Backups | your policy | you |
 
 ## 7. Subject access, correction and erasure
@@ -278,7 +289,7 @@ Who can be asked what, and what this software can do:
   this version (create a new user, move grants and tokens, disable the old one); unbinding the identity makes the next
   sign-in bind again by email.
 - **Erasure of a team member.** An owner runs `mirakl-bridge admin user erase --user EMAIL` (confirmation asked; `--yes`
-  skips it; the admin API is `POST /users/<id>/erase`, owner only). It revokes the person's tokens, deletes their grants,
+  skips it; the admin API is `POST /users/<id>/erase`, owner only). It revokes the person's tokens, deletes their grants and task records,
   ends their sessions, deletes their bound identity and their own Mirakl keys, replaces their name and email with
   placeholders, purges their per-person limit counters and keeps the user id, so audit
   rows still point at a record that no longer says who it was (the audit history stays whole and its rows hold no

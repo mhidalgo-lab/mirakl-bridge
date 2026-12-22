@@ -12,6 +12,12 @@ describe('parseWorkerEnv', () => {
     expect(() => parseWorkerEnv({ ...base, MB_OAUTH_CLIENT_HOSTS: 'not a host' })).toThrow(WorkerConfigError);
   });
 
+  it('keeps the query cache off unless MB_CACHE is true (ADR-0025)', () => {
+    expect(parseWorkerEnv(base).app.cache).toBe(false);
+    expect(parseWorkerEnv({ ...base, MB_CACHE: true }).app.cache).toBe(true);
+    expect(() => parseWorkerEnv({ ...base, MB_CACHE: 'maybe' })).toThrow(WorkerConfigError);
+  });
+
   it('reads the settings and fills the serve defaults', () => {
     const c = parseWorkerEnv({ ...base, DB: {} as never, OTHER_BINDING: 1 });
     expect(c.app.publicUrl).toBe('https://bridge.example.test');
@@ -33,6 +39,12 @@ describe('parseWorkerEnv', () => {
       /MB_DATABASE is not a Worker setting: .*D1/,
     );
     expect(() => parseWorkerEnv({ ...base, MB_TRUSTED_PROXIES: '10.0.0.1' })).toThrow(/CF-Connecting-IP/);
+  });
+
+  it('refuses MCP Tasks, saying why (ADR-0030)', () => {
+    expect(() => parseWorkerEnv({ ...base, MB_TASKS: 'true' })).toThrow(
+      /MB_TASKS is not a Worker setting: .*30 seconds/,
+    );
   });
 
   it('refuses unknown MB_ names and lists the valid ones', () => {

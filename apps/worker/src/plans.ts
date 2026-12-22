@@ -54,10 +54,20 @@ export interface PlanPreset {
   readonly maxCallBudget: number;
   /** Most upstream requests a write tool may declare on this plan (see `derivedWriteCostCeiling`). */
   readonly writeCostCeiling: number;
+  /** See `derivedSpareSubrequests`, for `maxCallBudget` and `writeCostCeiling`. */
+  readonly spareSubrequests: number;
+  /** Most Cache API calls one tool call may make (ADR-0025). Each is a subrequest, drawn from `spareSubrequests`. */
+  readonly sharedCacheCalls: number;
   /** Default and ceiling of the upstream response cap, bytes. */
   readonly responseBytes: number;
   readonly maxResponseBytes: number;
 }
+
+/**
+ * What one tool call costs whatever it asks: the fixed queries, the first call of a token and a quota on the grant. The
+ * one place these are added up: every derivation below starts from it.
+ */
+export const CALL_BASE: number = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.quotaExtra;
 
 /**
  * The largest budget one invocation can pay for. Per upstream request: its D1 queries (worst case) plus the fetch
@@ -66,9 +76,8 @@ export interface PlanPreset {
  */
 export function derivedCallBudget(platform: PlanPlatformLimits): number {
   const perRequest = D1_COST.perRequestWorst + 1;
-  const base = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.quotaExtra;
-  const byD1 = Math.floor((platform.d1Queries - base) / D1_COST.perRequestWorst);
-  const bySubrequests = Math.floor((platform.subrequests - base) / perRequest);
+  const byD1 = Math.floor((platform.d1Queries - CALL_BASE) / D1_COST.perRequestWorst);
+  const bySubrequests = Math.floor((platform.subrequests - CALL_BASE) / perRequest);
   return Math.max(1, Math.min(byD1, bySubrequests));
 }
 
@@ -79,17 +88,45 @@ export function derivedCallBudget(platform: PlanPlatformLimits): number {
  * names it. Never above the plan's own call budget.
  */
 export function derivedWriteCostCeiling(platform: PlanPlatformLimits): number {
-  const base = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.quotaExtra + D1_COST.writeExtra;
+  const base = CALL_BASE + D1_COST.writeExtra;
   const byD1 = Math.floor((platform.d1Queries - base) / D1_COST.perRequestWorst);
   const bySubrequests = Math.floor((platform.subrequests - base) / (D1_COST.perRequestWorst + 1));
   return Math.max(1, Math.min(byD1, bySubrequests));
 }
 
+/**
+ * The subrequests the heaviest call of a plan leaves unused (its queries, every request answered 429, and its fetches),
+ * a read at the call budget or a write at its cost ceiling, whichever takes more. Optional work that costs subrequests
+ * draws from this and from nothing else, so it never hides a tool.
+ */
+export function derivedSpareSubrequests(
+  platform: PlanPlatformLimits,
+  callBudget: number,
+  writeCostCeiling: number,
+): number {
+  const perRequest = D1_COST.perRequestWorst + 1;
+  const heaviest =
+    CALL_BASE + Math.max(callBudget * perRequest, writeCostCeiling * perRequest + D1_COST.writeExtra);
+  return Math.max(0, platform.subrequests - heaviest);
+}
+
+/** Enough for every cached read a tool makes; a plan with room to spare needs no more. */
+const MAX_SHARED_CACHE_CALLS = 20;
+
 const FREE_PLATFORM: PlanPlatformLimits = { d1Queries: 50, subrequests: 50, cpuMs: 10 };
 const PAID_PLATFORM: PlanPlatformLimits = { d1Queries: 1_000, subrequests: 10_000, cpuMs: 30_000 };
 
+function preset(plan: Omit<PlanPreset, 'spareSubrequests' | 'sharedCacheCalls'>): PlanPreset {
+  const spareSubrequests = derivedSpareSubrequests(plan.platform, plan.maxCallBudget, plan.writeCostCeiling);
+  return {
+    ...plan,
+    spareSubrequests,
+    sharedCacheCalls: Math.min(MAX_SHARED_CACHE_CALLS, spareSubrequests),
+  };
+}
+
 export const PLANS: Readonly<Record<PlanName, PlanPreset>> = Object.freeze({
-  free: {
+  free: preset({
     name: 'free',
     label: 'Free',
     platform: FREE_PLATFORM,
@@ -99,8 +136,8 @@ export const PLANS: Readonly<Record<PlanName, PlanPreset>> = Object.freeze({
     // 10 ms of CPU per invocation: parsing a response is CPU. 1 MiB of JSON is the most that is sensible here.
     responseBytes: 1_048_576,
     maxResponseBytes: 1_048_576,
-  },
-  paid: {
+  }),
+  paid: preset({
     name: 'paid',
     label: 'Paid',
     platform: PAID_PLATFORM,
@@ -110,7 +147,7 @@ export const PLANS: Readonly<Record<PlanName, PlanPreset>> = Object.freeze({
     writeCostCeiling: Math.min(derivedWriteCostCeiling(PAID_PLATFORM), HARD_LIMITS.callBudget),
     responseBytes: DEFAULT_LIMITS.maxResponseBytes,
     maxResponseBytes: HARD_LIMITS.maxResponseBytes,
-  },
+  }),
 });
 
 export function isPlanName(value: string): value is PlanName {

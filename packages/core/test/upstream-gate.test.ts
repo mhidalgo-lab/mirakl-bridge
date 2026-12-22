@@ -239,3 +239,40 @@ describe('callMirakl with a gate', () => {
     expect(ctx.budget.used).toBe(0);
   });
 });
+
+describe('a wait ends when the call is stopped (ADR-0030)', () => {
+  it('leaves the limiter queue and gives the slot to the next caller', async () => {
+    const limiter = new LimiterPool(1).for('crd_1');
+    let release: () => void = () => undefined;
+    const holder = limiter.run(() => new Promise<void>((resolve) => (release = resolve)));
+    const stop = new AbortController();
+    let ran = false;
+    const stopped = limiter.run(async () => {
+      ran = true;
+    }, stop.signal);
+    const next = limiter.run(async () => 'next');
+    stop.abort();
+    await expect(stopped).rejects.toThrow(/time/i);
+    release();
+    await holder;
+    expect(await next).toBe('next');
+    expect(ran).toBe(false);
+  });
+
+  it('stops waiting at the shared gate without taking a lease', async () => {
+    const w = world();
+    const stop = new AbortController();
+    const g = createUpstreamGate(
+      w.store,
+      { concurrency: 1, sleep: () => new Promise<void>(() => undefined) },
+      w.clock,
+    );
+    const release = await g.enter('crd_1', 'OR11');
+    const waiting = g.enter('crd_1', 'OR11', undefined, stop.signal);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    stop.abort();
+    await expect(waiting).rejects.toThrow(/time/i);
+    await release();
+    await (await g.enter('crd_1', 'OR11'))();
+  });
+});

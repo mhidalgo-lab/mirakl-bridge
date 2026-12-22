@@ -198,7 +198,7 @@ portal sign-in; the facts below are documented behaviour). Pages:
   deleted and inactive ones included; without it, every active offer (the whole marketplace for an operator).
   Filters `channel_codes`, `include_inactive_offers`. **Verified.** We always send a date and cap the rows read.
 - The asynchronous export starts with a `POST` (OF52) and is polled with OF53: out of reach while v1 is GET-only
-  (ADR-0010); revisited with MCP Tasks (P8-10).
+  (ADR-0010). MCP Tasks (P8-10, ADR-0030) run the synchronous GET export in the background; OF52 stays unused.
 
 ### Shops: documents and KPIs (S20, A01, S30)
 
@@ -273,8 +273,17 @@ Read in Cloudflare's public documentation in December 2026; they change, so the 
 - Durable Objects with SQLite storage are declared with a `new_sqlite_classes` migration; the object's SQL API is
   synchronous (`ctx.storage.sql.exec`) and an object handles one request at a time. SQLite storage counts rows read and
   written like D1 on the Free and Paid plans.
+- `ctx.waitUntil` keeps an HTTP invocation's work going for at most 30 seconds after the response is sent or the client
+  disconnects, shared by every call of the request; unsettled promises are then cancelled. This is why the Worker offers
+  no MCP Tasks (ADR-0030).
+- Cache API: `put`, `match` and `delete` act only in the data center that runs the request (no tiered caching); it has
+  no effect on `*.workers.dev` deployments, previews or the dashboard editor; `caches.open(name)` is a namespace apart
+  from `caches.default`, which `fetch` shares; 50 calls per request on Free and 1,000 on Paid, from the subrequest
+  quota; `put` honours `Cache-Control` and refuses 206 responses.
 
 Sources: <https://developers.cloudflare.com/workers/platform/limits/>,
+<https://developers.cloudflare.com/workers/runtime-apis/context/>,
+<https://developers.cloudflare.com/workers/runtime-apis/cache/>,
 <https://developers.cloudflare.com/d1/platform/limits/>, <https://developers.cloudflare.com/workers/platform/pricing/>,
 <https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/>,
 <https://developers.cloudflare.com/durable-objects/best-practices/access-durable-objects-storage/>.

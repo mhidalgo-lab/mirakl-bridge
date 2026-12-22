@@ -165,6 +165,7 @@ contracts). Security: [threat model](THREAT_MODEL.md) and the inventories in [se
 | `tool.ts`, `registry.ts` | `defineTool`, groups, roles, cost, annotations; registry lints (names, secret-like arguments, roles, reserved groups) and selection by groups, roles and budget |
 | `server.ts` | `buildMcpServer`: tools, prompts, resources, instructions |
 | `context.ts` | `ToolContext`, limits, budget, shared services (limiters, reference-data cache, OAuth token cache) |
+| `query-cache.ts` | The opt-in query cache: per credential, bounded memory and an optional shared tier (ADR-0025) |
 | `errors.ts` | `MbError`, `MB_*` codes, fault classes, tool and protocol error mapping |
 | `outbound.ts` | The only `fetch`: no redirects |
 | `http/` | capped reads, `Retry-After`, per-credential limiter |

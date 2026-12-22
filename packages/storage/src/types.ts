@@ -5,6 +5,7 @@
 // never Mirakl response data. Secrets are stored sealed (P2-03) and only `@mirakl-bridge/auth` opens them.
 
 import type { GrantQuotaSettings, QuotaPatch, QuotaSettings, QuotaStore } from './quotas.ts';
+import type { TaskStoreRecords } from './tasks.ts';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Driver
@@ -1111,6 +1112,8 @@ export interface Storage {
   readonly limits: LimitStore;
   /** Per-grant quota counters (ADR-0028). */
   readonly quotas: QuotaStore;
+  /** MCP task records (ADR-0030). */
+  readonly tasks: TaskStoreRecords;
   /** Pending writes of opt-in writes (ADR-0024). */
   readonly pendingWrites: PendingWriteStore;
   /** Key-value settings of the server (audit retention days, owner bootstrapped). */

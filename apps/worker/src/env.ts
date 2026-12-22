@@ -52,6 +52,7 @@ export const WORKER_ENV_KEYS = [
   'MB_PLAN',
   'MB_CALL_BUDGET',
   'MB_CONCURRENCY',
+  'MB_CACHE',
   'MB_LIMITS_DEFAULT_ROWS',
   'MB_LIMITS_MAX_ROWS',
   'MB_LIMITS_RESPONSE_BYTES',
@@ -76,6 +77,8 @@ const NOT_ON_WORKERS: Readonly<Record<string, string>> = {
   MB_LISTEN: 'the platform serves the Worker',
   MB_TRUSTED_PROXIES: 'the client address comes from the CF-Connecting-IP header Cloudflare sets',
   MB_ALLOW_PRIVATE_ADDRESSES: 'a Worker cannot reach private networks',
+  MB_TASKS:
+    'MCP Tasks need a process that outlives the request, and a Worker may cancel work 30 seconds after its response (ADR-0030); use the Node server for tasks',
 };
 
 export interface WorkerConfig {
@@ -321,6 +324,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     identity: identityFrom(env, testMode),
     oauth: oauthFrom(env),
     writes: writesFrom(env, plan),
+    cache: flag('MB_CACHE', text(env, 'MB_CACHE')),
   };
   return {
     app,

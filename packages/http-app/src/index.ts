@@ -43,3 +43,4 @@ export {
 } from './panel/index.ts';
 export { clientBucket } from './security.ts';
 export { createSharedServices } from './services.ts';
+export { HostedTasks, type HostedTasksDeps, TASK_HEARTBEAT_MS, TASK_LEASE_MS } from './tasks.ts';

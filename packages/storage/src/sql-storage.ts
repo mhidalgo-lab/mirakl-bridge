@@ -33,6 +33,7 @@ import {
   USER_COLS,
   WORKSPACE_COLS,
 } from './rows.ts';
+import { createTaskRecords, taskPurgeStatement } from './tasks.ts';
 import {
   type AccessRow,
   type AccountWorkspace,
@@ -532,7 +533,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       if ((await users.get(uid)) === undefined) notFound('user');
       // Every statement carries the same guard; none of them changes who is an enabled owner before the last one.
       const lastOwner = otherOwnerRemains(uid);
-      const [, , , , , erased] = await write(
+      const [, , , , , , erased] = await write(
         [
           {
             sql: `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND ${lastOwner.sql}`,
@@ -553,6 +554,11 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
           // Their personal keys (ADR-0022): the grants that pointed at them are gone, so the secrets go with the person.
           {
             sql: `DELETE FROM credentials WHERE user_id = ? AND ${lastOwner.sql}`,
+            params: [uid, ...lastOwner.params],
+          },
+          // Their task records and sealed results (ADR-0030).
+          {
+            sql: `DELETE FROM tasks WHERE user_id = ? AND ${lastOwner.sql}`,
             params: [uid, ...lastOwner.params],
           },
           patchSql(
@@ -993,6 +999,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
             params: [now, wid],
           },
           { sql: 'DELETE FROM grants WHERE workspace_id = ?', params: [wid] },
+          { sql: 'DELETE FROM tasks WHERE workspace_id = ?', params: [wid] },
           { sql: 'DELETE FROM workspaces WHERE id = ?', params: [wid] },
           // The personal keys of the deleted grants (ADR-0022): the keys of this instance that nothing points at now.
           orphanKeys(),
@@ -1596,7 +1603,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         `SELECT * FROM (SELECT '${dim}' AS dim, ${col} AS k, ${aggregates} FROM s WHERE kind = 'tool' GROUP BY ${col} ORDER BY calls DESC, up DESC, k LIMIT ?)`;
       const rows = await driver.all({
         sql: `WITH s AS MATERIALIZED (
-          SELECT kind, workspace_id AS w, action AS a, user_id AS u, outcome AS o, upstream_requests AS r, duration_ms AS d
+          SELECT CASE WHEN action LIKE 'tasks.%' THEN 'task' ELSE kind END AS kind, workspace_id AS w, action AS a, user_id AS u, outcome AS o, upstream_requests AS r, duration_ms AS d
           FROM audit INDEXED BY audit_at WHERE at >= ? AND at < ? ORDER BY at DESC LIMIT ?)
           SELECT 'n' AS dim, NULL AS k, count(*) AS calls, 0 AS up, 0 AS err, 0 AS ref, NULL AS avgd FROM s
           UNION ALL SELECT 't', NULL, ${aggregates} FROM s WHERE kind = 'tool'
@@ -1722,7 +1729,11 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     personalKeys,
     oauth: createOAuthStore({ driver, id, write, one }),
     pendingWrites: createPendingWriteStore({ driver, write, auditStatement, mapDbError }),
-    limits: createLimitStore(driver, id, quotaPurgeStatement),
+    limits: createLimitStore(driver, id, (now, max) => [
+      quotaPurgeStatement(now, max),
+      taskPurgeStatement(now, max),
+    ]),
+    tasks: createTaskRecords(driver, (a) => auditStatement(a, { sql: 'changes() > 0', params: [] })),
     quotas: createQuotaStore(driver, (a) => auditStatement(a, undefined)),
     settings: {
       async get(key) {

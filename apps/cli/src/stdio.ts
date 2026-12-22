@@ -8,6 +8,7 @@ import {
   ConnectionSet,
   createBudget,
   createLogger,
+  createMemoryTaskHosting,
   defineTool,
   ErrorCode,
   type FetchLike,
@@ -18,6 +19,7 @@ import {
   makeConnection,
   newRequestId,
   outboundFetch,
+  QueryCache,
   Secret,
   systemClock,
   type ToolContext,
@@ -118,6 +120,7 @@ export function writeApprovalsFor(config: ServerConfig, logger: Logger): WriteAp
 export function contextFactory(config: ServerConfig, services: Services): () => ToolContext {
   const connections = new ConnectionSet(config.connections, config.defaultConnection);
   const shared = {
+    ...(config.cache === true ? { queryCache: new QueryCache({ clock: systemClock }) } : {}),
     fetch: services.fetch,
     limiters: new LimiterPool(config.concurrency),
     metadataCache: new TtlCache<unknown>({ max: 200, ttlMs: 10 * 60_000, clock: systemClock }),
@@ -201,9 +204,15 @@ export function startStdio(
     logger,
     ...(writes === undefined ? {} : { writes }),
   });
-  return serveStdio(() =>
+  const tasks = config.tasks === true ? createMemoryTaskHosting({ logger }) : undefined;
+  if (tasks !== undefined)
+    logger.warn(
+      'MB_TASKS is on: offer exports and reports may run as MCP Tasks for clients that ask (experimental)',
+    );
+  const handle = serveStdio(() =>
     buildMcpServer({
       tools,
+      ...(tasks === undefined ? {} : { tasks }),
       hiddenByBudget: hidden,
       ...(budgetReason === undefined ? {} : { budgetReason }),
       toolsAdvice: 'Add the tools with MB_TOOLS and MB_GROUPS, then restart the server.',
@@ -214,4 +223,13 @@ export function startStdio(
       onToolCall: (e) => logger.info('tool call', { ...e }),
     }),
   );
+  if (tasks === undefined) return handle;
+  // The client closed the pipe: nobody can poll any more, so running work stops and the process can exit.
+  process.stdin.once('end', () => void tasks.close());
+  return {
+    async close() {
+      await tasks.close();
+      await handle.close();
+    },
+  };
 }
