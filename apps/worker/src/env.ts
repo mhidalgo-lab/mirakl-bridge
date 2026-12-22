@@ -65,6 +65,8 @@ export const WORKER_ENV_KEYS = [
   // OAuth for MCP clients (ADR-0023).
   'MB_OAUTH',
   'MB_OAUTH_CLIENT_HOSTS',
+  // The public tool catalogue (ADR-0032).
+  'MB_PUBLIC_CATALOGUE',
   // Back-office links in results (ADR-0026).
   'MB_BACKOFFICE_LINKS',
   // Opt-in writes (ADR-0024).
@@ -338,6 +340,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', text(env, 'MB_AUDIT_RETENTION_DAYS'), 90, 3650),
     identity: identityFrom(env, testMode),
     oauth: oauthFrom(env),
+    publicCatalogue: flag('MB_PUBLIC_CATALOGUE', text(env, 'MB_PUBLIC_CATALOGUE')),
     ...backofficeLinksFrom(env),
     writes: writesFrom(env, plan),
     cache: flag('MB_CACHE', text(env, 'MB_CACHE')),

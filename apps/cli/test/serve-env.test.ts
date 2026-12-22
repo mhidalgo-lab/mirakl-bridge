@@ -21,6 +21,13 @@ const fails = (env: Record<string, string>, mode: 'serve' | 'admin' = 'serve'): 
 };
 
 describe('serve environment', () => {
+  it('keeps the public catalogue off unless MB_PUBLIC_CATALOGUE=true (ADR-0032)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.publicCatalogue).toBe(false);
+    const on = parseServeEnv({ ...BASE, MB_PUBLIC_CATALOGUE: 'true' }, { mode: 'serve' });
+    expect(on.app.publicCatalogue).toBe(true);
+    expect(fails({ ...BASE, MB_PUBLIC_CATALOGUE: 'maybe' })).toMatch(/MB_PUBLIC_CATALOGUE/);
+  });
+
   it('reads back-office link templates by role (ADR-0026)', () => {
     expect(parseServeEnv(BASE, { mode: 'serve' }).app.backofficeLinks).toBeUndefined();
     const value = '{"seller":{"order":"/s/{order_id}"}}';

@@ -575,6 +575,18 @@ and the `MB_LIMITS_*` values apply as for the local mode.
 `MB_CACHE=true` turns on the [query cache](configuration.md#query-cache) (off by default): people who use one stored
 credential then share its cached reference data, catalog model and shop list, each still limited to their grant.
 
+### Public tool catalogue
+
+`MB_PUBLIC_CATALOGUE=true` adds one endpoint, `/catalogue/mcp`, that needs **no token** and only lists: the read tools of
+the default groups, their prompts and the static references ([ADR-0032](../adr/0032-public-tool-catalogue.md)). It is
+for registries and directories that index a server by asking it for its tools. Every call is refused with a text that
+says how to connect. It holds no workspace, instance or credential information, asks Mirakl nothing and queries no
+database beyond the start. It does show anyone who can reach it that this is mirakl-bridge, and which release. It takes
+60 requests per address and 600 in total per minute, per server process. Behind a reverse proxy, set
+`MB_TRUSTED_PROXIES`, or clients are not told apart: a proxy on a loopback or private address leaves only the total,
+and one on a public address shares a single 60. Put the proxy's own rate limit in front of it too. Leave it off (the
+default) unless you want the server indexed: the path then answers like any unknown one.
+
 ## 13. Audit
 
 Every tool call, every refused sign-in, every limit refusal and every change made through the admin API leaves one row:
@@ -828,6 +840,7 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_WRITE_LIMIT_GRANT` | approved writes per grant and day (1 to 1000) | `20` |
 | `MB_WRITE_LIMIT_DEPLOYMENT` | approved writes per server and day (1 to 10000) | `200` |
 | `MB_WRITE_PRICE_CHANGE_PCT` | a price change above this percentage needs its own confirmation (1 to 50) | `20` |
+| `MB_PUBLIC_CATALOGUE` | `true` serves the [public tool catalogue](#public-tool-catalogue) at `/catalogue/mcp`, without authentication | `false` |
 
 The sign-in settings are explained in the [admin panel guide](admin-panel.md#settings-reference), the OAuth settings in
 [Connecting with OAuth](oauth.md#settings).

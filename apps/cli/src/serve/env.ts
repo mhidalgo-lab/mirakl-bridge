@@ -59,6 +59,8 @@ export const SERVE_ENV_KEYS = [
   // OAuth for MCP clients (ADR-0023).
   'MB_OAUTH',
   'MB_OAUTH_CLIENT_HOSTS',
+  // The public tool catalogue (ADR-0032).
+  'MB_PUBLIC_CATALOGUE',
   // Back-office links in results (ADR-0026).
   'MB_BACKOFFICE_LINKS',
   // Opt-in writes (ADR-0024).
@@ -237,6 +239,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     auditRetentionDays: int('MB_AUDIT_RETENTION_DAYS', env['MB_AUDIT_RETENTION_DAYS'], 90, 3650),
     ...(identity === undefined ? {} : { identity }),
     ...(oauth === undefined ? {} : { oauth }),
+    publicCatalogue: flag('MB_PUBLIC_CATALOGUE', env['MB_PUBLIC_CATALOGUE']),
     ...(backofficeLinks === undefined ? {} : { backofficeLinks }),
     writes: writesFrom(env),
     cache: flag('MB_CACHE', env['MB_CACHE']),
