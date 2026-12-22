@@ -111,6 +111,7 @@ export async function harness(
     clientMetadataFetch?: FetchLike;
     pages?: AppDeps['pages'];
     apiBase?: string;
+    sharedCache?: AppDeps['sharedCache'];
   } = {},
 ): Promise<Harness> {
   const storage = options.storage ?? openSqliteStorage(':memory:');
@@ -158,6 +159,7 @@ export async function harness(
       ? {}
       : { clientMetadataFetch: options.clientMetadataFetch }),
     ...(options.pages === undefined ? {} : { pages: options.pages }),
+    ...(options.sharedCache === undefined ? {} : { sharedCache: options.sharedCache }),
   };
   const app = createApp(deps);
   const instance = await storage.instances.create(

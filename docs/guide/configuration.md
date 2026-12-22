@@ -26,6 +26,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_GROUPS` | `core,orders,offers,shops,catalog,imports,diagnostics,messages,reports` (plus `accounting` and `writes` when a connection turns them on) | Comma-separated tool groups to offer. `writes` cannot be listed here: it follows `MB_WRITES`. |
 | `MB_CALL_BUDGET` | `20` | Most Mirakl requests one tool call may make (max 100). Tools that need more are hidden. |
 | `MB_CONCURRENCY` | `3` | Parallel requests per credential (max 25). Keep it low: Mirakl limits call frequency per API. |
+| `MB_CACHE` | `false` | `true` turns on the query cache. See "Query cache" below. |
 | `MB_LIMITS_DEFAULT_ROWS` / `MB_LIMITS_MAX_ROWS` | `20` / `100` | Rows per call when `limit` is not given / at most. |
 | `MB_LIMITS_RESPONSE_BYTES` | 4 MiB | Largest upstream response read. |
 | `MB_LIMITS_TIMEOUT_MS` | `20000` | Per-request timeout. |
@@ -107,6 +108,21 @@ callBudget: 20
 Start with `MB_CONFIG=/path/mirakl-bridge.yaml` and the referenced variables set. Tools take `connection` to pick
 one; `whoami` lists them. A literal secret in the file is refused (a `keychain:` name is not a secret), and `MB_URL`/credential variables cannot be mixed
 with `MB_CONFIG`.
+
+## Query cache
+
+Off unless `MB_CACHE=true` ([ADR-0025](../adr/0025-query-cache.md)). It reuses, per credential, answers that change
+rarely: platform reference data (10 minutes), hierarchies, attributes and value lists (5 minutes) and the shop list (2
+minutes). Orders, offers, messages, customer data, imports, accounting and writes are never cached, and `whoami` and the
+write tools always ask Mirakl.
+
+A result that used cached data says so in a note, with the age of the oldest data, and in
+`_meta["mirakl-bridge/result"].cache` (`hits`, `ageSeconds`). Cached data spends no call budget. There is no argument to
+skip the cache: if someone is changing the catalog or shops and needs every read to be current, leave it off. A key
+revoked in Mirakl can still be answered from the cache until the entry expires.
+
+The same setting works on the team server. On a Worker behind a custom domain the cache is also shared between isolates
+of one Cloudflare location through the Cache API; on a `workers.dev` address that API does nothing.
 
 ## Customer personal data
 

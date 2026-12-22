@@ -42,6 +42,12 @@ describe('serve environment', () => {
     expect(fails({ ...BASE, MB_OAUTH_CLIENT_HOSTS: '*.com' })).toMatch(/MB_OAUTH_CLIENT_HOSTS/);
   });
 
+  it('keeps the query cache off unless MB_CACHE=true (ADR-0025)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.cache).toBe(false);
+    expect(parseServeEnv({ ...BASE, MB_CACHE: 'true' }, { mode: 'serve' }).app.cache).toBe(true);
+    expect(fails({ ...BASE, MB_CACHE: 'maybe' })).toMatch(/MB_CACHE/);
+  });
+
   it('reads the ADR-0018 settings with their defaults', () => {
     const c = parseServeEnv(BASE, { mode: 'serve' });
     expect(c.database).toBe('/var/lib/bridge.db');

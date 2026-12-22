@@ -18,6 +18,7 @@ import type { Role } from './mirakl/connection.ts';
 import { envelopeRenderer, newEnvelopeId } from './output/envelope.ts';
 import { completeConnection, completeShop } from './prompt-completion.ts';
 import { availablePrompts } from './prompts.ts';
+import { createCallCache } from './query-cache.ts';
 import { resourcesFor } from './resources.ts';
 import { annotationsFor, type ToolDefinition, type ToolOutput } from './tool.ts';
 import { CORE_TOOLS } from './tools/index.ts';
@@ -326,8 +327,10 @@ export function buildMcpServer({
         let ctx: ToolContext;
         try {
           const round = writeRoundOf(server, sdk, sessionful);
+          const base = contextFor();
           ctx = freezeContext({
-            ...contextFor(),
+            ...base,
+            ...(base.services.queryCache === undefined ? {} : { cacheUse: createCallCache() }),
             grantedTools: granted,
             grants,
             clientElicitation: { form: round.canElicitForm, url: round.canElicitUrl },

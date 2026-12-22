@@ -130,7 +130,7 @@ export const whoami: ToolDefinition = defineTool({
           const state = str(a['shop_state']);
           if (state !== undefined && /^[A-Z_]{1,20}$/.test(state)) steps['shopState'] = state;
         } else {
-          await callMirakl(ctx, conn, SHOPS, { query: { max: 1 } });
+          await callMirakl(ctx, conn, SHOPS, { query: { max: 1 } }, { fresh: true });
           steps['authenticated'] = 'ok';
         }
         check = { status: 'ok', ...steps };

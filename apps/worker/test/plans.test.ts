@@ -31,8 +31,13 @@ describe('presets', () => {
       const n = plan.maxCallBudget;
       const d1 = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.quotaExtra + n * D1_COST.perRequestWorst;
       expect(d1, plan.name).toBeLessThanOrEqual(plan.platform.d1Queries);
-      expect(d1 + n, `${plan.name} subrequests`).toBeLessThanOrEqual(plan.platform.subrequests);
+      // Fetches and the query cache's Cache API calls are subrequests too (ADR-0025, ADR-0028 together).
+      expect(d1 + n + plan.spareSubrequests, plan.name).toBeLessThanOrEqual(plan.platform.subrequests);
+      expect(plan.sharedCacheCalls, plan.name).toBeLessThanOrEqual(plan.spareSubrequests);
     }
+    expect(PLANS.free.spareSubrequests).toBe(2);
+    expect(PLANS.free.sharedCacheCalls).toBe(2);
+    expect(PLANS.paid.sharedCacheCalls).toBe(20);
   });
 });
 
@@ -49,7 +54,10 @@ describe('the write path (ADR-0024)', () => {
         n * D1_COST.perRequestWorst +
         D1_COST.writeExtra;
       expect(d1, plan.name).toBeLessThanOrEqual(plan.platform.d1Queries);
-      expect(d1 + n, `${plan.name} subrequests`).toBeLessThanOrEqual(plan.platform.subrequests);
+      // The leftover the optional work draws from holds for a write call too.
+      expect(d1 + n + plan.spareSubrequests, `${plan.name} subrequests`).toBeLessThanOrEqual(
+        plan.platform.subrequests,
+      );
     }
   });
 

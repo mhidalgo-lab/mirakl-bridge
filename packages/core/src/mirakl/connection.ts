@@ -68,6 +68,8 @@ export interface Connection {
    * only.
    */
   readonly backofficeLinks?: BackofficeLinks;
+  /** The credential is the caller's own key, sent with this request and stored nowhere (pass-through workspaces). */
+  readonly passThrough?: boolean;
   /** Stable id for limiter and token-cache scoping (never the secret). */
   readonly credentialId: string;
 }

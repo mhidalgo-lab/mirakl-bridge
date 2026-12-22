@@ -105,6 +105,12 @@ describe('loadConfig (env)', () => {
     expect(() => loadConfig({ ...SELLER, MB_GROUPS: 'core,accounting' })).toThrow(/no connection turns/);
   });
 
+  it('keeps the query cache off unless MB_CACHE is true (ADR-0025)', () => {
+    expect(ready(loadConfig(SELLER)).cache).toBe(false);
+    expect(ready(loadConfig({ ...SELLER, MB_CACHE: 'true' })).cache).toBe(true);
+    expect(() => loadConfig({ ...SELLER, MB_CACHE: 'maybe' })).toThrow(/MB_CACHE/);
+  });
+
   it('keeps writes off by default and needs MB_WRITES_EXPERIMENTAL to turn them on (ADR-0024)', () => {
     const off = ready(loadConfig(SELLER));
     expect(off.connections[0]?.writes).toBeUndefined();
