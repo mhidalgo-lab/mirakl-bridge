@@ -4,6 +4,7 @@
 // builds URLs only from these definitions, with values encoded by URLSearchParams and path segments checked and
 // encoded one by one. There is no way to send a path or a query string that is not defined here. Besides GET, only
 // the write operations of ADR-0024 exist, each with a declared body kind; only the write runner sends them.
+import { MAX_CACHE_TTL_MS } from '../query-cache.ts';
 import type { Role } from './connection.ts';
 
 /**
@@ -34,6 +35,20 @@ export interface Operation {
   readonly params: Readonly<Record<string, ParamSpec>>;
   /** `json` (default) or `text` for downloadable reports (CSV, XML). */
   readonly response?: 'json' | 'text';
+  /**
+   * The answer may be cached per credential for this long (ADR-0025). Absent: never cached. Only for reads of
+   * definitions that change rarely; never orders, offers, messages, customer data, imports or accounting.
+   */
+  readonly cache?: CachePolicy;
+}
+
+export interface CachePolicy {
+  /** How long an answer is used, at most `MAX_CACHE_TTL_MS`. */
+  readonly ttlMs: number;
+  /** It may also be kept in a store shared between processes (Workers). Only for answers without personal data. */
+  readonly shared: boolean;
+  /** What of the answer is kept and returned: drops fields no tool reads, such as contact or bank details. */
+  readonly keep?: (data: unknown) => unknown;
 }
 
 export class OperationError extends Error {
@@ -84,11 +99,18 @@ export function defineOperation(op: Operation): Operation {
   for (const name of Object.keys(op.params)) {
     if (!PARAM_RE.test(name)) throw new OperationError(`${op.code}: parameter "${name}" is not snake_case.`);
   }
+  if (op.cache !== undefined) {
+    if (op.method !== 'GET' || op.response === 'text')
+      throw new OperationError(`${op.code}: only a JSON read may be cached.`);
+    if (!(op.cache.ttlMs > 0 && op.cache.ttlMs <= MAX_CACHE_TTL_MS))
+      throw new OperationError(`${op.code}: the cache lifetime must be above 0 and at most 10 minutes.`);
+  }
   if (registry.has(op.code)) throw new OperationError(`Operation ${op.code} is defined twice.`);
   const frozen = Object.freeze({
     ...op,
     roles: Object.freeze([...op.roles]),
     params: Object.freeze({ ...op.params }),
+    ...(op.cache === undefined ? {} : { cache: Object.freeze({ ...op.cache }) }),
   });
   registry.set(op.code, frozen);
   return frozen;
@@ -105,6 +127,51 @@ const SELLER: readonly Role[] = ['seller'];
 /** The seller API's "act for this shop" parameter, accepted by most seller calls. */
 const SHOP_ID: ParamSpec = { type: 'int', roles: SELLER };
 const LOCALE: ParamSpec = { type: 'string' };
+
+// Cache lifetimes (ADR-0025).
+/** Platform codes (reasons, carriers, states …). */
+const REFERENCE: CachePolicy = { ttlMs: 10 * 60_000, shared: true };
+/** The catalog model: an operator may be changing it while a seller's rejected file is being looked at. */
+const CATALOG: CachePolicy = { ttlMs: 5 * 60_000, shared: true };
+
+/** The shop fields any tool reads (`shopRow`, `shopDetails`, name resolution, reports). */
+const SHOP_FIELDS = [
+  'shop_id',
+  'shop_name',
+  'shop_state',
+  'suspension_type',
+  'closed_from',
+  'closed_to',
+  'premium',
+  'date_created',
+  'last_updated_date',
+  'approval_rate',
+  'approval_delay',
+  'order_messages_response_delay',
+  'grade',
+  'evaluations_count',
+  'offers_count',
+  'orders_count',
+  'channels',
+] as const;
+
+const record = (v: unknown): Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+const pick = (v: unknown, names: readonly string[]): Record<string, unknown> =>
+  Object.fromEntries(names.filter((n) => n in record(v)).map((n) => [n, record(v)[n]]));
+
+/** S20 also answers bank, billing and contact details: none of it is kept. */
+function keepShopFields(data: unknown): unknown {
+  const body = record(data);
+  const shops = Array.isArray(body['shops']) ? body['shops'] : [];
+  return {
+    ...pick(body, ['total_count']),
+    shops: shops.map((s) => ({
+      ...pick(s, SHOP_FIELDS),
+      ...('kyc' in record(s) ? { kyc: pick(record(s)['kyc'], ['status']) } : {}),
+    })),
+  };
+}
 
 // ---- Platform ------------------------------------------------------------------------------------------------------
 
@@ -132,6 +199,7 @@ export const LOCALES: Operation = defineOperation({
   path: '/locales',
   roles: BOTH,
   params: {},
+  cache: REFERENCE,
 });
 export const SHIPPING_TYPES: Operation = defineOperation({
   code: 'SH12',
@@ -139,6 +207,7 @@ export const SHIPPING_TYPES: Operation = defineOperation({
   path: '/shipping/types',
   roles: BOTH,
   params: { locale: LOCALE, shop_id: SHOP_ID },
+  cache: REFERENCE,
 });
 export const CARRIERS: Operation = defineOperation({
   code: 'SH21',
@@ -146,6 +215,7 @@ export const CARRIERS: Operation = defineOperation({
   path: '/shipping/carriers',
   roles: BOTH,
   params: { shop_id: SHOP_ID },
+  cache: REFERENCE,
 });
 export const REASONS: Operation = defineOperation({
   code: 'RE01',
@@ -153,6 +223,7 @@ export const REASONS: Operation = defineOperation({
   path: '/reasons',
   roles: BOTH,
   params: { locale: LOCALE, shop_id: SHOP_ID },
+  cache: REFERENCE,
 });
 export const OFFER_STATES: Operation = defineOperation({
   code: 'OF61',
@@ -160,6 +231,7 @@ export const OFFER_STATES: Operation = defineOperation({
   path: '/offers/states',
   roles: BOTH,
   params: { locale: LOCALE, shop_id: SHOP_ID },
+  cache: REFERENCE,
 });
 export const CHANNELS: Operation = defineOperation({
   code: 'CH11',
@@ -167,6 +239,7 @@ export const CHANNELS: Operation = defineOperation({
   path: '/channels',
   roles: BOTH,
   params: { locale: LOCALE, shop_id: SHOP_ID },
+  cache: REFERENCE,
 });
 export const ADDITIONAL_FIELDS: Operation = defineOperation({
   code: 'AF01',
@@ -174,6 +247,7 @@ export const ADDITIONAL_FIELDS: Operation = defineOperation({
   path: '/additional_fields',
   roles: BOTH,
   params: { entities: { type: 'csv' }, locale: LOCALE, shop_id: SHOP_ID },
+  cache: REFERENCE,
 });
 
 // ---- Shops ---------------------------------------------------------------------------------------------------------
@@ -191,6 +265,8 @@ export const SHOPS: Operation = defineOperation({
     max: { type: 'int' },
     offset: { type: 'int' },
   },
+  // Memory only: shop data is about businesses and people.
+  cache: { ttlMs: 2 * 60_000, shared: false, keep: keepShopFields },
 });
 
 // ---- Orders --------------------------------------------------------------------------------------------------------
@@ -276,6 +352,7 @@ export const HIERARCHIES: Operation = defineOperation({
   path: '/hierarchies',
   roles: BOTH,
   params: { hierarchy: { type: 'string' }, max_level: { type: 'int' }, locale: LOCALE, shop_id: SHOP_ID },
+  cache: CATALOG,
 });
 
 export const ATTRIBUTES: Operation = defineOperation({
@@ -284,6 +361,7 @@ export const ATTRIBUTES: Operation = defineOperation({
   path: '/products/attributes',
   roles: BOTH,
   params: { hierarchy: { type: 'string' }, max_level: { type: 'int' }, locale: LOCALE, shop_id: SHOP_ID },
+  cache: CATALOG,
 });
 
 export const VALUE_LISTS: Operation = defineOperation({
@@ -292,6 +370,7 @@ export const VALUE_LISTS: Operation = defineOperation({
   path: '/values_lists',
   roles: BOTH,
   params: { code: { type: 'string' }, locale: LOCALE, shop_id: SHOP_ID },
+  cache: CATALOG,
 });
 
 // ---- Imports -------------------------------------------------------------------------------------------------------

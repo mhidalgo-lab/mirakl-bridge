@@ -48,6 +48,9 @@ test fails when two descriptions share too many words. Run `pnpm eval:router` af
   descriptions) is hidden unless `conn.customerData === true` (ADR-0013); composites reading orders' returns do so
   only for a caller who holds `list_returns` (`mayRead`).
 - Every upstream request goes through `callMirakl` with an operation from `mirakl/operations.ts`.
+- Caching is declared on the operation (`cache`, ADR-0025), never in a tool, and only for definitions that change
+  rarely. A read that must be current (a check of access, anything a write relies on) passes `fresh: true` or runs
+  without `ctx.cacheUse`.
 - Declare `cost` as the worst case; `tools.test.ts` measures it.
 - Degrade, do not fail, when an optional part is unavailable (an API not enabled): say so in a note and mark the
   affected check `unknown`. Use `notEnabledNote("Returns")` so the sentence is the same everywhere.

@@ -11,6 +11,7 @@ import { arr, num, obj, str } from '../../mirakl/normalize.ts';
 import { SHOPS } from '../../mirakl/operations.ts';
 import { shapeResult } from '../../output/result.ts';
 import { bindingHash } from '../../paging.ts';
+import { noteCacheHit } from '../../query-cache.ts';
 import type { ToolOutput } from '../../tool.ts';
 import { MAX_FILTER_SHOPS, mayRead, narrowShops, narrowSingleShop, shopAllowlist, where } from '../common.ts';
 
@@ -29,6 +30,8 @@ interface ShopList {
   readonly shops: readonly ShopName[];
   /** The list had more shops than the pages read. */
   readonly truncated: boolean;
+  /** When the list was read, so that a later call can report its age (ADR-0025). */
+  readonly readAt?: number;
 }
 
 /** Lowercase, accents removed, punctuation and runs of spaces collapsed to one space. */
@@ -99,11 +102,18 @@ export function shopNamesCacheKeys(conn: Connection): readonly string[] {
   return ids === undefined ? [base] : [`${base}|${bindingHash(ids)}`, base];
 }
 
+/** When the oldest answer of a list just read was given by Mirakl: now, unless the query cache held part of it. */
+const readAt = (ctx: ToolContext): number =>
+  Math.min(ctx.clock.now(), ctx.cacheUse?.oldestStoredAt ?? Number.POSITIVE_INFINITY);
+
 async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> {
   const ids = allowlistToRead(conn);
   const [key] = shopNamesCacheKeys(conn) as [string];
   const hit = ctx.services.metadataCache.get(key) as ShopList | undefined;
-  if (hit !== undefined) return hit;
+  if (hit !== undefined) {
+    if (ctx.cacheUse !== undefined && hit.readAt !== undefined) noteCacheHit(ctx.cacheUse, hit.readAt);
+    return hit;
+  }
   if (ids !== undefined) {
     // A short allowlist is read by id (one request), not searched for in the head of the whole marketplace.
     const { data } = await callMirakl(ctx, conn, SHOPS, {
@@ -115,7 +125,7 @@ async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> 
       const name = str(obj(r)['shop_name']);
       if (id !== undefined && name !== undefined) shops.push({ shop_id: id, shop_name: name });
     }
-    const list: ShopList = { shops, truncated: false };
+    const list: ShopList = { shops, truncated: false, readAt: readAt(ctx) };
     ctx.services.metadataCache.set(key, list);
     return list;
   }
@@ -137,7 +147,7 @@ async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> 
     if (rows.length === 0 || done) break;
     if (page === SHOP_PAGE_CAP - 1) truncated = true;
   }
-  const list: ShopList = { shops, truncated };
+  const list: ShopList = { shops, truncated, readAt: readAt(ctx) };
   ctx.services.metadataCache.set(key, list);
   return list;
 }

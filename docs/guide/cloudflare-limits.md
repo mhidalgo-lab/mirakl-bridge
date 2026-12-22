@@ -23,6 +23,13 @@ need more requests than the budget are not offered; ask `whoami` which ones and 
 ceiling stops the Worker with a message that names the setting. Free also has 100,000 D1 rows written a day; a call
 writes roughly 15 rows, so the allowance is around 6,000 calls a day before D1 refuses writes.
 
+## Query cache
+
+With `MB_CACHE=true` ([ADR-0025](../adr/0025-query-cache.md)) a cached read costs no D1 query and no request to Mirakl.
+Behind a custom domain, answers that hold no shop data are shared between isolates through the Cache API of the
+Cloudflare location; each Cache API call is a subrequest, so a tool call makes at most 3 on Free and 20 on Paid. On a
+`workers.dev` address the Cache API does nothing and each isolate caches by itself.
+
 ## Writes
 
 Write tools exist only when every write switch is on ([ADR-0024](../adr/0024-opt-in-writes.md)). A call that runs the

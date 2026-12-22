@@ -18,6 +18,7 @@ import {
   makeConnection,
   newRequestId,
   outboundFetch,
+  QueryCache,
   Secret,
   systemClock,
   type ToolContext,
@@ -118,6 +119,7 @@ export function writeApprovalsFor(config: ServerConfig, logger: Logger): WriteAp
 export function contextFactory(config: ServerConfig, services: Services): () => ToolContext {
   const connections = new ConnectionSet(config.connections, config.defaultConnection);
   const shared = {
+    ...(config.cache === true ? { queryCache: new QueryCache({ clock: systemClock }) } : {}),
     fetch: services.fetch,
     limiters: new LimiterPool(config.concurrency),
     metadataCache: new TtlCache<unknown>({ max: 200, ttlMs: 10 * 60_000, clock: systemClock }),

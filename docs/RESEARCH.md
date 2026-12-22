@@ -274,7 +274,13 @@ Read in Cloudflare's public documentation in December 2026; they change, so the 
   synchronous (`ctx.storage.sql.exec`) and an object handles one request at a time. SQLite storage counts rows read and
   written like D1 on the Free and Paid plans.
 
-Sources: <https://developers.cloudflare.com/workers/platform/limits/>,
+- Cache API: `put`, `match` and `delete` act only in the data center that runs the request (no tiered caching); it has
+  no effect on `*.workers.dev` deployments, previews or the dashboard editor; `caches.open(name)` is a namespace apart
+  from `caches.default`, which `fetch` shares; 50 calls per request on Free and 1,000 on Paid, from the subrequest
+  quota; `put` honours `Cache-Control` and refuses 206 responses.
+
+Sources: <https://developers.cloudflare.com/workers/runtime-apis/cache/>,
+<https://developers.cloudflare.com/workers/platform/limits/>,
 <https://developers.cloudflare.com/d1/platform/limits/>, <https://developers.cloudflare.com/workers/platform/pricing/>,
 <https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/>,
 <https://developers.cloudflare.com/durable-objects/best-practices/access-durable-objects-storage/>.

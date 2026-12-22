@@ -13,6 +13,7 @@ import {
   MbError,
   newRequestId,
   noRedirects,
+  QueryCache,
   type SharedServices,
   type ToolContext,
   TtlCache,
@@ -26,6 +27,14 @@ import type { AppDeps } from './deps.ts';
 export function createSharedServices(deps: AppDeps): SharedServices {
   return {
     fetch: noRedirects(deps.fetch),
+    ...(deps.config.cache === true
+      ? {
+          queryCache: new QueryCache({
+            clock: deps.clock,
+            ...(deps.sharedCache === undefined ? {} : { shared: deps.sharedCache }),
+          }),
+        }
+      : {}),
     limiters:
       deps.queueAcrossRequests === false ? UNQUEUED_LIMITERS : new LimiterPool(deps.config.concurrency),
     metadataCache: new TtlCache<unknown>({ max: 500, ttlMs: 10 * 60_000, clock: deps.clock }),

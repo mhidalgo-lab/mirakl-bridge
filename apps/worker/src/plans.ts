@@ -49,6 +49,11 @@ export interface PlanPreset {
   readonly maxCallBudget: number;
   /** Most upstream requests a write tool may declare on this plan (see `derivedWriteCostCeiling`). */
   readonly writeCostCeiling: number;
+  /**
+   * Most Cache API calls one tool call may make (ADR-0025). Each is a subrequest, and on Free the heaviest call already
+   * uses 47 of its 50.
+   */
+  readonly sharedCacheCalls: number;
   /** Default and ceiling of the upstream response cap, bytes. */
   readonly responseBytes: number;
   readonly maxResponseBytes: number;
@@ -94,6 +99,7 @@ export const PLANS: Readonly<Record<PlanName, PlanPreset>> = Object.freeze({
     callBudget: derivedCallBudget(FREE_PLATFORM),
     maxCallBudget: derivedCallBudget(FREE_PLATFORM),
     writeCostCeiling: Math.min(derivedWriteCostCeiling(FREE_PLATFORM), derivedCallBudget(FREE_PLATFORM)),
+    sharedCacheCalls: 3,
     // 10 ms of CPU per invocation: parsing a response is CPU. 1 MiB of JSON is the most that is sensible here.
     responseBytes: 1_048_576,
     maxResponseBytes: 1_048_576,
@@ -106,6 +112,7 @@ export const PLANS: Readonly<Record<PlanName, PlanPreset>> = Object.freeze({
     callBudget: DEFAULT_LIMITS.callBudget,
     maxCallBudget: Math.min(derivedCallBudget(PAID_PLATFORM), HARD_LIMITS.callBudget),
     writeCostCeiling: Math.min(derivedWriteCostCeiling(PAID_PLATFORM), HARD_LIMITS.callBudget),
+    sharedCacheCalls: 20,
     responseBytes: DEFAULT_LIMITS.maxResponseBytes,
     maxResponseBytes: HARD_LIMITS.maxResponseBytes,
   },

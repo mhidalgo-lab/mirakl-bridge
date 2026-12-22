@@ -92,9 +92,11 @@ function checkPlan(def: ToolDefinition, plan: WritePlan): void {
 export async function runWrite(
   def: ToolDefinition,
   input: Record<string, unknown>,
-  ctx: ToolContext,
+  callContext: ToolContext,
   round: WriteRound,
 ): Promise<ToolOutput | InputRequiredResult> {
+  // A write is planned, checked and read back on what Mirakl says now, never on a cached answer (ADR-0025).
+  const { cacheUse: _cacheUse, ...ctx } = callContext;
   const spec = def.write;
   if (spec === undefined) throw new Error(`${def.name} is not a write tool.`);
   const approvals = ctx.writes;
