@@ -6,7 +6,7 @@ import type { Storage } from '@mirakl-bridge/storage';
 import { openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
 import { describe, expect, it } from 'vitest';
 import { FAKE_SELLER_KEY } from '../../core/test/harness/index.ts';
-import { FIXED_NOW, type Harness, harness, rpc, type Seeded, textOf } from './helpers.ts';
+import { FIXED_NOW, type Harness, harness, PUBLIC_URL, rpc, type Seeded, textOf } from './helpers.ts';
 
 /** FIXED_NOW is 2027-01-15T08:00:00Z. */
 const HOUR = 3_600_000;
@@ -190,6 +190,30 @@ describe('tool call quotas', () => {
     expect(refused.text).toContain(NEXT_MONTH);
     h.clock.advance(17 * 24 * HOUR);
     expect((await call(h, s)).isError).toBe(false);
+  });
+
+  it.each([1, 2, 3, 4, 5])('cannot be passed by a body behind %i byte-order marks', async (marks) => {
+    const h = await harness();
+    const s = await h.seed();
+    await setWorkspace(h, s, { callsPerDay: 1 });
+    expect((await call(h, s)).isError).toBe(false);
+    const used = await usage(h, s);
+    const upstream = h.fake.requests.length;
+    const res = await h.app.request(`${PUBLIC_URL}/w/${s.slug}/mcp`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${s.token}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body:
+        '\uFEFF'.repeat(marks) +
+        JSON.stringify(rpc('tools/call', { name: 'search_orders', arguments: {} }, 99)),
+    });
+    // Either the body is read and the quota refuses the call, or it is not JSON and nothing is called.
+    expect(await res.text()).toMatch(/MB_QUOTA_EXCEEDED|-32700/);
+    expect(h.fake.requests.length).toBe(upstream);
+    expect(await usage(h, s)).toEqual(used);
   });
 
   it('gives the last unit to one of two concurrent callers', async () => {

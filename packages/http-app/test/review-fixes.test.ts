@@ -4,7 +4,7 @@
 import { hashToken, newToken } from '@mirakl-bridge/auth';
 import { describe, expect, it } from 'vitest';
 import { clientBucket } from '../src/security.ts';
-import { harness, rpc } from './helpers.ts';
+import { harness, PUBLIC_URL, rpc } from './helpers.ts';
 
 const callTool = (name: string, args: Record<string, unknown> = {}, id = 1) =>
   rpc('tools/call', { name, arguments: args }, id);
@@ -48,6 +48,59 @@ describe('JSON-RPC batches are refused', () => {
     expect((await h.mcp(`/w/${s.slug}/mcp`, s.token, batch)).status).toBe(400);
     expect((await h.mcp(`/w/${s.slug}/mcp`, s.token, batch)).status).toBe(400);
     expect((await h.mcp(`/w/${s.slug}/mcp`, s.token, batch)).status).toBe(429);
+  });
+});
+
+describe('a body that is not plain JSON never reaches the SDK', () => {
+  // The SDK decodes and parses a body again, more leniently than JSON.parse (it drops a byte-order mark): a body our
+  // own checks could not read must therefore be refused, not handed over.
+  const post = (h: Awaited<ReturnType<typeof harness>>, slug: string, token: string, body: string) =>
+    h.app.request(`${PUBLIC_URL}/w/${slug}/mcp`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body,
+    });
+
+  // Reading the body drops the first marks, so a batch behind a few of them meets the batch refusal and one behind
+  // more meets the parse error: refused either way.
+  it.each([1, 2, 3, 4, 5])(
+    'refuses a batch behind %i byte-order marks and runs none of it',
+    async (marks) => {
+      const h = await harness();
+      const s = await h.seed();
+      const batch = Array.from({ length: 5 }, (_, i) => callTool('list_shops', {}, i + 1));
+      const res = await post(h, s.slug, s.token, '\uFEFF'.repeat(marks) + JSON.stringify(batch));
+      expect(res.status).toBe(400);
+      expect(['MB_INPUT_INVALID', -32700]).toContain((await res.json()).error.code);
+      expect(h.fake.apiRequests).toHaveLength(0);
+      expect((await h.storage.audit.list()).items.filter((r) => r.kind === 'tool')).toHaveLength(0);
+    },
+  );
+
+  it.each([3, 4, 5])('refuses a single call behind %i byte-order marks', async (marks) => {
+    const h = await harness();
+    const s = await h.seed();
+    const res = await post(
+      h,
+      s.slug,
+      s.token,
+      '\uFEFF'.repeat(marks) + JSON.stringify(callTool('list_shops')),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe(-32700);
+    expect(h.fake.apiRequests).toHaveLength(0);
+  });
+
+  it.each(['', '{', 'not json'])('answers the JSON-RPC parse error for %j', async (body) => {
+    const h = await harness();
+    const s = await h.seed();
+    const res = await post(h, s.slug, s.token, body);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ jsonrpc: '2.0', id: null, error: { code: -32700 } });
   });
 });
 

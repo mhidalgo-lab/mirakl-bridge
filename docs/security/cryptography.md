@@ -1,8 +1,9 @@
 # Cryptography inventory
 
 Every cryptographic operation of the team server (`mirakl-bridge serve`) and the admin tooling, where it lives, and what
-it assumes. The local stdio mode has no cryptography of its own (it holds credentials only in the process environment
-and sends them over TLS to Mirakl). Everything here uses the Web Crypto API (`crypto.subtle`, `crypto.getRandomValues`)
+it assumes. The local stdio mode has no cryptography of its own (it holds credentials in process memory, taken from the
+environment or from the operating system's keychain, ADR-0027, which does the storage and its encryption, and sends
+them over TLS to Mirakl). Everything here uses the Web Crypto API (`crypto.subtle`, `crypto.getRandomValues`)
 and `btoa`/`atob`, never `node:crypto`, so the same code runs on Node and on Workers (ADR-0004, enforced by
 `scripts/check-runtime-imports.ts`). No algorithm is configurable; there is no custom cryptography.
 

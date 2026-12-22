@@ -13,7 +13,7 @@ Rules for anyone changing this repository, human or coding agent. They hold unle
 | `packages/auth` | Secret sealing (envelope encryption), master keys, device and admin tokens, the permission resolver. **Web runtime only.** |
 | `packages/http-app` | The Hono app of the team server: MCP endpoints, token auth, limits, audit, pass-through, admin API, sign-in, sessions and panel routes. **Web runtime only.** |
 | `packages/admin-ui` | The panel's rendering: Hono JSX components, auth pages, CSS and JS assets, CSP. Renders only. **Web runtime only.** `docs/dev/admin-ui.md` |
-| `apps/cli` | `mirakl-bridge`, the published npm package: config, stdio, `doctor`, snippets, `serve`, `admin`. Bundles the packages above. |
+| `apps/cli` | `mirakl-bridge`, the published npm package: config, stdio, `doctor`, snippets, `keychain`, `serve`, `admin`. Bundles the packages above. |
 | `apps/worker` | The team server on Cloudflare Workers + D1 (ADR-0019); its tests run under workerd (`--project worker`). Not published to npm. |
 | `plugins/mirakl-bridge` | Claude Code plugin: `.mcp.json` (generated), commands, skills. |
 | `docker/` | Dockerfile of the team server image (distroless, non-root, read-only root); `pnpm smoke:docker`. |
