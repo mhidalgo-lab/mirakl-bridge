@@ -18,6 +18,7 @@ import {
   WorkspaceCreate,
   WorkspacePatch,
 } from './schemas.ts';
+import { workspaceUsage } from './usage.ts';
 
 const SWITCHES = 'turn on customer data or accounting documents';
 const WRITE_SWITCHES = 'turn on writes (experimental), or let a client approve its own writes';
@@ -76,6 +77,7 @@ export async function createWorkspace(q: OpContext, body: WorkspaceCreateInput):
       writesExperimental: body.writesExperimental,
       approvalPolicy: body.approvalPolicy,
       ...(body.locale === undefined ? {} : { locale: body.locale }),
+      ...(body.quotas === undefined ? {} : { quotas: defined(body.quotas) }),
     },
     q.now,
     { audit: q.audit() },
@@ -107,9 +109,13 @@ export async function updateWorkspace(
     (body.approvalPolicy === 'client' && current.approvalPolicy !== 'client')
   )
     q.requireOwner(WRITE_SWITCHES);
-  return storage.workspaces.update(id, defined(body), {
-    audit: q.audit({ targetId: id, workspaceId: id, ...(writeChange ? { action: 'workspace.writes' } : {}) }),
-  });
+  const { quotas, ...rest } = body;
+  const action = writeChange ? 'workspace.writes' : quotas === undefined ? undefined : 'workspace.quotas';
+  return storage.workspaces.update(
+    id,
+    { ...defined(rest), ...(quotas === undefined ? {} : { quotas: defined(quotas) }) },
+    { audit: q.audit({ targetId: id, workspaceId: id, ...(action === undefined ? {} : { action }) }) },
+  );
 }
 
 /** Deletes a workspace with its grants; its device tokens are revoked in the same batch. */
@@ -138,6 +144,7 @@ export async function createGrant(q: OpContext, body: z.output<typeof GrantCreat
       accounting: body.accounting,
       writes: body.writes,
       ...(body.shopIds === undefined ? {} : { shopIds: [...body.shopIds].sort((a, b) => a - b) }),
+      ...(body.quotas === undefined ? {} : { quotas: defined(body.quotas) }),
     },
     q.now,
     { audit: q.audit({ workspaceId: body.workspaceId }) },
@@ -164,7 +171,13 @@ export async function updateGrant(
     if (workspace?.role !== 'operator')
       throw invalid('shopIds', 'a shop allowlist only applies to operator workspaces');
   }
-  const { shopIds, ...rest } = body;
+  const { shopIds, quotas, ...rest } = body;
+  const action =
+    body.writes !== undefined && body.writes !== current.writes
+      ? 'grant.writes'
+      : quotas === undefined
+        ? undefined
+        : 'grant.quotas';
   return storage.grants.update(
     id,
     {
@@ -172,12 +185,13 @@ export async function updateGrant(
       ...(shopIds === undefined
         ? {}
         : { shopIds: shopIds === null ? null : [...shopIds].sort((a, b) => a - b) }),
+      ...(quotas === undefined ? {} : { quotas: defined(quotas) }),
     },
     {
       audit: q.audit({
         targetId: id,
         workspaceId: current.workspaceId,
-        ...(body.writes !== undefined && body.writes !== current.writes ? { action: 'grant.writes' } : {}),
+        ...(action === undefined ? {} : { action }),
       }),
     },
   );
@@ -262,6 +276,23 @@ export function workspaceRoutes(r: Router): void {
     const w = await storage.workspaces.get(q.id('workspace'));
     if (w === undefined) throw notFound('workspace');
     return { body: w };
+  });
+
+  r.route('GET', '/workspaces/:id/usage', {}, async (q) => {
+    const usage = await workspaceUsage(q, q.id('workspace'), pageRequest(q.query(PageQuery)));
+    return {
+      body: {
+        dayResetsAt: usage.dayResetsAt,
+        monthResetsAt: usage.monthResetsAt,
+        ...listBody(usage, (i) => ({
+          grantId: i.grant.id,
+          userId: i.grant.userId,
+          ...(i.user === undefined ? {} : { email: i.user.email }),
+          quotas: i.quotas,
+          ...(i.usage === undefined ? {} : { usage: i.usage }),
+        })),
+      },
+    };
   });
 
   r.route('POST', '/workspaces', { action: 'workspace.create' }, async (q) => {

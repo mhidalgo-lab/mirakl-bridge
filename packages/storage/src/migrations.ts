@@ -362,6 +362,24 @@ export const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX audit_user ON audit (user_id, seq)`,
     ],
   },
+  {
+    // ADR-0028: quotas. The settings are JSON on the workspace and the grant (NULL: none, so nothing changes); the
+    // counters are one row per grant and UTC day, never exported, purged after their month. No foreign key: a deleted
+    // grant's counters decide nothing and go with the purge.
+    version: 6,
+    statements: [
+      `ALTER TABLE workspaces ADD COLUMN quotas TEXT`,
+      `ALTER TABLE grants ADD COLUMN quotas TEXT`,
+      `CREATE TABLE quota_usage (
+        grant_id TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        calls INTEGER NOT NULL,
+        upstream INTEGER NOT NULL,
+        PRIMARY KEY (grant_id, day)
+      )`,
+      `CREATE INDEX quota_usage_day ON quota_usage (day)`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

@@ -265,6 +265,30 @@ mirakl-bridge admin grant list --workspace harbor
 needs an owner, like in a workspace. Changes to a grant, a workspace, or a user's role or disabled
 state take effect on the next request: there is nothing cached.
 
+### Quotas
+
+A quota bounds what each person uses of a workspace per UTC day and month, in tool calls and in Mirakl requests
+([ADR-0028](../adr/0028-grant-quotas.md)). None is set by default. The workspace's quota is what **each** of its grants
+gets (not a shared pool); a grant can override any field, or lift it with `unlimited`. Owners and admins set both.
+
+<!-- check-guide -->
+```sh
+mirakl-bridge admin workspace update harbor --calls-per-day 500 --upstream-per-month 20000
+mirakl-bridge admin grant update "$GRANT_ID" --calls-per-day unlimited --upstream-per-day 200
+mirakl-bridge admin grant update "$GRANT_ID" --calls-per-day inherit    # follow the workspace again
+mirakl-bridge admin workspace update harbor --calls-per-day none        # remove
+mirakl-bridge admin workspace usage harbor
+```
+
+A call over a quota is answered with `MB_QUOTA_EXCEEDED`, which names the quota and when it resets; `tools/list` and
+connecting keep working, and `whoami` shows what is left (it is a tool call, so it counts too). What to know:
+
+- A call is counted only while a quota applies to the person, so a new quota starts from zero.
+- A call reserves the most requests its tool may make and gives back what it did not use, so it can be refused while a
+  few requests are still left. Retries are the only way to pass an upstream quota, by less than `MB_CALL_BUDGET` per
+  call in flight.
+- A write takes two calls (preview, then the approved send) when the client asks you to approve.
+
 ### Erasing a person
 
 When someone leaves, or asks to be forgotten, an owner erases them. The command revokes their tokens, deletes their

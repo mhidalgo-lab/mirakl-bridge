@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Column lists and row mappers. A row maps to a record; null columns become absent fields.
 
+import { type GrantQuotaSettings, parseQuotas, type QuotaSettings } from './quotas.ts';
 import type {
   AccessRow,
   AuditRecord,
@@ -54,6 +55,7 @@ export const WORKSPACE_COLS = [
   'writes',
   'writes_experimental',
   'approval_policy',
+  'quotas',
 ] as const;
 export const GRANT_COLS = [
   'id',
@@ -66,6 +68,7 @@ export const GRANT_COLS = [
   'created_at',
   'credential_id',
   'writes',
+  'quotas',
 ] as const;
 export const IDENTITY_COLS = [
   'id',
@@ -240,6 +243,7 @@ export function mapCredential(r: R): CredentialRecord {
 }
 
 export function mapWorkspace(r: R): WorkspaceRecord {
+  const quotas = optStr(r, 'quotas');
   return compact<WorkspaceRecord>({
     id: str(r, 'id'),
     slug: str(r, 'slug'),
@@ -255,12 +259,14 @@ export function mapWorkspace(r: R): WorkspaceRecord {
     writesExperimental: bool(r, 'writes_experimental'),
     approvalPolicy: str(r, 'approval_policy') as WorkspaceRecord['approvalPolicy'],
     locale: optStr(r, 'locale'),
+    quotas: quotas === undefined ? undefined : parseQuotas<QuotaSettings>(quotas, false),
     createdAt: int(r, 'created_at'),
   });
 }
 
 export function mapGrant(r: R): GrantRecord {
   const shops = optStr(r, 'shop_ids');
+  const quotas = optStr(r, 'quotas');
   return compact<GrantRecord>({
     id: str(r, 'id'),
     workspaceId: str(r, 'workspace_id'),
@@ -271,6 +277,7 @@ export function mapGrant(r: R): GrantRecord {
     shopIds: shops === undefined ? undefined : (JSON.parse(shops) as number[]),
     credentialId: optStr(r, 'credential_id'),
     writes: bool(r, 'writes'),
+    quotas: quotas === undefined ? undefined : parseQuotas<GrantQuotaSettings>(quotas, true),
     createdAt: int(r, 'created_at'),
   });
 }

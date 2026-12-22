@@ -47,6 +47,7 @@ import { type AppDeps, deploymentWrites } from './deps.ts';
 import { errorResponse, retryAfterSeconds, unauthorized } from './http.ts';
 import { oauthServed } from './oauth/settings.ts';
 import type { PanelSession } from './panel/context.ts';
+import { auditQuotaRefusal, openQuota, type QuotaGate } from './quotas.ts';
 import { capResponse, clientBucket } from './security.ts';
 import { toolContext } from './services.ts';
 import { storageWriteApprovals } from './writes.ts';
@@ -354,6 +355,27 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     const pending: Promise<void>[] = [];
     // Only what this one request can reach is built (one JSON-RPC message per request, batches refused above).
     const scope = requestScopeOf(parsedBody);
+
+    // Quotas (ADR-0028): only a call to a tool this caller is offered counts; discovery, listing, prompts and
+    // completion never do. No quota set: nothing is read or written.
+    const called = scope?.method === 'tools/call' ? tools.find((t) => t.name === scope.tool) : undefined;
+    let quota: QuotaGate | undefined;
+    if (called !== undefined) {
+      try {
+        quota = await openQuota(storage, logger, { row, tool: called }, clock.now());
+      } catch (error) {
+        // Fail closed: a call whose quota cannot be checked is not served.
+        logger.error('quota store unavailable', { error });
+        return busy();
+      }
+      if (quota?.allowed === false)
+        await auditQuotaRefusal(
+          storage,
+          logger,
+          { who: access, grantId: row.grant.id, tool: called.name, requestId },
+          clock.now(),
+        );
+    }
     const handler = createMcpHandler(
       () =>
         buildMcpServer({
@@ -361,10 +383,12 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
           hiddenByBudget: hidden,
           ...(budgetReason === undefined ? {} : { budgetReason }),
           toolsAdvice: 'Ask a workspace admin to change the workspace groups or your grant.',
+          ...(quota === undefined || quota.allowed ? {} : { callRefusal: { error: quota.error, requestId } }),
           contextFor: () =>
             toolContext(deps, services, [access.connection], {
               signal: c.get('signal'),
               callerKey: `u:${userId}`,
+              ...(quota?.allowed ? { quota: quota.status } : {}),
               ...(access.writes
                 ? {
                     writes: storageWriteApprovals({
@@ -384,7 +408,10 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
                 : {}),
             }),
           onToolCall: (event) => {
-            pending.push(appendAudit(storage, logger, toolAuditRow(event, access, clock.now())));
+            const row = toolAuditRow(event, access, clock.now());
+            pending.push(
+              quota?.allowed ? quota.settle(event.upstreamRequests, row) : appendAudit(storage, logger, row),
+            );
           },
           onProtocolCall: (event) => {
             pending.push(
@@ -454,6 +481,9 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       config.limits.maxResponseBytes,
       c.get('signal'),
     );
+    // A call that was counted but never reached its tool (the protocol refused the request) made no upstream request:
+    // give its reservation back. Not after a time-out, when the tool may still be running.
+    if (quota?.allowed && !c.get('signal').aborted) pending.push(quota.release());
     // Every call has finished by now (its answer is read to the end): wait for its audit rows.
     await Promise.allSettled(pending);
     return res;

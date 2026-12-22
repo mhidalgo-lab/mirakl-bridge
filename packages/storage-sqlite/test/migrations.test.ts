@@ -39,6 +39,7 @@ describe('migrations', () => {
         'oauth_codes',
         'oauth_tokens',
         'pending_writes',
+        'quota_usage',
         'schema_migrations',
         'sessions',
         'settings',
@@ -141,6 +142,7 @@ describe('migrations', () => {
         writes: undefined,
         writes_experimental: undefined,
         approval_policy: undefined,
+        quotas: undefined,
       })),
     ).toEqual(
       before.workspaces.map((w) => ({
@@ -148,8 +150,11 @@ describe('migrations', () => {
         writes: undefined,
         writes_experimental: undefined,
         approval_policy: undefined,
+        quotas: undefined,
       })),
     );
+    // step 6 added the quota settings, none set
+    expect(wsAfter.map((w) => w['quotas'])).toEqual([null, null]);
     expect(wsAfter.map((w) => [w['writes'], w['writes_experimental'], w['approval_policy']])).toEqual([
       [0, 0, 'panel'],
       [0, 0, 'panel'],
@@ -157,8 +162,10 @@ describe('migrations', () => {
     // grants gained a column (credential_id, NULL): the old columns are unchanged.
     // (a different text from the one read before: the driver caches prepared statements by SQL text)
     const grants = await d.all({ sql: 'SELECT * FROM grants ORDER BY id ASC' });
-    expect(grants.map((g) => ({ ...g, credential_id: undefined, writes: undefined }))).toEqual(
-      before.grants.map((g) => ({ ...g, credential_id: undefined, writes: undefined })),
+    expect(
+      grants.map((g) => ({ ...g, credential_id: undefined, writes: undefined, quotas: undefined })),
+    ).toEqual(
+      before.grants.map((g) => ({ ...g, credential_id: undefined, writes: undefined, quotas: undefined })),
     );
     expect(grants.map((g) => g['credential_id'])).toEqual([null, null]);
     // tokens gained a column in step 4 (oauth_client_id, NULL): the old columns are unchanged.
