@@ -16,8 +16,10 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_SHOP_ID` | | Seller users with several shops: the shop every call acts for. |
 | `MB_LOCALE` | | Locale for labels, e.g. `en_US`, on APIs that accept one. |
 | `MB_CUSTOMER_DATA` | `false` | `true` shows customer personal data (name, notification email, shipping address and phone) in `get_order` and `search_orders`. See below. |
+| `MB_BACKOFFICE_LINKS` | none | Path templates that add [back-office links](#back-office-links) to single-record answers. |
 | `MB_ACCOUNTING` | `false` | `true` allows the accounting tools (invoices and credit notes, read only) on this connection. See below. |
 | `MB_WRITES` | `false` | `true` offers the experimental write tools on this connection. Needs `MB_WRITES_EXPERIMENTAL=true`. See "Writes (experimental)" below. |
+| `MB_TASKS` | `false` | `true` offers experimental MCP Tasks. See "Tasks (experimental)" below. |
 | `MB_WRITES_EXPERIMENTAL` | `false` | `true` accepts that write tools are experimental and unverified against a real marketplace. Without it, `MB_WRITES` (or `writes: true` in the file) stops the server at startup. |
 | `MB_WRITE_LIMIT` | `20` | Approved writes per rolling day for this process (1 to 200). |
 | `MB_WRITE_PRICE_CHANGE_PCT` | `20` | A price change above this percentage needs its own confirmation (1 to 50). |
@@ -138,6 +140,23 @@ Attachment names, custom-field values and document file names stay visible.
 
 Turn it on only where your organisation allows customer data to be sent to the AI assistant you use.
 
+## Back-office links
+
+`get_order`, `get_offer`, `get_shop` and `get_import_status` can add a link to the record in your Mirakl back office
+([ADR-0026](../adr/0026-back-office-deep-links.md)). It is off until you give the paths: mirakl-bridge knows none,
+because Mirakl does not document them publicly. Open the record in your own back office, copy the part of the address
+after the host name, and put the placeholder where the id is. The paths below are made up to show the form:
+
+```sh
+MB_BACKOFFICE_LINKS='{"seller":{"order":"/your/order/page/{order_id}","offer":"/your/offer/page?id={offer_id}"}}'
+```
+
+Keys, per role (`operator`, `seller`): `order` (`{order_id}`), `offer` (`{offer_id}`), `shop` (`{shop_id}`),
+`product_import` and `offer_import` (`{import_id}`). In `MB_CONFIG`, give a connection a `backofficeLinks` mapping with
+those keys instead (the variable is refused there). A path starts with `/`, is at most 200 characters, and takes no
+host, `//`, `..` or `%`. The link uses your instance's own host. The server never opens it and cannot tell whether it
+is right, and every answer with a link says so.
+
 ## Accounting documents
 
 Invoices and credit notes carry the amounts charged to shops, their payment state and billing identities. The
@@ -145,6 +164,17 @@ Invoices and credit notes carry the amounts charged to shops, their payment stat
 mode, `accounting: true` on a connection in the YAML file. The group is then offered, and its tools work only on
 connections that turned it on. `whoami` shows `accounting: on` or `off`. Documents are listed, never downloaded,
 and nothing related to payments is ever changed.
+
+## Tasks (experimental)
+
+With `MB_TASKS=true`, a client that supports the MCP Tasks extension (`io.modelcontextprotocol/tasks`, protocol
+2026-07-28) gets `list_offers` and the four `report_*` tools as **tasks**: the call answers at once with a task id, and
+the client polls `tasks/get` for a status message and, at the end, the result; `tasks/cancel` stops it. Other clients and
+other tools work as before. The feature rests on an experimental SDK API and may change
+([ADR-0030](../adr/0030-mcp-tasks.md)). There are no push notifications: clients poll.
+
+At most 3 tasks run at once, each for at most 5 minutes; a result can be read for 15 minutes from the start of the task.
+On stdio tasks end with the process.
 
 ## Writes (experimental)
 

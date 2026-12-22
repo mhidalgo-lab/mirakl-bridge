@@ -12,6 +12,15 @@ describe('parseWorkerEnv', () => {
     expect(() => parseWorkerEnv({ ...base, MB_PUBLIC_CATALOGUE: 'maybe' })).toThrow(WorkerConfigError);
   });
 
+  it('reads back-office link templates by role (ADR-0026)', () => {
+    expect(parseWorkerEnv(base).app.backofficeLinks).toBeUndefined();
+    const value = '{"operator":{"shop":"/s/{shop_id}"}}';
+    expect(parseWorkerEnv({ ...base, MB_BACKOFFICE_LINKS: value }).app.backofficeLinks).toEqual({
+      operator: { shop: '/s/{shop_id}' },
+    });
+    expect(() => parseWorkerEnv({ ...base, MB_BACKOFFICE_LINKS: '{}x' })).toThrow(WorkerConfigError);
+  });
+
   it('keeps OAuth for MCP clients off unless MB_OAUTH is true (owner decision 5)', () => {
     expect(parseWorkerEnv(base).app.oauth).toEqual({ enabled: false, clientHosts: [] });
     expect(parseWorkerEnv({ ...base, MB_OAUTH: true }).app.oauth?.enabled).toBe(true);
@@ -45,6 +54,12 @@ describe('parseWorkerEnv', () => {
       /MB_DATABASE is not a Worker setting: .*D1/,
     );
     expect(() => parseWorkerEnv({ ...base, MB_TRUSTED_PROXIES: '10.0.0.1' })).toThrow(/CF-Connecting-IP/);
+  });
+
+  it('refuses MCP Tasks, saying why (ADR-0030)', () => {
+    expect(() => parseWorkerEnv({ ...base, MB_TASKS: 'true' })).toThrow(
+      /MB_TASKS is not a Worker setting: .*30 seconds/,
+    );
   });
 
   it('refuses unknown MB_ names and lists the valid ones', () => {

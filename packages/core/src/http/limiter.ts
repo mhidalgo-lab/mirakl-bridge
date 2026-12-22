@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Limiter, LimiterSource } from '../context.ts';
+import { throwIfStopped, timeLimitError } from './read.ts';
 
 /** Default upstream calls in flight per credential (ADR-0009). */
 export const DEFAULT_CONCURRENCY = 3;
@@ -18,9 +19,23 @@ export function createSemaphoreLimiter(max: number = DEFAULT_CONCURRENCY): Limit
     else active--;
   };
   return {
-    async run<T>(task: () => Promise<T>): Promise<T> {
+    async run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+      throwIfStopped(signal);
       if (active < max) active++;
-      else await new Promise<void>((resolve) => waiting.push(resolve));
+      else
+        await new Promise<void>((resolve, reject) => {
+          const turn = () => {
+            signal?.removeEventListener('abort', leave);
+            resolve();
+          };
+          // Leaves the queue: the slot goes to the next caller.
+          const leave = () => {
+            waiting.splice(waiting.indexOf(turn), 1);
+            reject(timeLimitError());
+          };
+          waiting.push(turn);
+          signal?.addEventListener('abort', leave, { once: true });
+        });
       try {
         return await task();
       } finally {
@@ -45,10 +60,10 @@ function pooledLimiter(max: number): Pooled {
   return {
     active: () => active,
     limiter: {
-      async run<T>(task: () => Promise<T>): Promise<T> {
+      async run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
         active++;
         try {
-          return await inner.run(task);
+          return await inner.run(task, signal);
         } finally {
           active--;
         }

@@ -28,6 +28,16 @@ describe('serve environment', () => {
     expect(fails({ ...BASE, MB_PUBLIC_CATALOGUE: 'maybe' })).toMatch(/MB_PUBLIC_CATALOGUE/);
   });
 
+  it('reads back-office link templates by role (ADR-0026)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.backofficeLinks).toBeUndefined();
+    const value = '{"seller":{"order":"/s/{order_id}"}}';
+    const on = parseServeEnv({ ...BASE, MB_BACKOFFICE_LINKS: value }, { mode: 'serve' });
+    expect(on.app.backofficeLinks).toEqual({ seller: { order: '/s/{order_id}' } });
+    expect(fails({ ...BASE, MB_BACKOFFICE_LINKS: '{"seller":{"order":"//x/{order_id}"}}' })).toMatch(
+      /MB_BACKOFFICE_LINKS\.seller\.order/,
+    );
+  });
+
   it('keeps OAuth for MCP clients off unless MB_OAUTH=true (owner decision 5)', () => {
     expect(parseServeEnv(BASE, { mode: 'serve' }).app.oauth).toEqual({ enabled: false, clientHosts: [] });
     const on = parseServeEnv(

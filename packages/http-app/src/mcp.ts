@@ -25,6 +25,7 @@ import {
   newRequestId,
   requestScopeOf,
   type SharedServices,
+  type ToolCallEvent,
   type ToolDefinition,
   ToolRegistry,
   TtlCache,
@@ -63,6 +64,33 @@ export const PASS_THROUGH_HEADER = 'x-mirakl-authorization';
  * (only read it after that guard).
  */
 export type AppVariables = { signal: AbortSignal; session: PanelSession };
+
+/**
+ * What a task's result was computed under. A caller whose role, credential, shop list, data switches or tools changed
+ * since no longer finds the task.
+ */
+async function taskScope(
+  access: Awaited<ReturnType<typeof resolveAccess>>,
+  tools: readonly ToolDefinition[],
+): Promise<string> {
+  const c = access.connection;
+  return hashToken(
+    JSON.stringify([
+      c.role,
+      c.apiBase,
+      c.credentialId,
+      c.shopId ?? null,
+      c.locale ?? null,
+      c.shopAllowlist === undefined ? null : [...c.shopAllowlist].sort((a, b) => a - b),
+      c.customerData === true,
+      c.accounting === true,
+      tools
+        .filter((t) => t.kind === 'read')
+        .map((t) => t.name)
+        .sort(),
+    ]),
+  );
+}
 
 /** Immutable after this call: definitions only (never request data), so one catalogue serves every request. */
 export function buildCatalogue(): ToolRegistry {
@@ -326,6 +354,11 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       return unavailable();
     }
 
+    // Back-office links are a setting of the deployment, by the role of the credential (ADR-0026).
+    const links = config.backofficeLinks?.[access.connection.role];
+    const connection =
+      links === undefined ? access.connection : { ...access.connection, backofficeLinks: links };
+
     // An OAuth2 connection may have to exchange its token first, and the exchange spends one request of the call budget
     // without being part of any tool's declared cost (ADR-0009). Keep one request back so that every tool offered can
     // finish even when the token cache is cold.
@@ -360,6 +393,13 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     // completion never do. No quota set: nothing is read or written.
     const called = scope?.method === 'tools/call' ? tools.find((t) => t.name === scope.tool) : undefined;
     let quota: QuotaGate | undefined;
+    // Calls whose tool ran to its end, for the quota (a task's work ends after this request).
+    const endOfCall = (event: ToolCallEvent): Promise<void> => {
+      const audit = toolAuditRow(event, access, clock.now());
+      return quota?.allowed
+        ? quota.settle(event.upstreamRequests, audit)
+        : appendAudit(storage, logger, audit);
+    };
     if (called !== undefined) {
       try {
         quota = await openQuota(storage, logger, { row, tool: called }, clock.now());
@@ -376,6 +416,31 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
           clock.now(),
         );
     }
+    // Tasks (ADR-0030): bound to this person, token, grant, workspace and what the caller can reach right now. Never
+    // for pass-through workspaces, whose key is not kept beyond the request.
+    let taskEnded: ToolCallEvent | undefined;
+    // A pass-through workspace has no stored credential.
+    const stored = passThrough ? undefined : row.credential;
+    const tasks =
+      deps.tasks === undefined || stored === undefined
+        ? undefined
+        : deps.tasks.forRequest(
+            {
+              owner: {
+                userId,
+                tokenId: row.token.id,
+                workspaceId: row.workspace.id,
+                grantId: row.grant.id,
+                scope: await taskScope(access, tools),
+              },
+              credential: { id: stored.id, ct: stored.sealed.ct },
+              audit: access,
+              requestId,
+            },
+            async () => {
+              if (taskEnded !== undefined) await endOfCall(taskEnded);
+            },
+          );
     const handler = createMcpHandler(
       () =>
         buildMcpServer({
@@ -385,7 +450,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
           toolsAdvice: 'Ask a workspace admin to change the workspace groups or your grant.',
           ...(quota === undefined || quota.allowed ? {} : { callRefusal: { error: quota.error, requestId } }),
           contextFor: () =>
-            toolContext(deps, services, [access.connection], {
+            toolContext(deps, services, [connection], {
               signal: c.get('signal'),
               callerKey: `u:${userId}`,
               ...(quota?.allowed ? { quota: quota.status } : {}),
@@ -407,11 +472,11 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
                   }
                 : {}),
             }),
+          ...(tasks === undefined ? {} : { tasks: tasks.hosting }),
           onToolCall: (event) => {
-            const row = toolAuditRow(event, access, clock.now());
-            pending.push(
-              quota?.allowed ? quota.settle(event.upstreamRequests, row) : appendAudit(storage, logger, row),
-            );
+            // A task's call ends after the response: its hosting records it then.
+            if (tasks?.started() === true) taskEnded = event;
+            else pending.push(endOfCall(event));
           },
           onProtocolCall: (event) => {
             pending.push(
@@ -483,7 +548,9 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     );
     // A call that was counted but never reached its tool (the protocol refused the request) made no upstream request:
     // give its reservation back. Not after a time-out, when the tool may still be running.
-    if (quota?.allowed && !c.get('signal').aborted) pending.push(quota.release());
+    // A task keeps its reservation until its work ends.
+    if (quota?.allowed && tasks?.started() !== true && !c.get('signal').aborted)
+      pending.push(quota.release());
     // Every call has finished by now (its answer is read to the end): wait for its audit rows.
     await Promise.allSettled(pending);
     return res;

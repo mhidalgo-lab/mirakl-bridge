@@ -19,6 +19,7 @@ import {
   type WritesConfig,
 } from '@mirakl-bridge/http-app';
 import {
+  backofficeLinksFrom,
   ConfigError,
   checkKnownEnv,
   type Env,
@@ -60,12 +61,16 @@ export const SERVE_ENV_KEYS = [
   'MB_OAUTH_CLIENT_HOSTS',
   // The public tool catalogue (ADR-0032).
   'MB_PUBLIC_CATALOGUE',
+  // Back-office links in results (ADR-0026).
+  'MB_BACKOFFICE_LINKS',
   // Opt-in writes (ADR-0024).
   'MB_WRITES',
   'MB_WRITES_EXPERIMENTAL',
   'MB_WRITE_LIMIT_GRANT',
   'MB_WRITE_LIMIT_DEPLOYMENT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  // MCP Tasks (ADR-0030, experimental).
+  'MB_TASKS',
 ] as const;
 
 /** Names the `admin` commands read: serve's (local mode opens the same database) and the remote target. */
@@ -87,6 +92,8 @@ export interface ServeConfig {
   readonly listen: { readonly host: string; readonly port: number };
   readonly app: AppConfig;
   readonly endpointOverride: string | undefined;
+  /** `MB_TASKS` (default false): offer MCP Tasks (ADR-0030, experimental). */
+  readonly tasks: boolean;
   /** Reverse proxies whose X-Forwarded-For is believed (MB_TRUSTED_PROXIES). Empty: the socket address only. */
   readonly trustedProxies: readonly Cidr[];
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
@@ -215,6 +222,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
         'MB_ALLOWED_INSTANCE_DOMAINS must be a comma-separated list of domain names such as marketplace.example.com.',
       );
   const limits = limitsFrom(env);
+  const backofficeLinks = backofficeLinksFrom(env);
   const identity = options.mode === 'serve' ? identityFrom(env, testMode) : undefined;
   const oauth = options.mode === 'serve' ? oauthFrom(env) : undefined;
   const app: AppConfig = {
@@ -232,6 +240,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     ...(identity === undefined ? {} : { identity }),
     ...(oauth === undefined ? {} : { oauth }),
     publicCatalogue: flag('MB_PUBLIC_CATALOGUE', env['MB_PUBLIC_CATALOGUE']),
+    ...(backofficeLinks === undefined ? {} : { backofficeLinks }),
     writes: writesFrom(env),
     cache: flag('MB_CACHE', env['MB_CACHE']),
   };
@@ -242,6 +251,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     listen,
     app,
     endpointOverride,
+    tasks: flag('MB_TASKS', env['MB_TASKS']),
     trustedProxies: parseTrustedProxies(list(env['MB_TRUSTED_PROXIES']) ?? []),
     logLevel: oneOf('MB_LOG_LEVEL', env['MB_LOG_LEVEL'], ['debug', 'info', 'warn', 'error'] as const, 'info'),
   };

@@ -35,8 +35,8 @@ export const LIMIT_TABLES: readonly string[] = [
 export function createLimitStore(
   driver: SqlDriver,
   newLeaseId: (prefix: string) => string,
-  /** More expired rows to delete in the same batch as `purge` (the main database's quota counters, ADR-0028). */
-  alsoPurge?: (now: number, max: number) => SqlStatement,
+  /** More expired rows to delete in the same batch as `purge` (the main database's quota counters, ADR-0028, and tasks, ADR-0030). */
+  alsoPurge?: (now: number, max: number) => readonly SqlStatement[],
 ): LimitStore {
   const count = async (key: string, now: number): Promise<number> => {
     const rows = await driver.all({
@@ -109,7 +109,7 @@ export function createLimitStore(
           sql: 'DELETE FROM limit_backoff WHERE key IN (SELECT key FROM limit_backoff WHERE until <= ? LIMIT ?)',
           params: [now, max],
         },
-        ...(alsoPurge === undefined ? [] : [alsoPurge(now, max)]),
+        ...(alsoPurge === undefined ? [] : alsoPurge(now, max)),
       ]);
       return res.reduce((n, r) => n + r.changes, 0);
     },

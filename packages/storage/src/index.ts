@@ -24,6 +24,17 @@ export {
   quotaPeriods,
 } from './quotas.ts';
 export { BOOTSTRAP_KEY, createSqlStorage, type SqlStorageOptions } from './sql-storage.ts';
+export type {
+  NewTaskRecord,
+  TaskBeat,
+  TaskCaps,
+  TaskCredential,
+  TaskEnd,
+  TaskOwner,
+  TaskRecord,
+  TaskRecordStatus,
+  TaskStoreRecords,
+} from './tasks.ts';
 export {
   bundleCounts,
   DEFAULT_MAX_AGE_MS,

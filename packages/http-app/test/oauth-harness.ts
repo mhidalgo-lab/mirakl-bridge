@@ -74,6 +74,12 @@ export async function scene(
     clientAddress?: (request: Request) => string | undefined;
     /** The write switches of the seeded rows (see `SeedOptions.writes`). */
     writes?: SeedOptions['writes'];
+    /** More harness options (the upstream fetch, tasks). */
+    harness?: Parameters<typeof panel>[0] extends infer P
+      ? P extends { harness?: infer H }
+        ? H
+        : never
+      : never;
   } = {},
 ): Promise<Scene> {
   const clients = new FakeClients();
@@ -83,6 +89,7 @@ export async function scene(
     clientMetadataFetch: clients.fetch,
     clientAddress: o.clientAddress ?? ((req: Request) => req.headers.get('x-test-ip') ?? IP),
     ...(o.env === undefined ? {} : { env: o.env }),
+    ...(o.harness === undefined ? {} : { harness: o.harness }),
   });
   const seeded = await p.seed({
     slug: 'harbor-lane',

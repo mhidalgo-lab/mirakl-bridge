@@ -16,6 +16,8 @@ import {
   isLoopbackEndpoint,
   type Limits,
   MAX_CONCURRENCY,
+  parseRoleBackofficeLinks,
+  type RoleBackofficeLinks,
 } from '@mirakl-bridge/core';
 import {
   type AppConfig,
@@ -65,6 +67,8 @@ export const WORKER_ENV_KEYS = [
   'MB_OAUTH_CLIENT_HOSTS',
   // The public tool catalogue (ADR-0032).
   'MB_PUBLIC_CATALOGUE',
+  // Back-office links in results (ADR-0026).
+  'MB_BACKOFFICE_LINKS',
   // Opt-in writes (ADR-0024).
   'MB_WRITES',
   'MB_WRITES_EXPERIMENTAL',
@@ -79,6 +83,8 @@ const NOT_ON_WORKERS: Readonly<Record<string, string>> = {
   MB_LISTEN: 'the platform serves the Worker',
   MB_TRUSTED_PROXIES: 'the client address comes from the CF-Connecting-IP header Cloudflare sets',
   MB_ALLOW_PRIVATE_ADDRESSES: 'a Worker cannot reach private networks',
+  MB_TASKS:
+    'MCP Tasks need a process that outlives the request, and a Worker may cancel work 30 seconds after its response (ADR-0030); use the Node server for tasks',
 };
 
 export interface WorkerConfig {
@@ -245,6 +251,17 @@ function oauthFrom(env: WorkerEnv): OAuthConfig {
   }
 }
 
+/** `MB_BACKOFFICE_LINKS` (ADR-0026). */
+function backofficeLinksFrom(env: WorkerEnv): { backofficeLinks?: RoleBackofficeLinks } {
+  const value = text(env, 'MB_BACKOFFICE_LINKS');
+  if (value === undefined) return {};
+  try {
+    return { backofficeLinks: parseRoleBackofficeLinks(value, 'MB_BACKOFFICE_LINKS') };
+  } catch (error) {
+    throw new WorkerConfigError((error as Error).message);
+  }
+}
+
 /** Opt-in writes (ADR-0024): both switches off unless set; the limits are bounded. */
 function writesFrom(env: WorkerEnv, plan: PlanPreset): WritesConfig {
   return {
@@ -324,6 +341,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     identity: identityFrom(env, testMode),
     oauth: oauthFrom(env),
     publicCatalogue: flag('MB_PUBLIC_CATALOGUE', text(env, 'MB_PUBLIC_CATALOGUE')),
+    ...backofficeLinksFrom(env),
     writes: writesFrom(env, plan),
     cache: flag('MB_CACHE', text(env, 'MB_CACHE')),
   };

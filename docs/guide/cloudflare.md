@@ -139,6 +139,11 @@ and device-token switches ([ADR-0024](../adr/0024-opt-in-writes.md)). `MB_WRITE_
 `MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. The write path costs a call
 up to 8 more D1 queries ([limits](cloudflare-limits.md#writes)) and the daily purge also deletes ended pending writes.
 
+## MCP Tasks
+
+Not offered on the Worker: it cannot keep work running reliably after it has answered. Setting `MB_TASKS` stops the
+Worker with a configuration error ([ADR-0030](../adr/0030-mcp-tasks.md)).
+
 ## OAuth for MCP clients
 
 With at least one sign-in provider configured, the Worker also lets claude.ai, the Claude mobile apps and IDEs connect
@@ -170,6 +175,11 @@ token, every call refused ([ADR-0032](../adr/0032-public-tool-catalogue.md), and
 (a cold isolate still checks its migrations). Its limits are counted per isolate,
 so add the edge limit or a rate limiting rule for `/catalogue/` ([limits](cloudflare-limits.md)): each request still
 counts against the Worker's daily allowance. Off by default.
+
+## Back-office links
+
+`MB_BACKOFFICE_LINKS` as a `var` (the JSON as text) adds back-office links to single-record answers in every workspace
+([form and rules](configuration.md#back-office-links)). Off by default.
 
 ## 3. Add credentials, workspaces and people
 
