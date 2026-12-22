@@ -41,6 +41,12 @@ describe('parseWorkerEnv', () => {
     expect(() => parseWorkerEnv({ ...base, MB_TRUSTED_PROXIES: '10.0.0.1' })).toThrow(/CF-Connecting-IP/);
   });
 
+  it('refuses MCP Tasks, saying why (ADR-0030)', () => {
+    expect(() => parseWorkerEnv({ ...base, MB_TASKS: 'true' })).toThrow(
+      /MB_TASKS is not a Worker setting: .*30 seconds/,
+    );
+  });
+
   it('refuses unknown MB_ names and lists the valid ones', () => {
     expect(() => parseWorkerEnv({ ...base, MB_API_KEY: 'x' })).toThrow(
       /Unknown setting MB_API_KEY\. Valid: MB_MASTER_KEY/,
