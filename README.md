@@ -31,7 +31,7 @@ You need your instance address (for example `https://your-marketplace.mirakl.net
 | The operator | OAuth client (client credentials) | `MB_URL`, `MB_OAUTH_CLIENT_ID`, `MB_OAUTH_CLIENT_SECRET` |
 
 ```sh
-npx -y mirakl-bridge config snippet claude-code   # or: claude-desktop, cursor, vscode
+npx -y mirakl-bridge config snippet claude-code   # or: claude-desktop, cursor, vscode, windsurf, codex, copilot-cli, gemini-cli, zed
 ```
 
 prints a configuration block with placeholders. For Claude Code with a shop key:
@@ -51,7 +51,7 @@ Check a configuration without an MCP client: `MB_URL=… MB_API_KEY=… npx -y m
 The Claude Code plugin in [`plugins/mirakl-bridge`](plugins/mirakl-bridge) adds the server, two commands
 (`/mirakl-order`, `/mirakl-import`) and skills; it asks for the settings once and keeps the key in the system keychain.
 
-More: [local quick start](docs/guide/quickstart-local.md), [configuration](docs/guide/configuration.md) (several
+More: [connect your MCP client](docs/guide/clients.md), [local quick start](docs/guide/quickstart-local.md), [configuration](docs/guide/configuration.md) (several
 connections, OAuth, multi-shop users), [troubleshooting](docs/guide/troubleshooting.md).
 
 ## Tools

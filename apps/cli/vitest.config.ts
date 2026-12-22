@@ -13,6 +13,10 @@ export default defineProject({
         new URL('../../packages/storage-sqlite/src/index.ts', import.meta.url),
       ),
       '@mirakl-bridge/auth': fileURLToPath(new URL('../../packages/auth/src/index.ts', import.meta.url)),
+      // Before the package itself: an alias also matches the paths under its name.
+      '@mirakl-bridge/admin-ui/snippets': fileURLToPath(
+        new URL('../../packages/admin-ui/src/snippets.ts', import.meta.url),
+      ),
       '@mirakl-bridge/admin-ui': fileURLToPath(
         new URL('../../packages/admin-ui/src/index.ts', import.meta.url),
       ),

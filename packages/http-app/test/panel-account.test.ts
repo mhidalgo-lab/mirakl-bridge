@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The account screens through the real app and the fake identity provider (P4-06, P4-07): the connect page and its
 // device token, own devices, own personal keys, own sessions. Members act on their own rows only.
+
+import { CLIENT_IDS } from '@mirakl-bridge/admin-ui';
 import { hashToken, newToken } from '@mirakl-bridge/auth';
 import type { WorkspaceRecord } from '@mirakl-bridge/storage';
 import { describe, expect, it } from 'vitest';
@@ -197,7 +199,7 @@ describe('/account/connect/<slug>', () => {
     const token = TOKEN_RE.exec(r.text)?.[0] ?? '';
     expect(token).not.toBe('');
     // The token sits inside every client's settings, once each, and in the one-time box.
-    expect(r.text.split(token).length - 1).toBe(1 + 6);
+    expect(r.text.split(token).length - 1).toBe(1 + CLIENT_IDS.length);
     expect(r.text).toContain('Shown once');
     expect(r.text).not.toContain('Create device token');
 

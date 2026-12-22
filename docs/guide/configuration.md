@@ -7,7 +7,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MB_URL` | (required) | Instance address, e.g. `https://your-marketplace.mirakl.net` (`/api` is added). Without it the server starts in setup mode with only `whoami`. |
+| `MB_URL` | (required) | Instance address, e.g. `https://your-marketplace.mirakl.net` (`/api` is added). Without it, or without any credential, the server starts in setup mode with only `whoami`. |
 | `MB_API_KEY` | | A shop (seller) API key, or an existing operator API key with `MB_ROLE=operator` (Mirakl has deprecated operator keys; prefer `MB_TOKEN` or OAuth). Sent as the `Authorization` header. |
 | `MB_TOKEN` | | An operator API token, sent as `Authorization: Bearer …`. |
 | `MB_OAUTH_CLIENT_ID` / `MB_OAUTH_CLIENT_SECRET` | | An operator OAuth client (client credentials). The token is fetched and cached for you. |
@@ -177,3 +177,23 @@ writes are allowed per rolling day for the process, and every proposal, approval
 
 `npx -y mirakl-bridge doctor` loads the configuration, prints each connection (never the secret) and checks it with
 one health call and one authenticated read.
+
+Two more checks, each on its own:
+
+```sh
+npx -y mirakl-bridge doctor --clients
+```
+
+reads the configuration files of MCP clients in their usual places (and `.mcp.json`, `.vscode/`, `.cursor/`, `.codex/`,
+`.devin/`, `.gemini/`, `.zed/` in the current folder) and reports, for the entries that run mirakl-bridge or point at a
+team server: broken files, unknown or deprecated settings, conflicting settings, keys and tokens written in the file and
+unsafe addresses. It only reads, uses no network and prints no value from a file. It exits 1 when it finds a problem.
+
+```sh
+DEVICE_TOKEN=... npx -y mirakl-bridge doctor --server https://<server>/w/<workspace>/mcp --secret-env DEVICE_TOKEN
+```
+
+reports the server's health, TLS, OAuth metadata, whether the device token works and how many tools it offers. Without
+`--secret-env` (or `--secret-stdin`) only the server is checked. The token is never an argument, and no redirect is
+followed. A workspace in pass-through mode also needs your Mirakl key, which `doctor` does not send.
+
