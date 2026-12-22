@@ -139,6 +139,11 @@ and device-token switches ([ADR-0024](../adr/0024-opt-in-writes.md)). `MB_WRITE_
 `MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. The write path costs a call
 up to 8 more D1 queries ([limits](cloudflare-limits.md#writes)) and the daily purge also deletes ended pending writes.
 
+## Views (MCP Apps)
+
+Off. Set `MB_VIEWS` to `"true"` in `vars` to offer [views](configuration.md#views-mcp-apps) to clients that support MCP
+Apps over protocol revision 2026-07-28 ([ADR-0033](../adr/0033-mcp-apps-views.md)).
+
 ## OAuth for MCP clients
 
 With at least one sign-in provider configured, the Worker also lets claude.ai, the Claude mobile apps and IDEs connect

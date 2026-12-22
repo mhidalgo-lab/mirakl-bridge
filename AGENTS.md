@@ -6,7 +6,7 @@ Rules for anyone changing this repository, human or coding agent. They hold unle
 
 | Path | What |
 |---|---|
-| `packages/core` | Everything domain and MCP: Mirakl REST client, auth, operation catalogue, tools, output contract, shared upstream gate. **Web runtime only.** |
+| `packages/core` | Everything domain and MCP: Mirakl REST client, auth, operation catalogue, tools, output contract, shared upstream gate, MCP Apps views (`views/`, `pnpm views:assets`; ADR-0033). **Web runtime only.** |
 | `packages/storage` | Records, schema, forward-only migrations and every query over a small `SqlDriver`. **Web runtime only.** |
 | `packages/storage-sqlite` | The `node:sqlite` driver (Node). |
 | `packages/storage-d1` | The Cloudflare D1 driver. **Web runtime only.** |

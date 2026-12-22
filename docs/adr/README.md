@@ -30,3 +30,4 @@ See ADR-0001 for when an ADR is needed.
 | [0024](0024-opt-in-writes.md) | Opt-in writes, approved by a person (Phase 7) |
 | [0028](0028-grant-quotas.md) | Per-grant quotas and usage (Phase 8) |
 | [0027](0027-os-keychain.md) | Keys in the OS keychain for local use (Phase 8) |
+| [0033](0033-mcp-apps-views.md) | MCP Apps views (Phase 8) |

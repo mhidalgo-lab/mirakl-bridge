@@ -32,6 +32,12 @@ describe('serve environment', () => {
     expect(fails({ ...BASE, MB_OAUTH_CLIENT_HOSTS: '*.com' })).toMatch(/MB_OAUTH_CLIENT_HOSTS/);
   });
 
+  it('keeps MCP Apps views off unless MB_VIEWS=true (ADR-0033)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.views).toBe(false);
+    expect(parseServeEnv({ ...BASE, MB_VIEWS: 'true' }, { mode: 'serve' }).app.views).toBe(true);
+    expect(fails({ ...BASE, MB_VIEWS: 'maybe' })).toMatch(/MB_VIEWS/);
+  });
+
   it('reads the ADR-0018 settings with their defaults', () => {
     const c = parseServeEnv(BASE, { mode: 'serve' });
     expect(c.database).toBe('/var/lib/bridge.db');

@@ -68,6 +68,8 @@ export const WORKER_ENV_KEYS = [
   'MB_WRITE_LIMIT_GRANT',
   'MB_WRITE_LIMIT_DEPLOYMENT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  // MCP Apps views (ADR-0033).
+  'MB_VIEWS',
 ] as const;
 
 /** `serve` settings that have no meaning on Workers, with the reason given to the operator. */
@@ -321,6 +323,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     identity: identityFrom(env, testMode),
     oauth: oauthFrom(env),
     writes: writesFrom(env, plan),
+    views: flag('MB_VIEWS', text(env, 'MB_VIEWS')),
   };
   return {
     app,

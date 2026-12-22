@@ -32,6 +32,16 @@ server ↔ Mirakl (responses carry text written by sellers, customers, operators
 | T59 | **A stored key sent to another server.** Someone edits the client configuration or the YAML file (or a project ships one) so that `url` or the token URL points at their host, next to a `keychain:` reference. | The item holds the instance, kind and token URL it was stored for and is released only to an exact match of the normalised values; refused with `MB_TEST_ENDPOINT`; redirects are never followed. *Residual:* whoever can change the command the client runs, or run code as the user, can read the store directly. | `apps/cli/test/keychain.test.ts` |
 | T60 | **Leak or hijack through the keychain tools.** The secret shows in the process list, a log or an error, or a planted program is run in the tool's place. | Secrets on standard input only; absolute paths, no shell, no `PATH` lookup; a minimal environment without `MB_*` values; timeout and output cap; the tools' output is never passed on; the PowerShell script is a constant. | `apps/cli/test/keychain.test.ts`, `keychain-roundtrip.test.ts` (CI, three systems) |
 
+### MCP Apps views (ADR-0033)
+
+Off unless `MB_VIEWS=true`, and then only for a client that declares the extension. **New boundary:** our HTML runs
+in the user's client and draws marketplace values.
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T75 | **Marketplace text runs, loads or sends something in a view.** A shop name, reason or report line becomes markup or script, reaches another server, calls a tool through the host, or another frame feeds the view a result. | Documents are static and hold no data; values are written with `textContent` and DOM building, never parsed as markup; no link, form or eval; a CSP in the document that allows only its own script and style by hash, and empty domain lists in the resource metadata; the three tools carry `visibility: ["model"]`; messages are taken from the embedding window only and checked for shape; the only messages sent carry no result data. **Residual:** the sandbox and the message channel are the host's; a host that ignores them is outside our control. | `views.test.ts`, `e2e/views.spec.ts` |
+| T76 | **A view misleads the person.** Text written by a seller or customer reads as part of the interface or as an instruction, or a view shows less than the result (rows cut, a part not read) and is taken as complete. | Headings and labels are ours; values are isolated (bidirectional text, control and invisible characters already removed from `structuredContent`); a fixed footer says the view is unofficial and that the text was written by others; caps, coverage and the tool's notes are shown; nothing in a view can be clicked to act. **Residual:** a value can still say anything in words. | `e2e/views.spec.ts` |
+
 ## Team server (`serve`)
 
 `mirakl-bridge serve` is a long-running HTTP server that holds Mirakl credentials for a team and lets people reach them

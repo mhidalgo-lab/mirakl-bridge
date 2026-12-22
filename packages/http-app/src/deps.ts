@@ -54,6 +54,8 @@ export interface AppConfig {
   readonly oauth?: OAuthConfig;
   /** Opt-in writes (ADR-0024). Absent: off, with the default limits. */
   readonly writes?: WritesConfig;
+  /** `MB_VIEWS` (ADR-0033): offer MCP Apps views to clients that declare the extension. Absent: off. */
+  readonly views?: boolean;
 }
 
 export const DEFAULT_WRITE_LIMIT_GRANT = 20;

@@ -122,6 +122,8 @@ export {
 export { checkOrder } from './tools/diagnostics/diagnose-order.ts';
 export { CORE_TOOLS, READ_TOOLS, WRITE_TOOLS } from './tools/index.ts';
 export { USER_AGENT, VERSION } from './version.ts';
+export { VIEW_MIME_TYPE, VIEWS, type View } from './views/documents.ts';
+export { declaresViews, UI_EXTENSION_ID } from './views/serve.ts';
 // Writes (ADR-0024).
 export { APPROVAL_SENTENCE, approvalIdArg, EXPERIMENTAL_PREFIX } from './writes/common.ts';
 export { canonicalJson, canonicalRequest, fingerprint } from './writes/fingerprint.ts';

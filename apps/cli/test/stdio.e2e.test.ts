@@ -52,6 +52,37 @@ describe('stdio', () => {
     expect(stderr).not.toContain(FAKE_SELLER_KEY);
   });
 
+  it.each([
+    ['true', ['get_order']],
+    ['false', []],
+  ])('with MB_VIEWS=%s links views for a client that declares MCP Apps (ADR-0033)', async (views, linked) => {
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--conditions=source', ENTRY],
+      env: {
+        PATH: process.env['PATH'] ?? '',
+        MB_URL: 'https://harbor-lane.mirakl.net',
+        MB_API_KEY: FAKE_SELLER_KEY,
+        MB_TEST_ENDPOINT: endpoint,
+        MB_TOOLS: 'get_order',
+        MB_VIEWS: views,
+      },
+      stderr: 'pipe',
+    });
+    const client = new Client(
+      { name: 'e2e', version: '0.0.0' },
+      {
+        capabilities: {
+          extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
+        },
+      },
+    );
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    expect(tools.filter((t) => t._meta?.['ui'] !== undefined).map((t) => t.name)).toEqual(linked);
+    await client.close();
+  });
+
   describe('writes (ADR-0024)', () => {
     // A fresh fake per test: a confirmed shipment changes the order.
     let fake: FakeMirakl;
