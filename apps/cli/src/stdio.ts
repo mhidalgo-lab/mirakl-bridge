@@ -8,6 +8,7 @@ import {
   ConnectionSet,
   createBudget,
   createLogger,
+  createMemoryTaskHosting,
   defineTool,
   ErrorCode,
   type FetchLike,
@@ -18,6 +19,7 @@ import {
   makeConnection,
   newRequestId,
   outboundFetch,
+  QueryCache,
   Secret,
   systemClock,
   type ToolContext,
@@ -30,6 +32,7 @@ import {
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import { ConfigError, type LoadedConfig, type ServerConfig } from './config.ts';
+import { exportOnExit, startProcessTelemetry } from './telemetry.ts';
 
 export const SETUP_HINT =
   'Set MB_URL (your Mirakl instance, e.g. https://your-marketplace.mirakl.net) and one credential in the env block of your MCP client: MB_API_KEY for a shop (seller) API key, MB_TOKEN for an operator token, or MB_OAUTH_CLIENT_ID and MB_OAUTH_CLIENT_SECRET for an operator OAuth client. Then restart the server. See docs/guide/configuration.md.';
@@ -118,6 +121,7 @@ export function writeApprovalsFor(config: ServerConfig, logger: Logger): WriteAp
 export function contextFactory(config: ServerConfig, services: Services): () => ToolContext {
   const connections = new ConnectionSet(config.connections, config.defaultConnection);
   const shared = {
+    ...(config.cache === true ? { queryCache: new QueryCache({ clock: systemClock }) } : {}),
     fetch: services.fetch,
     limiters: new LimiterPool(config.concurrency),
     metadataCache: new TtlCache<unknown>({ max: 200, ttlMs: 10 * 60_000, clock: systemClock }),
@@ -144,7 +148,7 @@ export interface StdioHandle {
 
 export function startStdio(
   config: LoadedConfig,
-  options: { fetch?: FetchLike; logger?: Logger } = {},
+  options: { fetch?: FetchLike; logger?: Logger; telemetryFetch?: FetchLike } = {},
 ): StdioHandle {
   const logger = options.logger ?? createLogger({ level: config.logLevel });
   if (config.kind === 'setup') {
@@ -201,17 +205,49 @@ export function startStdio(
     logger,
     ...(writes === undefined ? {} : { writes }),
   });
-  return serveStdio(() =>
+  // Self-monitoring (ADR-0029): off unless MB_OTEL is on.
+  const telemetry =
+    config.telemetry === undefined
+      ? undefined
+      : startProcessTelemetry(config.telemetry, {
+          host: 'stdio',
+          logger,
+          ...(options.telemetryFetch === undefined ? {} : { fetch: options.telemetryFetch }),
+        });
+  if (telemetry !== undefined)
+    logger.info('telemetry is on: exporting OTLP', { signals: config.telemetry?.signals });
+  const tasks = config.tasks === true ? createMemoryTaskHosting({ logger }) : undefined;
+  if (tasks !== undefined)
+    logger.warn(
+      'MB_TASKS is on: offer exports and reports may run as MCP Tasks for clients that ask (experimental)',
+    );
+  const handle = serveStdio(() =>
     buildMcpServer({
       tools,
+      ...(telemetry === undefined ? {} : { telemetry: telemetry.observer }),
+      ...(tasks === undefined ? {} : { tasks }),
       hiddenByBudget: hidden,
       ...(budgetReason === undefined ? {} : { budgetReason }),
       toolsAdvice: 'Add the tools with MB_TOOLS and MB_GROUPS, then restart the server.',
       contextFor,
       // stdio is a session: the SDK shim can ask a 2025-era client for an approval (ADR-0024).
       sessionful: true,
+      ...(config.views === true ? { views: true } : {}),
       // The event carries argument names only, never values (ToolCallEvent.argNames).
       onToolCall: (e) => logger.info('tool call', { ...e }),
     }),
   );
+  if (telemetry === undefined && tasks === undefined) return handle;
+  const detach = telemetry === undefined ? undefined : exportOnExit(telemetry);
+  // The client closed the pipe: nobody can poll any more, so running work stops and the process can exit.
+  if (tasks !== undefined) process.stdin.once('end', () => void tasks.close());
+  return {
+    async close() {
+      detach?.();
+      // Tasks first: a task stopped here is still reported to telemetry.
+      await tasks?.close();
+      await handle.close();
+      await telemetry?.shutdown();
+    },
+  };
 }

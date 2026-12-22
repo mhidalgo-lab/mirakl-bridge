@@ -16,8 +16,10 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_SHOP_ID` | | Seller users with several shops: the shop every call acts for. |
 | `MB_LOCALE` | | Locale for labels, e.g. `en_US`, on APIs that accept one. |
 | `MB_CUSTOMER_DATA` | `false` | `true` shows customer personal data (name, notification email, shipping address and phone) in `get_order` and `search_orders`. See below. |
+| `MB_BACKOFFICE_LINKS` | none | Path templates that add [back-office links](#back-office-links) to single-record answers. |
 | `MB_ACCOUNTING` | `false` | `true` allows the accounting tools (invoices and credit notes, read only) on this connection. See below. |
 | `MB_WRITES` | `false` | `true` offers the experimental write tools on this connection. Needs `MB_WRITES_EXPERIMENTAL=true`. See "Writes (experimental)" below. |
+| `MB_TASKS` | `false` | `true` offers experimental MCP Tasks. See "Tasks (experimental)" below. |
 | `MB_WRITES_EXPERIMENTAL` | `false` | `true` accepts that write tools are experimental and unverified against a real marketplace. Without it, `MB_WRITES` (or `writes: true` in the file) stops the server at startup. |
 | `MB_WRITE_LIMIT` | `20` | Approved writes per rolling day for this process (1 to 200). |
 | `MB_WRITE_PRICE_CHANGE_PCT` | `20` | A price change above this percentage needs its own confirmation (1 to 50). |
@@ -25,12 +27,16 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_GROUPS` | `core,orders,offers,shops,catalog,imports,diagnostics,messages,reports` (plus `accounting` and `writes` when a connection turns them on) | Comma-separated tool groups to offer. `writes` cannot be listed here: it follows `MB_WRITES`. |
 | `MB_CALL_BUDGET` | `20` | Most Mirakl requests one tool call may make (max 100). Tools that need more are hidden. |
 | `MB_CONCURRENCY` | `3` | Parallel requests per credential (max 25). Keep it low: Mirakl limits call frequency per API. |
+| `MB_CACHE` | `false` | `true` turns on the query cache. See "Query cache" below. |
 | `MB_LIMITS_DEFAULT_ROWS` / `MB_LIMITS_MAX_ROWS` | `20` / `100` | Rows per call when `limit` is not given / at most. |
 | `MB_LIMITS_RESPONSE_BYTES` | 4 MiB | Largest upstream response read. |
 | `MB_LIMITS_TIMEOUT_MS` | `20000` | Per-request timeout. |
 | `MB_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` (stderr). |
+| `MB_VIEWS` | `false` | `true` offers interactive views to clients that support MCP Apps. See "Views (MCP Apps)" below. |
 | `MB_CONFIG` | | Path to a YAML file (below). |
 | `MB_CONNECTION` | | With `MB_CONFIG`: which connection is the default. |
+| `MB_OTEL` | `false` | `true` sends traces, metrics and logs about the server to your OTLP collector. Needs `MB_OTEL_ENDPOINT`. See [self-monitoring](observability.md). |
+| `MB_OTEL_ENDPOINT`, `MB_OTEL_HEADERS`, `MB_OTEL_SIGNALS`, `MB_OTEL_TIMEOUT_MS`, `MB_OTEL_INTERVAL_MS`, `MB_OTEL_SERVICE_NAME` | | Where and how telemetry is sent; only used with `MB_OTEL=true`. |
 
 Set exactly one credential: `MB_API_KEY`, `MB_TOKEN`, or the OAuth pair. `MB_TEST_ENDPOINT` exists for this project's
 tests and only accepts a loopback URL.
@@ -107,6 +113,21 @@ Start with `MB_CONFIG=/path/mirakl-bridge.yaml` and the referenced variables set
 one; `whoami` lists them. A literal secret in the file is refused (a `keychain:` name is not a secret), and `MB_URL`/credential variables cannot be mixed
 with `MB_CONFIG`.
 
+## Query cache
+
+Off unless `MB_CACHE=true` ([ADR-0025](../adr/0025-query-cache.md)). It reuses, per credential, answers that change
+rarely: platform reference data (10 minutes), hierarchies, attributes and value lists (5 minutes) and the shop list (2
+minutes). Orders, offers, messages, customer data, imports, accounting and writes are never cached, and `whoami` and the
+write tools always ask Mirakl.
+
+A result that used cached data says so in a note, with the age of the oldest data, and in
+`_meta["mirakl-bridge/result"].cache` (`hits`, `ageSeconds`). Cached data spends no call budget. There is no argument to
+skip the cache: if someone is changing the catalog or shops and needs every read to be current, leave it off. A key
+revoked in Mirakl can still be answered from the cache until the entry expires.
+
+The same setting works on the team server. On a Worker behind a custom domain the cache is also shared between isolates
+of one Cloudflare location through the Cache API; on a `workers.dev` address that API does nothing.
+
 ## Customer personal data
 
 Orders carry customer names, addresses, phone numbers and a notification email. mirakl-bridge hides them unless
@@ -122,6 +143,23 @@ Attachment names, custom-field values and document file names stay visible.
 
 Turn it on only where your organisation allows customer data to be sent to the AI assistant you use.
 
+## Back-office links
+
+`get_order`, `get_offer`, `get_shop` and `get_import_status` can add a link to the record in your Mirakl back office
+([ADR-0026](../adr/0026-back-office-deep-links.md)). It is off until you give the paths: mirakl-bridge knows none,
+because Mirakl does not document them publicly. Open the record in your own back office, copy the part of the address
+after the host name, and put the placeholder where the id is. The paths below are made up to show the form:
+
+```sh
+MB_BACKOFFICE_LINKS='{"seller":{"order":"/your/order/page/{order_id}","offer":"/your/offer/page?id={offer_id}"}}'
+```
+
+Keys, per role (`operator`, `seller`): `order` (`{order_id}`), `offer` (`{offer_id}`), `shop` (`{shop_id}`),
+`product_import` and `offer_import` (`{import_id}`). In `MB_CONFIG`, give a connection a `backofficeLinks` mapping with
+those keys instead (the variable is refused there). A path starts with `/`, is at most 200 characters, and takes no
+host, `//`, `..` or `%`. The link uses your instance's own host. The server never opens it and cannot tell whether it
+is right, and every answer with a link says so.
+
 ## Accounting documents
 
 Invoices and credit notes carry the amounts charged to shops, their payment state and billing identities. The
@@ -129,6 +167,17 @@ Invoices and credit notes carry the amounts charged to shops, their payment stat
 mode, `accounting: true` on a connection in the YAML file. The group is then offered, and its tools work only on
 connections that turned it on. `whoami` shows `accounting: on` or `off`. Documents are listed, never downloaded,
 and nothing related to payments is ever changed.
+
+## Tasks (experimental)
+
+With `MB_TASKS=true`, a client that supports the MCP Tasks extension (`io.modelcontextprotocol/tasks`, protocol
+2026-07-28) gets `list_offers` and the four `report_*` tools as **tasks**: the call answers at once with a task id, and
+the client polls `tasks/get` for a status message and, at the end, the result; `tasks/cancel` stops it. Other clients and
+other tools work as before. The feature rests on an experimental SDK API and may change
+([ADR-0030](../adr/0030-mcp-tasks.md)). There are no push notifications: clients poll.
+
+At most 3 tasks run at once, each for at most 5 minutes; a result can be read for 15 minutes from the start of the task.
+On stdio tasks end with the process.
 
 ## Writes (experimental)
 
@@ -144,6 +193,19 @@ attempt in your client (MCP elicitation). A client that cannot show an approval 
 `MB_APPROVAL_UNAVAILABLE`. The approval covers one attempt of that exact change. At most `MB_WRITE_LIMIT` approved
 writes are allowed per rolling day for the process, and every proposal, approval and outcome is logged to stderr
 (names and ids, never values).
+
+## Views (MCP Apps)
+
+With `MB_VIEWS=true`, a client that declares the MCP Apps extension (`io.modelcontextprotocol/ui`) can show a view
+next to three results: an order timeline (`get_order`), a shop health chart (`report_shop_health`) and an import
+errors table (`report_import_triage`). The text the assistant gets is the same with or without views. A client that
+does not declare the extension is served exactly as with the setting off.
+
+A view draws the data of the result and nothing more: it makes no network request, calls no tool and opens no link
+([ADR-0033](../adr/0033-mcp-apps-views.md)). Customer personal data is not drawn.
+
+On a team server (`serve` or the Worker) only clients that speak protocol revision 2026-07-28 get views: an earlier
+revision over stateless HTTP does not repeat what the client supports. Views have not been checked in a real client.
 
 ## Roles
 

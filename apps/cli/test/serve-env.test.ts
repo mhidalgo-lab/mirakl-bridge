@@ -21,6 +21,23 @@ const fails = (env: Record<string, string>, mode: 'serve' | 'admin' = 'serve'): 
 };
 
 describe('serve environment', () => {
+  it('keeps the public catalogue off unless MB_PUBLIC_CATALOGUE=true (ADR-0032)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.publicCatalogue).toBe(false);
+    const on = parseServeEnv({ ...BASE, MB_PUBLIC_CATALOGUE: 'true' }, { mode: 'serve' });
+    expect(on.app.publicCatalogue).toBe(true);
+    expect(fails({ ...BASE, MB_PUBLIC_CATALOGUE: 'maybe' })).toMatch(/MB_PUBLIC_CATALOGUE/);
+  });
+
+  it('reads back-office link templates by role (ADR-0026)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.backofficeLinks).toBeUndefined();
+    const value = '{"seller":{"order":"/s/{order_id}"}}';
+    const on = parseServeEnv({ ...BASE, MB_BACKOFFICE_LINKS: value }, { mode: 'serve' });
+    expect(on.app.backofficeLinks).toEqual({ seller: { order: '/s/{order_id}' } });
+    expect(fails({ ...BASE, MB_BACKOFFICE_LINKS: '{"seller":{"order":"//x/{order_id}"}}' })).toMatch(
+      /MB_BACKOFFICE_LINKS\.seller\.order/,
+    );
+  });
+
   it('keeps OAuth for MCP clients off unless MB_OAUTH=true (owner decision 5)', () => {
     expect(parseServeEnv(BASE, { mode: 'serve' }).app.oauth).toEqual({ enabled: false, clientHosts: [] });
     const on = parseServeEnv(
@@ -30,6 +47,18 @@ describe('serve environment', () => {
     expect(on.app.oauth).toEqual({ enabled: true, clientHosts: ['example.com', '*.example.org'] });
     expect(fails({ ...BASE, MB_OAUTH: 'maybe' })).toMatch(/MB_OAUTH/);
     expect(fails({ ...BASE, MB_OAUTH_CLIENT_HOSTS: '*.com' })).toMatch(/MB_OAUTH_CLIENT_HOSTS/);
+  });
+
+  it('keeps the query cache off unless MB_CACHE=true (ADR-0025)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.cache).toBe(false);
+    expect(parseServeEnv({ ...BASE, MB_CACHE: 'true' }, { mode: 'serve' }).app.cache).toBe(true);
+    expect(fails({ ...BASE, MB_CACHE: 'maybe' })).toMatch(/MB_CACHE/);
+  });
+
+  it('keeps MCP Apps views off unless MB_VIEWS=true (ADR-0033)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.views).toBe(false);
+    expect(parseServeEnv({ ...BASE, MB_VIEWS: 'true' }, { mode: 'serve' }).app.views).toBe(true);
+    expect(fails({ ...BASE, MB_VIEWS: 'maybe' })).toMatch(/MB_VIEWS/);
   });
 
   it('reads the ADR-0018 settings with their defaults', () => {

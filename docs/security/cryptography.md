@@ -30,6 +30,8 @@ See also: [logging](logging.md), [data protection](data-protection.md), [threat 
 | OAuth PKCE check | SHA-256 of the verifier, base64url, compared in constant time; `S256` only | `packages/auth/src/oauth/pkce.ts` | an intercepted authorization code |
 | Sealed authorization request | AES-256-GCM under a key derived with HKDF-SHA256 from the current master key (info `mirakl-bridge oauth-request v1`), bound to the session id, 10 minutes | `packages/auth/src/oauth/sealed.ts` | the consent form's hidden field |
 | Sealed refresh grace | AES-256-GCM under HKDF info `mirakl-bridge oauth-grace v1`, the old token's hash as associated data, 30 seconds | `sealed.ts` | the answer to a concurrent retry of a refresh token |
+| Sealing a task result (`MB_TASKS`) | As a Mirakl secret, with associated data that binds the task id, the person and the workspace. Not re-wrapped when the master key changes: it lives 15 minutes, and one sealed under a removed key can no longer be read | `packages/http-app/src/tasks.ts` (`resultAad`) with `seal.ts` | marketplace data in a task result at rest |
+| Cache keys (`MB_CACHE`) | SHA-256 over the credential (its secret included), role, instance, operation and full URL | `packages/core/src/mirakl/auth.ts` (`credentialDigest`) | one credential's cached answers and shop names from another; the key reveals nothing |
 | Limit keys | HMAC-SHA256, key derived with HKDF info `mirakl-bridge limit-keys v1`, first 32 hex characters | `packages/auth/src/oauth/limit-keys.ts` | counters of the unauthenticated endpoints hold no address |
 | Record and request ids | random, not secret | `packages/storage/src/ids.ts`, core `newRequestId` | uniqueness only |
 | Transport | TLS, terminated by the reverse proxy (inbound) and by the platform `fetch` (outbound) | deployment; `packages/core/src/outbound.ts` | everything in transit |
@@ -159,13 +161,16 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
   disable certificate verification and none must be added (Node's `NODE_TLS_REJECT_UNAUTHORIZED=0` in the environment would
   defeat it: do not set it).
 - **Outbound to identity providers and to OAuth clients' metadata hosts.** The server makes exactly four kinds of
-  outbound request: to Mirakl (above), to the Mirakl authentication server, to the identity providers an operator
+  outbound request (a fifth, telemetry, only when turned on: below): to Mirakl (above), to the Mirakl authentication server, to the identity providers an operator
   enabled (sign-in, ADR-0022) and, since Phase 5, to the host named by an OAuth client id that is an `https` address
   (ADR-0023). The last is made only while a signed-in person starts an authorization, only to a host allowed by
   `MB_OAUTH_CLIENT_HOSTS` when that is set, and never follows a redirect; it takes at most 5 s and reads at most 16 KiB
   before parsing, accepts JSON only, and on `serve` refuses private addresses unless `MB_ALLOW_PRIVATE_ADDRESSES`
   (`packages/auth/src/oauth/client-fetch.ts`). It sends no cookie, no token and no information about the person. Nothing
   is fetched on the token endpoint.
+- **Outbound telemetry (off by default).** With `MB_OTEL=true` one more kind of request: a POST to the configured
+  collector, `https` only (plain `http` to loopback only), redirects never followed, the operator's header values as
+  `Secret`, no marketplace data (ADR-0029).
 - **Remote admin CLI.** `MB_ADMIN_URL` must be `https` (loopback `http` allowed), so the admin token never travels in
   clear text across a network (`remoteSettings` in `transport.ts`).
 - **Local database.** No encryption of the SQLite file as a whole: file permissions (mode 0600 on creation, set by
@@ -181,7 +186,7 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
 | OAuth client ids, `credentials.hint`, validation results | Not secrets; needed for display and for the OAuth exchange. |
 | Token hashes, token names, expiry and last-use times | The hash is not reversible to the token; the rest is metadata. |
 | Limit counters (including client addresses in their keys) | Needed by the limiter in a form it can query; see [data protection](data-protection.md) for the caveat. |
-| Mirakl responses | Never stored. They pass through memory to the assistant. |
+| Mirakl responses | Not stored in the clear in the database: they pass through memory to the assistant, and a task result is sealed (Summary). With `MB_CACHE` on, cached reference answers are plain in process memory and, on a Worker, in Cloudflare's cache; they hold no customer data. |
 | The master key and the Mirakl secrets in memory | They must be usable to make requests; `Secret` keeps them out of logs and JSON. |
 
 ## 9. Assumptions and known limits
@@ -264,3 +269,13 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
 - **Client-metadata fetch.** TLS verification as everywhere (section 7); no redirects, 5 s, 16 KiB, JSON only. It
   authenticates nothing: the document is trusted to the extent that it is served from the host in the client id.
 - **Not used:** no JWTs for MCP clients (tokens are opaque), no signing keys, no client assertions.
+
+## 13. Configuration files (ADR-0031)
+
+`admin config export --include-secrets` seals each shared credential's secret under a key made from a passphrase:
+PBKDF2-SHA-256 (600 000 iterations, 16-byte random salt, both stated in the file and bounded to 600 000 to 5 000 000 on
+import), split by HKDF into a wrapping key and a MAC key. The secrets use the envelope of section 1 under the wrapping
+key, with the instance name, API address, token URL, credential name, role, auth kind, client id and shop id as
+associated data. HMAC-SHA-256 over the canonical JSON of the whole file is verified before its content is read. The
+passphrase has at least 15 characters. PBKDF2 is not memory-hard: whoever holds the file can guess offline, so the
+passphrase's strength is what protects it. A file without a passphrase holds no secret and is not authenticated.

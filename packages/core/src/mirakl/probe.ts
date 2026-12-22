@@ -37,14 +37,14 @@ async function look(ctx: ToolContext, conn: Connection, role: Role): Promise<Loo
   const asRole: Connection = role === conn.role ? conn : { ...conn, role };
   try {
     if (role === 'seller') {
-      const body = (await callMirakl(ctx, asRole, ACCOUNT)).data;
+      const body = (await callMirakl(ctx, asRole, ACCOUNT, {}, { fresh: true })).data;
       const shopId =
         body !== null && typeof body === 'object'
           ? num((body as Record<string, unknown>)['shop_id'])
           : undefined;
       return { kind: 'yes', ...(shopId === undefined ? {} : { shopId }) };
     }
-    await callMirakl(ctx, asRole, SHOPS, { query: { max: 1 } });
+    await callMirakl(ctx, asRole, SHOPS, { query: { max: 1 } }, { fresh: true });
     return { kind: 'yes' };
   } catch (error) {
     if (!isMbError(error)) return { kind: 'unknown', code: ErrorCode.Internal };

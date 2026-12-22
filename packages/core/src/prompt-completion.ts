@@ -50,7 +50,11 @@ export function completeConnection(ctx: ToolContext, typed: string): string[] {
  * every shop of the credential (it is shared by everyone who uses it), so a grant narrowed to a shop allowlist is
  * offered the names of its granted shops only (P2-12).
  */
-export function completeShop(ctx: ToolContext, typed: string, connection: string | undefined): string[] {
+export async function completeShop(
+  ctx: ToolContext,
+  typed: string,
+  connection: string | undefined,
+): Promise<string[]> {
   let conn: ReturnType<ToolContext['connections']['get']>;
   try {
     conn = ctx.connections.get(connection);
@@ -60,7 +64,7 @@ export function completeShop(ctx: ToolContext, typed: string, connection: string
   if (conn.role !== 'operator') return [];
   // The keys `resolve-shop.ts` keeps the shop list under: the grant's own list first, then the credential's.
   let hit: { shops?: ReadonlyArray<{ shop_id?: unknown; shop_name?: unknown }> } | undefined;
-  for (const key of shopNamesCacheKeys(conn)) {
+  for (const key of await shopNamesCacheKeys(conn)) {
     hit = ctx.services.metadataCache.get(key) as typeof hit;
     if (hit !== undefined) break;
   }

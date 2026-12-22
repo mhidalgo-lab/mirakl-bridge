@@ -120,12 +120,15 @@ export const listReferenceData: ToolDefinition = defineTool({
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     const kind: Kind = KINDS[args.kind];
     const cacheKey = `reference|${conn.credentialId}|${args.kind}|${conn.locale ?? ''}`;
-    let all = ctx.services.metadataCache.get(cacheKey) as Row[] | undefined;
-    const cached = all !== undefined;
+    // With the query cache on, it is the one cache of this data (ADR-0025).
+    const metadata = ctx.cacheUse === undefined ? ctx.services.metadataCache : undefined;
+    let all = metadata?.get(cacheKey) as Row[] | undefined;
+    let cached = all !== undefined;
     if (all === undefined) {
-      const { data } = await callMirakl(ctx, conn, kind.op);
+      const { data, attempts } = await callMirakl(ctx, conn, kind.op);
+      cached = attempts === 0;
       all = arr(obj(data)[kind.key]).map((r) => kind.row(obj(r)));
-      ctx.services.metadataCache.set(cacheKey, all);
+      metadata?.set(cacheKey, all);
     }
     const rows = all.filter((r) => matches(r, ['code', 'label'], args.contains));
     return shapeResult(ctx, {

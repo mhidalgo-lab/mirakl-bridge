@@ -73,7 +73,7 @@ Options: `--public-url URL`, `--name NAME` (Worker name), `--database NAME`, `--
 binding `LIMITER`, see [ADR-0020](../adr/0020-worker-limits.md)); it needs a Workers plan that includes Durable Objects.
 
 Settings that are not secrets (`MB_ALLOWED_INSTANCE_DOMAINS`, `MB_AUDIT_RETENTION_DAYS`, `MB_PASS_THROUGH`, the
-`MB_LIMITS_*` family; the full list is in [ADR-0019](../adr/0019-worker-contracts.md)) go in the `vars` of
+`MB_LIMITS_*` family, `MB_CACHE`; the full list is in [ADR-0019](../adr/0019-worker-contracts.md)) go in the `vars` of
 `apps/worker/wrangler.deploy.jsonc`; setup keeps what you add there when it runs again. Run
 `pnpm --filter @mirakl-bridge/worker exec wrangler deploy --config wrangler.deploy.jsonc` to apply a change.
 
@@ -139,6 +139,21 @@ and device-token switches ([ADR-0024](../adr/0024-opt-in-writes.md)). `MB_WRITE_
 `MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. The write path costs a call
 up to 8 more D1 queries ([limits](cloudflare-limits.md#writes)) and the daily purge also deletes ended pending writes.
 
+## Views (MCP Apps)
+
+Off. Set `MB_VIEWS` to `"true"` in `vars` to offer [views](configuration.md#views-mcp-apps) to clients that support MCP
+Apps over protocol revision 2026-07-28 ([ADR-0033](../adr/0033-mcp-apps-views.md)).
+
+## Self-monitoring (optional)
+
+Set the vars `MB_OTEL=true` and `MB_OTEL_ENDPOINT`, and store any API key with `wrangler secret put MB_OTEL_HEADERS`,
+to send traces, metrics and logs to your own OTLP collector. See [self-monitoring](observability.md).
+
+## MCP Tasks
+
+Not offered on the Worker: it cannot keep work running reliably after it has answered. Setting `MB_TASKS` stops the
+Worker with a configuration error ([ADR-0030](../adr/0030-mcp-tasks.md)).
+
 ## OAuth for MCP clients
 
 With at least one sign-in provider configured, the Worker also lets claude.ai, the Claude mobile apps and IDEs connect
@@ -161,6 +176,20 @@ Notes for Workers:
 - The Cron Trigger's purge also deletes expired OAuth codes and tokens; it uses no extra trigger.
 - A move from `serve` carries the connected apps and the devices but not codes or tokens, so apps connect again once
   ([section 6](#6-moving-from-serve-to-the-worker)).
+
+## Public tool catalogue
+
+`MB_PUBLIC_CATALOGUE` set to `"true"` as a `var` serves `/catalogue/mcp`: tool, prompt and reference lists without a
+token, every call refused ([ADR-0032](../adr/0032-public-tool-catalogue.md), and the
+[self-hosting guide](self-hosting.md#public-tool-catalogue)). It makes no D1 query beyond the start
+(a cold isolate still checks its migrations). Its limits are counted per isolate,
+so add the edge limit or a rate limiting rule for `/catalogue/` ([limits](cloudflare-limits.md)): each request still
+counts against the Worker's daily allowance. Off by default.
+
+## Back-office links
+
+`MB_BACKOFFICE_LINKS` as a `var` (the JSON as text) adds back-office links to single-record answers in every workspace
+([form and rules](configuration.md#back-office-links)). Off by default.
 
 ## 3. Add credentials, workspaces and people
 

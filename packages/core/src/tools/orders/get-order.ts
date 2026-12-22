@@ -28,6 +28,7 @@ import {
   refundRows,
   returnRow,
 } from '../../mirakl/order-details.ts';
+import { linkParts } from '../../output/links.ts';
 import { shapeResult } from '../../output/result.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
 import {
@@ -156,6 +157,8 @@ export const getOrder: ToolDefinition = defineTool({
       notes.push(
         `This customer purchase was split into ${orders.length} seller orders; each has its own state.`,
       );
+    const links = linkParts(conn, 'order', ids);
+    notes.push(...links.notes);
     return shapeResult(ctx, {
       summary: `${orders.length} order(s), ${lines.length} line(s)${shipments === undefined || shipments.unavailable ? '' : `, ${shipmentRows.length} shipment(s)`}${incidents.length > 0 ? `, ${incidents.length} open incident(s)` : ''}${refunds.length > 0 ? `, ${refunds.length} refund(s)` : ''}${cancellations.length > 0 ? `, ${cancellations.length} cancellation(s)` : ''}${documents === undefined || documents.unavailable ? '' : `, ${documentRows.length} document(s)`}${returns === undefined || returns.unavailable ? '' : `, ${returnRows.length} return(s)`} on ${where(conn)}.`,
       notes,
@@ -177,6 +180,7 @@ export const getOrder: ToolDefinition = defineTool({
         ...(customers === undefined
           ? []
           : [{ source: 'customers', rows: customers, columns: CUSTOMER_COLUMNS }]),
+        ...links.blocks,
       ],
       structured: {
         connection: conn.name,
@@ -195,6 +199,7 @@ export const getOrder: ToolDefinition = defineTool({
           ? {}
           : { documents: documentRows, documentsAvailable: !documents.unavailable }),
         ...(returns === undefined ? {} : { returns: returnRows, returnsAvailable: !returns.unavailable }),
+        ...links.structured,
       },
     });
   },

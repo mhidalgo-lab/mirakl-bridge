@@ -94,18 +94,18 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P7-08: Writes wave 3: one offer's price or stock](phase-7/P7-08-writes-wave-3-one-offers-price-or.md) | todo |
 | [P7-09: Write verification on a writable instance](phase-7/P7-09-write-verification-on-a-writable-instance.md) | todo |
 | [P7-10: Write docs, threat model and Phase 7 review](phase-7/P7-10-write-docs-threat-model-and-phase-7.md) | todo |
-| [P8-01: Query cache](phase-8/P8-01-query-cache.md) | todo |
-| [P8-02: Deep links to the Mirakl back office](phase-8/P8-02-deep-links-to-the-mirakl-back-office.md) | todo |
-| [P8-03: MCP Apps views](phase-8/P8-03-mcp-apps-views.md) | todo |
-| [P8-04: doctor: client configs and remote checks](phase-8/P8-04-doctor-client-configs-and-remote-checks.md) | todo |
-| [P8-05: Configuration import and export](phase-8/P8-05-configuration-import-and-export.md) | todo |
-| [P8-06: Client integrations](phase-8/P8-06-client-integrations.md) | todo |
-| [P8-07: Self-monitoring with OpenTelemetry](phase-8/P8-07-self-monitoring-with-opentelemetry.md) | todo |
-| [P8-08: OS keychain for local credentials](phase-8/P8-08-os-keychain-for-local-credentials.md) | todo |
-| [P8-09: Per-grant quotas and usage](phase-8/P8-09-per-grant-quotas-and-usage.md) | todo |
-| [P8-10: MCP Tasks for long-running work](phase-8/P8-10-mcp-tasks-for-long-running-work.md) | todo |
-| [P8-11: Lazy auth and public tool catalogue](phase-8/P8-11-lazy-auth-and-public-tool-catalogue.md) | todo |
-| [P8-12: Phase 8 review](phase-8/P8-12-phase-8-review.md) | todo |
+| [P8-01: Query cache](phase-8/P8-01-query-cache.md) | done |
+| [P8-02: Deep links to the Mirakl back office](phase-8/P8-02-deep-links-to-the-mirakl-back-office.md) | doing |
+| [P8-03: MCP Apps views](phase-8/P8-03-mcp-apps-views.md) | done |
+| [P8-04: doctor: client configs and remote checks](phase-8/P8-04-doctor-client-configs-and-remote-checks.md) | done |
+| [P8-05: Configuration import and export](phase-8/P8-05-configuration-import-and-export.md) | done |
+| [P8-06: Client integrations](phase-8/P8-06-client-integrations.md) | doing |
+| [P8-07: Self-monitoring with OpenTelemetry](phase-8/P8-07-self-monitoring-with-opentelemetry.md) | done |
+| [P8-08: OS keychain for local credentials](phase-8/P8-08-os-keychain-for-local-credentials.md) | done |
+| [P8-09: Per-grant quotas and usage](phase-8/P8-09-per-grant-quotas-and-usage.md) | done |
+| [P8-10: MCP Tasks for long-running work](phase-8/P8-10-mcp-tasks-for-long-running-work.md) | doing |
+| [P8-11: Lazy auth and public tool catalogue](phase-8/P8-11-lazy-auth-and-public-tool-catalogue.md) | done |
+| [P8-12: Phase 8 review](phase-8/P8-12-phase-8-review.md) | doing |
 | [P9-01: Threat model final review, evidence map and fuzzing](phase-9/P9-01-threat-model-final-review-evidence-map-and.md) | todo |
 | [P9-02: External security review](phase-9/P9-02-external-security-review.md) | todo |
 | [P9-03: Performance and cost review](phase-9/P9-03-performance-and-cost-review.md) | todo |

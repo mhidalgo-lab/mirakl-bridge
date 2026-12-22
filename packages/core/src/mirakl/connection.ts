@@ -4,6 +4,7 @@
 // them, so they are configured explicitly and shown back by `whoami` (ADR-0011). Nothing here comes from a request.
 import { ErrorCode, MbError } from '../errors.ts';
 import type { Secret } from '../secret.ts';
+import { type BackofficeLinks, LINK_KINDS, linkTemplateProblem } from './backoffice.ts';
 import { apiBaseProblems, normaliseApiBase, tokenUrlProblems } from './endpoints.ts';
 
 /** Whose API the credential opens: the operator API or the seller (shop) API (ADR-0006). */
@@ -62,6 +63,13 @@ export interface Connection {
    * (docs/dev/tool-conventions.md, "Shop scope").
    */
   readonly shopAllowlist?: readonly number[];
+  /**
+   * Path templates of this connection's back office (ADR-0026). Absent: results carry no links. From configuration
+   * only.
+   */
+  readonly backofficeLinks?: BackofficeLinks;
+  /** The credential is the caller's own key, sent with this request and stored nowhere (pass-through workspaces). */
+  readonly passThrough?: boolean;
   /** Stable id for limiter and token-cache scoping (never the secret). */
   readonly credentialId: string;
 }
@@ -126,6 +134,12 @@ export function connectionProblems(c: Omit<Connection, 'credentialId'>): string[
     else if (new Set(list).size !== list.length) problems.push('shop allowlist ids must be unique');
   }
   if (c.locale !== undefined && !LOCALE_RE.test(c.locale)) problems.push('locale must look like en_US');
+  for (const kind of LINK_KINDS) {
+    const template = c.backofficeLinks?.[kind];
+    if (template === undefined) continue;
+    const problem = linkTemplateProblem(kind, template);
+    if (problem !== undefined) problems.push(`back-office link "${kind}" ${problem}`);
+  }
   return problems;
 }
 

@@ -2,9 +2,10 @@
 // The team server's storage contract (P2-01, ADR-0018). Runtime-free: no `node:*`, no driver. Every adapter (node:sqlite
 // in Phase 2, D1 in Phase 3) implements the small `SqlDriver` below; the queries, the schema and the migrations are
 // written once in this package (SQLite dialect, which D1 speaks too). Records hold our own configuration and counters,
-// never Mirakl response data. Secrets are stored sealed (P2-03) and only `@mirakl-bridge/auth` opens them.
+// never Mirakl response data, except a sealed, short-lived task result (ADR-0030). Secrets are stored sealed (P2-03) and only `@mirakl-bridge/auth` opens them.
 
 import type { GrantQuotaSettings, QuotaPatch, QuotaSettings, QuotaStore } from './quotas.ts';
+import type { TaskStoreRecords } from './tasks.ts';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Driver
@@ -211,6 +212,45 @@ export type NewGrant = Omit<GrantRecord, 'id' | 'createdAt' | 'writes'> &
 /** Input of `tokens.create`: `writes` defaults to off. */
 export type NewToken = Omit<TokenRecord, 'id' | 'createdAt' | 'revokedAt' | 'lastUsedAt' | 'writes'> &
   Partial<Pick<TokenRecord, 'writes'>>;
+
+/**
+ * Everything one configuration import writes (ADR-0031). The caller chooses the ids of new records, so they can refer
+ * to each other; `audit` holds the audit rows of the changes.
+ */
+export interface ConfigChanges {
+  readonly instances: ReadonlyArray<Omit<InstanceRecord, 'createdAt'>>;
+  /** Shared credentials only. */
+  readonly credentials: ReadonlyArray<Omit<CredentialRecord, 'createdAt' | 'validation' | 'userId'>>;
+  readonly workspaces: ReadonlyArray<NewWorkspace & { readonly id: string }>;
+  readonly grants: ReadonlyArray<NewGrant & { readonly id: string }>;
+  /** New secrets of existing shared credentials; their recorded validation is cleared. */
+  readonly secrets: ReadonlyArray<{
+    readonly id: string;
+    readonly sealed: SealedSecret;
+    readonly hint: string;
+  }>;
+  readonly workspaceUpdates: ReadonlyArray<{
+    readonly id: string;
+    readonly patch: Parameters<Storage['workspaces']['update']>[1];
+  }>;
+  readonly grantUpdates: ReadonlyArray<{
+    readonly id: string;
+    readonly patch: Parameters<Storage['grants']['update']>[1];
+  }>;
+  readonly audit: readonly NewAuditRecord[];
+  /**
+   * Every existing record the changes were planned against, as it was read. The batch fails as a whole (`conflict`)
+   * when one of them is gone or differs; every record the changes update must be listed.
+   */
+  readonly expect: {
+    readonly instances: readonly InstanceRecord[];
+    readonly credentials: readonly CredentialRecord[];
+    readonly workspaces: readonly WorkspaceRecord[];
+    readonly grants: readonly GrantRecord[];
+    /** The people new grants are for: still under this email. */
+    readonly users: ReadonlyArray<{ readonly id: string; readonly email: string }>;
+  };
+}
 
 /** A browser session of the panel. Only the SHA-256 of the cookie's secret is stored. */
 export interface SessionRecord {
@@ -967,6 +1007,14 @@ export interface Storage {
     /** Revokes the user's device tokens for that workspace in the same batch. */
     delete(id: string, now: number, opts?: MutationOptions): Promise<void>;
   };
+  /** Configuration import (ADR-0031). */
+  readonly config: {
+    /**
+     * ONE batch: every statement or none. A name taken, or a record of `expect` gone or changed meanwhile, fails it
+     * (`StorageError('conflict')`).
+     */
+    apply(changes: ConfigChanges, now: number): Promise<void>;
+  };
   readonly tokens: {
     /**
      * With `maxLive`, the token is made only while the user holds fewer live tokens of this kind, counted in the
@@ -1064,6 +1112,8 @@ export interface Storage {
   readonly limits: LimitStore;
   /** Per-grant quota counters (ADR-0028). */
   readonly quotas: QuotaStore;
+  /** MCP task records (ADR-0030). */
+  readonly tasks: TaskStoreRecords;
   /** Pending writes of opt-in writes (ADR-0024). */
   readonly pendingWrites: PendingWriteStore;
   /** Key-value settings of the server (audit retention days, owner bootstrapped). */

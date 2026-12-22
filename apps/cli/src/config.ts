@@ -6,6 +6,7 @@
 // changes which marketplace or credential the server uses. Secrets never come from command-line flags.
 import { readFileSync } from 'node:fs';
 import {
+  type BackofficeLinks,
   type Connection,
   type ConnectionAuth,
   connectionProblems,
@@ -21,9 +22,16 @@ import {
   MAX_CONCURRENCY,
   makeConnection,
   normaliseApiBase,
+  parseBackofficeLinks,
+  parseRoleBackofficeLinks,
+  parseTelemetrySettings,
   ROLES,
   type Role,
+  type RoleBackofficeLinks,
   Secret,
+  TELEMETRY_ENV_KEYS,
+  TelemetryConfigError,
+  type TelemetrySettings,
   TOOL_GROUPS,
   type ToolGroup,
   tokenUrlProblems,
@@ -71,21 +79,27 @@ export const ENV_KEYS = [
   'MB_SHOP_ID',
   'MB_LOCALE',
   'MB_CUSTOMER_DATA',
+  'MB_BACKOFFICE_LINKS',
   'MB_ACCOUNTING',
   'MB_WRITES',
   'MB_WRITES_EXPERIMENTAL',
+  'MB_VIEWS',
   'MB_WRITE_LIMIT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  'MB_TASKS',
   'MB_TOOLS',
   'MB_GROUPS',
   'MB_CALL_BUDGET',
   'MB_CONCURRENCY',
+  'MB_CACHE',
   'MB_LIMITS_DEFAULT_ROWS',
   'MB_LIMITS_MAX_ROWS',
   'MB_LIMITS_RESPONSE_BYTES',
   'MB_LIMITS_TIMEOUT_MS',
   'MB_LOG_LEVEL',
   'MB_TEST_ENDPOINT',
+  // Self-monitoring (ADR-0029).
+  ...TELEMETRY_ENV_KEYS,
 ] as const;
 
 /** Settings that configure the one connection of the environment; refused next to MB_CONFIG. */
@@ -98,6 +112,7 @@ export const SINGLE_CONNECTION_KEYS = [
   'MB_SHOP_ID',
   'MB_LOCALE',
   'MB_CUSTOMER_DATA',
+  'MB_BACKOFFICE_LINKS',
   'MB_ACCOUNTING',
   'MB_WRITES',
 ] as const;
@@ -116,8 +131,16 @@ export interface ServerConfig {
   readonly concurrency: number;
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
   readonly endpointOverride: string | undefined;
+  /** Self-monitoring (ADR-0029): absent when off. */
+  readonly telemetry?: TelemetrySettings;
+  /** `MB_CACHE` (ADR-0025): the query cache. Absent: off. */
+  readonly cache?: boolean;
   /** Writes (ADR-0024): absent when no connection has them on. */
   readonly writes?: WritesConfig;
+  /** `MB_VIEWS=true` (ADR-0033): offer MCP Apps views to a client that declares the extension. Absent: off. */
+  readonly views?: true;
+  /** MCP Tasks (ADR-0030, experimental): present and true only with MB_TASKS. */
+  readonly tasks?: boolean;
 }
 
 /** Settings of the write pipeline on stdio; present only when at least one connection has writes on. */
@@ -349,6 +372,26 @@ function secretValue(value: string, where: string, target: SecretTarget): Secret
 
 type SecretSource = Pick<SecretTarget, 'keychain' | 'endpointOverride'>;
 
+/** `MB_BACKOFFICE_LINKS` (ADR-0026), by role; undefined when unset. Also read by `serve`. */
+export function backofficeLinksFrom(env: Env): RoleBackofficeLinks | undefined {
+  const value = env['MB_BACKOFFICE_LINKS'];
+  if (!present(value)) return undefined;
+  try {
+    return parseRoleBackofficeLinks(value, 'MB_BACKOFFICE_LINKS');
+  } catch (error) {
+    throw new ConfigError((error as Error).message);
+  }
+}
+
+function fileLinks(value: unknown, where: string): BackofficeLinks | undefined {
+  if (value === undefined || value === null) return undefined;
+  try {
+    return parseBackofficeLinks(value, where);
+  } catch (error) {
+    throw new ConfigError((error as Error).message);
+  }
+}
+
 // ---- Environment variables -----------------------------------------------------------------------------------------
 
 /** One connection from MB_* variables: exactly one credential (API key, token, or OAuth client). */
@@ -389,11 +432,14 @@ function connectionFromEnv(env: Env, experimental: boolean, source: SecretSource
     defaultRole = 'operator';
   }
   const shopId = shopIdFrom('MB_SHOP_ID', env['MB_SHOP_ID']);
+  const role = oneOf('MB_ROLE', env['MB_ROLE'], ROLES, defaultRole);
+  const links = backofficeLinksFrom(env)?.[role];
   return finishConnection(
     {
       name: 'default',
       apiBase: url,
-      role: oneOf('MB_ROLE', env['MB_ROLE'], ROLES, defaultRole),
+      role,
+      ...(links === undefined ? {} : { backofficeLinks: links }),
       auth,
       ...(shopId === undefined ? {} : { shopId }),
       ...(present(env['MB_LOCALE']) ? { locale: env['MB_LOCALE'].trim() } : {}),
@@ -419,6 +465,7 @@ const CONNECTION_KEYS = [
   'customerData',
   'accounting',
   'writes',
+  'backofficeLinks',
 ];
 const OAUTH_KEYS = ['clientId', 'clientSecret', 'tokenUrl'];
 const ENV_REF_RE = /^\$\{([A-Z][A-Z0-9_]{0,63})\}$/;
@@ -502,6 +549,7 @@ function fileConnection(
   }
   const shopId = shopIdFrom(`${where}.shopId`, value['shopId']);
   const locale = str(value, 'locale', where);
+  const links = fileLinks(value['backofficeLinks'], `${where}.backofficeLinks`);
   return finishConnection(
     {
       name,
@@ -510,6 +558,7 @@ function fileConnection(
       auth,
       ...(shopId === undefined ? {} : { shopId }),
       ...(locale === undefined ? {} : { locale }),
+      ...(links === undefined ? {} : { backofficeLinks: links }),
       ...(flag(`${where}.customerData`, value['customerData']) ? { customerData: true } : {}),
       ...(flag(`${where}.accounting`, value['accounting']) ? { accounting: true } : {}),
       ...(writesOn(`${where}.writes`, value['writes'], experimental) ? { writes: true } : {}),
@@ -574,6 +623,9 @@ export function parseConfigFile(
   };
 }
 
+const tasksFrom = (env: Env): { tasks?: boolean } =>
+  flag('MB_TASKS', env['MB_TASKS']) ? { tasks: true } : {};
+
 /** The write settings, validated whenever they are given; served only when a connection has writes on. */
 function writesFrom(env: Env, connections: readonly Connection[]): { writes?: WritesConfig } {
   const dailyLimit = int('MB_WRITE_LIMIT', env['MB_WRITE_LIMIT'], DEFAULT_WRITE_LIMIT, 200);
@@ -584,6 +636,19 @@ function writesFrom(env: Env, connections: readonly Connection[]): { writes?: Wr
     50,
   );
   return connections.some((c) => c.writes === true) ? { writes: { dailyLimit, priceChangePct } } : {};
+}
+
+const viewsFrom = (env: Env): { views?: true } => (flag('MB_VIEWS', env['MB_VIEWS']) ? { views: true } : {});
+
+/** Self-monitoring (ADR-0029): nothing unless MB_OTEL is on. */
+export function telemetryFrom(env: Env): { telemetry?: TelemetrySettings } {
+  try {
+    const telemetry = parseTelemetrySettings(env);
+    return telemetry === undefined ? {} : { telemetry };
+  } catch (error) {
+    if (error instanceof TelemetryConfigError) throw new ConfigError(error.message);
+    throw error;
+  }
 }
 
 // ---- Entry point ---------------------------------------------------------------------------------------------------
@@ -641,7 +706,11 @@ export function loadConfig(
       concurrency,
       logLevel,
       endpointOverride,
+      cache: flag('MB_CACHE', env['MB_CACHE']),
       ...writesFrom(env, file.connections),
+      ...viewsFrom(env),
+      ...telemetryFrom(env),
+      ...tasksFrom(env),
     };
   }
   if (!present(env['MB_URL'])) return { kind: 'setup', logLevel };
@@ -671,6 +740,10 @@ export function loadConfig(
     concurrency,
     logLevel,
     endpointOverride,
+    cache: flag('MB_CACHE', env['MB_CACHE']),
     ...writesFrom(env, [connection]),
+    ...viewsFrom(env),
+    ...telemetryFrom(env),
+    ...tasksFrom(env),
   };
 }

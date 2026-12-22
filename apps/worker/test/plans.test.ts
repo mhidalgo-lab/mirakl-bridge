@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
 import { bootRuntime, type WorkerRuntime } from '../src/boot.ts';
 import { parseWorkerEnv, WorkerConfigError, type WorkerEnv } from '../src/env.ts';
-import { D1_COST, derivedCallBudget, PLANS } from '../src/plans.ts';
+import { D1_COST, derivedCallBudget, optionalShares, PLANS } from '../src/plans.ts';
 import { mcpRequest, rpcResult, type SeededWorld, seedWorld } from './world.ts';
 
 const KEY = (env as unknown as { MB_MASTER_KEY: string }).MB_MASTER_KEY;
@@ -31,8 +31,59 @@ describe('presets', () => {
       const n = plan.maxCallBudget;
       const d1 = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.quotaExtra + n * D1_COST.perRequestWorst;
       expect(d1, plan.name).toBeLessThanOrEqual(plan.platform.d1Queries);
-      expect(d1 + n, `${plan.name} subrequests`).toBeLessThanOrEqual(plan.platform.subrequests);
+      // Fetches and the query cache's Cache API calls are subrequests too (ADR-0025, ADR-0028 together).
+      expect(d1 + n + plan.spareSubrequests, plan.name).toBeLessThanOrEqual(plan.platform.subrequests);
+      expect(plan.sharedCacheCalls, plan.name).toBeLessThanOrEqual(plan.spareSubrequests);
     }
+    expect(PLANS.free.spareSubrequests).toBe(2);
+    expect(PLANS.free.sharedCacheCalls).toBe(2);
+    expect(PLANS.paid.sharedCacheCalls).toBe(20);
+  });
+});
+
+describe('optional work: telemetry and the query cache (ADR-0029)', () => {
+  const SIGNAL_SETS = [
+    [],
+    ['traces'],
+    ['metrics'],
+    ['logs'],
+    ['traces', 'metrics'],
+    ['traces', 'logs'],
+    ['metrics', 'logs'],
+    ['traces', 'metrics', 'logs'],
+  ] as const;
+
+  it('keeps the heaviest call, its telemetry and its cache calls inside the platform limit, every combination', () => {
+    const perRequest = D1_COST.perRequestWorst + 1;
+    for (const plan of Object.values(PLANS)) {
+      const base = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.quotaExtra;
+      const heaviest = [
+        base + plan.maxCallBudget * perRequest,
+        base + D1_COST.writeExtra + plan.writeCostCeiling * perRequest,
+      ];
+      for (const signals of SIGNAL_SETS)
+        for (const cache of [false, true]) {
+          const shares = optionalShares(plan, signals);
+          const optional = shares.telemetrySignals.length + (cache ? shares.sharedCacheCalls : 0);
+          for (const call of heaviest)
+            expect(call + optional, `${plan.name} [${signals}] cache=${cache}`).toBeLessThanOrEqual(
+              plan.platform.subrequests,
+            );
+        }
+    }
+  });
+
+  it('serves telemetry first and gives the cache the rest, all of it with telemetry off', () => {
+    expect(optionalShares(PLANS.free)).toEqual({ telemetrySignals: [], sharedCacheCalls: 2 });
+    expect(optionalShares(PLANS.free, ['traces', 'metrics', 'logs'])).toEqual({
+      telemetrySignals: ['traces', 'metrics'],
+      sharedCacheCalls: 0,
+    });
+    expect(optionalShares(PLANS.free, ['logs'])).toEqual({ telemetrySignals: ['logs'], sharedCacheCalls: 1 });
+    expect(optionalShares(PLANS.paid, ['traces', 'metrics', 'logs'])).toEqual({
+      telemetrySignals: ['traces', 'metrics', 'logs'],
+      sharedCacheCalls: 20,
+    });
   });
 });
 
@@ -49,7 +100,10 @@ describe('the write path (ADR-0024)', () => {
         n * D1_COST.perRequestWorst +
         D1_COST.writeExtra;
       expect(d1, plan.name).toBeLessThanOrEqual(plan.platform.d1Queries);
-      expect(d1 + n, `${plan.name} subrequests`).toBeLessThanOrEqual(plan.platform.subrequests);
+      // The leftover the optional work draws from holds for a write call too.
+      expect(d1 + n + plan.spareSubrequests, `${plan.name} subrequests`).toBeLessThanOrEqual(
+        plan.platform.subrequests,
+      );
     }
   });
 

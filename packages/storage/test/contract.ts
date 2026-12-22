@@ -17,10 +17,12 @@ import {
   type WorkspaceRecord,
 } from '../src/index.ts';
 import { describeAuditSearchContract } from './audit-search-contract.ts';
+import { describeConfigApplyContract } from './config-apply-contract.ts';
 import { describeIdentityContract } from './identity-contract.ts';
 import { describeOAuthContract } from './oauth-contract.ts';
 import { describePendingWritesContract } from './pending-writes-contract.ts';
 import { describeQuotaContract } from './quotas-contract.ts';
+import { describeTasksContract } from './tasks-contract.ts';
 
 export interface StorageHandle {
   readonly storage: Storage;
@@ -1194,4 +1196,6 @@ export function describeStorageContract(name: string, make: () => Promise<Storag
   describeOAuthContract(name, make);
   describePendingWritesContract(name, make);
   describeQuotaContract(name, make);
+  describeConfigApplyContract(name, make);
+  describeTasksContract(name, make);
 }

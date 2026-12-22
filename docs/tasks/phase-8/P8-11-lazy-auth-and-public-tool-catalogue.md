@@ -1,10 +1,10 @@
 ---
 id: P8-11
 title: Lazy auth and public tool catalogue
-status: todo
+status: done
 priority: low
 depends: [P2-18]
-adr: []
+adr: [0032]
 ---
 
 ## Scope
@@ -13,4 +13,9 @@ tools/list answers without credentials so registries and directories can index t
 
 ## Acceptance
 
-- [ ] No call reaches Mirakl without a credential
+- [x] No call reaches Mirakl without a credential
+
+## Result
+
+`MB_PUBLIC_CATALOGUE=true` serves `/catalogue/mcp` on `serve` and the Worker (ADR-0032). stdio is unchanged. Not
+checked: that any particular registry or directory indexes it.

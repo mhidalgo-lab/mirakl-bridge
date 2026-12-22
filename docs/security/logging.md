@@ -21,8 +21,11 @@ See also: [cryptography](cryptography.md), [data protection](data-protection.md)
 | Reverse proxy and load balancer logs | your proxy | your operations team | your policy |
 | Process crash output | Node.js | the host operator | the host's |
 
-There is no telemetry and no outbound logging: nothing is sent anywhere. (OpenTelemetry self-monitoring is a later,
-opt-in phase.)
+By default there is no telemetry and no outbound logging: nothing is sent anywhere. With `MB_OTEL=true` (ADR-0029)
+stdio, `serve` and the Worker send traces, metrics and one log record per failed tool call to the collector the operator
+names; how long it keeps them is that system's policy. They hold tool names, codes, counts and times only, never a value,
+an id, a person, a host or any text, and the process log above is not forwarded. The full list is in the
+[observability guide](../guide/observability.md).
 
 ## 2. The process log
 
@@ -91,7 +94,7 @@ One row per event, in the `audit` table (`packages/storage/src/migrations.ts`):
 | `seq` | monotonic integer, the paging key |
 | `at` | epoch milliseconds |
 | `kind` | `tool` (a tool call), `admin` (a change or refused change through the admin API or CLI), `auth` (a refused sign-in, a refused request over a limit) |
-| `action` | the tool name (`search_orders`), a prompt request or argument completion (`prompts.get.<prompt>`, `completion.complete.<prompt>`; kind `tool`, `arg_names` holds the argument names, never a typed value), the admin action (`grant.create`, `token.revoke`, `credential.replace-secret`, `audit.purge`, `audit.export`, `key.rotate`, `owner.bootstrap`, `cli.local-session`, `signin.ok`, `signout`, `identity.bind`, `setup.redeem` …), or the auth event (`token.refused`, `rate.refused`, `signin.refused`, `setup.refused`) |
+| `action` | the tool name (`search_orders`), a prompt request or argument completion (`prompts.get.<prompt>`, `completion.complete.<prompt>`; kind `tool`, `arg_names` holds the argument names, never a typed value), the admin action (`grant.create`, `token.revoke`, `credential.replace-secret`, `audit.purge`, `audit.export`, `key.rotate`, `config.export`, `config.export-secrets`, `config.import` (with one row per record an import creates or changes, without a user id), `owner.bootstrap`, `cli.local-session`, `signin.ok`, `signout`, `identity.bind`, `setup.redeem` …), or the auth event (`token.refused`, `rate.refused`, `signin.refused`, `setup.refused`) |
 | `outcome` | `ok`, `error`, or `refused` (our own limits and grants refused it: `MB_RATE_LIMITED`, `MB_SHOP_NOT_GRANTED`, a refused admin mutation) |
 | `user_id`, `token_id`, `workspace_id` | who, with which token, in which workspace (ids, not names) |
 | `target_id` | admin actions: the id of the record touched |
@@ -120,6 +123,9 @@ minimisation), and it is also what limits the log's usefulness for investigating
 - A request refused over a per-device or per-person limit (`auth` / `rate.refused`), at most one row per token per minute.
 - A tool call refused over a quota (`tool`, outcome `refused`, `MB_QUOTA_EXCEEDED`, ADR-0028), at most one row per grant
   per minute. Changes of quota settings are `workspace.quotas` and `grant.quotas`.
+- Tasks (`MB_TASKS`, ADR-0030): `tasks.create.<tool>` (argument names only), the tool call's own row when its work ends,
+  `tasks.cancel.<tool>`, and `tasks.lost.<tool>` when a task of a dead process is found. No row per poll. The process log
+  has task ids, never arguments or results.
 - Refusals are throttled so that a flood cannot fill the table, and the throttle never depends on a shared address:
   when no client address is known (behind a proxy with no `MB_TRUSTED_PROXIES`, where every connection is the proxy's
   loopback or private address, or a missing or malformed `X-Forwarded-For` from a trusted proxy), the server does not
@@ -200,6 +206,9 @@ Where an address goes:
 - **The limiter tables**: as part of the key `af:<address>` in `limit_windows` and `limit_backoff`, counting failed
   authentications (see 5).
 - **Not** in the audit log, not in any API response, not in any record.
+
+The public tool catalogue (`MB_PUBLIC_CATALOGUE`, ADR-0032) writes no audit row, no limit row and no request log line;
+it counts client addresses in memory for one minute.
 
 ## 5. Shared-limit tables
 

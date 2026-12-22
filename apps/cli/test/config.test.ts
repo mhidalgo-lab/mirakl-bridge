@@ -42,6 +42,43 @@ describe('loadConfig (env)', () => {
     expect(ready(loadConfig({ ...SELLER, MB_ROLE: 'operator' })).connections[0]?.role).toBe('operator');
   });
 
+  it('takes back-office link templates for the connection role from MB_BACKOFFICE_LINKS (ADR-0026)', () => {
+    expect(ready(loadConfig(SELLER)).connections[0]?.backofficeLinks).toBeUndefined();
+    const MB_BACKOFFICE_LINKS = '{"seller":{"order":"/s/{order_id}"},"operator":{"order":"/o/{order_id}"}}';
+    for (const [env, path] of [
+      [SELLER, '/s/{order_id}'],
+      [OPERATOR, '/o/{order_id}'],
+    ] as const)
+      expect(ready(loadConfig({ ...env, MB_BACKOFFICE_LINKS })).connections[0]?.backofficeLinks).toEqual({
+        order: path,
+      });
+    expect(() =>
+      loadConfig({ ...SELLER, MB_BACKOFFICE_LINKS: '{"seller":{"order":"https://x.example/{order_id}"}}' }),
+    ).toThrow(/MB_BACKOFFICE_LINKS\.seller\.order/);
+  });
+
+  it('takes backofficeLinks per connection in MB_CONFIG and refuses the variable there (ADR-0026)', () => {
+    const env = { SHOP_KEY: 'mb-test-shop-key-0001' };
+    const file = (template: string) =>
+      [
+        'connections:',
+        '  shop:',
+        '    url: https://harbor-lane.mirakl.net',
+        '    apiKey: ${SHOP_KEY}',
+        '    backofficeLinks:',
+        `      offer: "${template}"`,
+      ].join('\n');
+    expect(parseConfigFile(file('/f/{offer_id}'), env).connections[0]?.backofficeLinks).toEqual({
+      offer: '/f/{offer_id}',
+    });
+    expect(() => parseConfigFile(file('//evil.example/{offer_id}'), env)).toThrow(
+      /connections\.shop\.backofficeLinks\.offer/,
+    );
+    expect(() =>
+      loadConfig({ MB_CONFIG: '/nowhere.yaml', MB_BACKOFFICE_LINKS: '{}' }, () => file('/f/{offer_id}')),
+    ).toThrow(/MB_BACKOFFICE_LINKS would be ignored/);
+  });
+
   it('keeps customer data off unless MB_CUSTOMER_DATA turns it on', () => {
     expect(ready(loadConfig(SELLER)).connections[0]?.customerData).toBeUndefined();
     expect(ready(loadConfig({ ...SELLER, MB_CUSTOMER_DATA: 'true' })).connections[0]?.customerData).toBe(
@@ -68,6 +105,19 @@ describe('loadConfig (env)', () => {
     expect(() => loadConfig({ ...SELLER, MB_GROUPS: 'core,accounting' })).toThrow(/no connection turns/);
   });
 
+  it('keeps MCP Tasks off unless MB_TASKS is true (ADR-0030)', () => {
+    expect(ready(loadConfig({ ...SELLER })).tasks).toBeUndefined();
+    expect(ready(loadConfig({ ...SELLER, MB_TASKS: 'false' })).tasks).toBeUndefined();
+    expect(ready(loadConfig({ ...SELLER, MB_TASKS: 'true' })).tasks).toBe(true);
+    expect(() => loadConfig({ ...SELLER, MB_TASKS: 'maybe' })).toThrow(/MB_TASKS must be true or false/);
+  });
+
+  it('keeps the query cache off unless MB_CACHE is true (ADR-0025)', () => {
+    expect(ready(loadConfig(SELLER)).cache).toBe(false);
+    expect(ready(loadConfig({ ...SELLER, MB_CACHE: 'true' })).cache).toBe(true);
+    expect(() => loadConfig({ ...SELLER, MB_CACHE: 'maybe' })).toThrow(/MB_CACHE/);
+  });
+
   it('keeps writes off by default and needs MB_WRITES_EXPERIMENTAL to turn them on (ADR-0024)', () => {
     const off = ready(loadConfig(SELLER));
     expect(off.connections[0]?.writes).toBeUndefined();
@@ -87,6 +137,13 @@ describe('loadConfig (env)', () => {
     expect(on.groups).toContain('writes');
     expect(on.writes).toEqual({ dailyLimit: 20, priceChangePct: 20 });
     expect(selectTools(on).map((t) => t.name)).toContain('confirm_order_shipment');
+  });
+
+  it('keeps MCP Apps views off unless MB_VIEWS=true (ADR-0033)', () => {
+    expect(ready(loadConfig(SELLER)).views).toBeUndefined();
+    expect(ready(loadConfig({ ...SELLER, MB_VIEWS: 'false' })).views).toBeUndefined();
+    expect(ready(loadConfig({ ...SELLER, MB_VIEWS: 'true' })).views).toBe(true);
+    expect(() => loadConfig({ ...SELLER, MB_VIEWS: 'maybe' })).toThrow(/MB_VIEWS must be true or false/);
   });
 
   it('validates MB_WRITE_LIMIT and MB_WRITE_PRICE_CHANGE_PCT', () => {

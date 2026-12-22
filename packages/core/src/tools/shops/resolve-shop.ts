@@ -5,12 +5,14 @@
 // caller. Shop names are upstream text: they only ever appear inside an envelope (shapeResult), never in a message.
 import type { ToolContext } from '../../context.ts';
 import { ErrorCode, MbError } from '../../errors.ts';
+import { credentialDigest } from '../../mirakl/auth.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import type { Connection } from '../../mirakl/connection.ts';
 import { arr, num, obj, str } from '../../mirakl/normalize.ts';
 import { SHOPS } from '../../mirakl/operations.ts';
 import { shapeResult } from '../../output/result.ts';
 import { bindingHash } from '../../paging.ts';
+import { noteCacheHit, shopNamesKey } from '../../query-cache.ts';
 import type { ToolOutput } from '../../tool.ts';
 import { MAX_FILTER_SHOPS, mayRead, narrowShops, narrowSingleShop, shopAllowlist, where } from '../common.ts';
 
@@ -29,6 +31,8 @@ interface ShopList {
   readonly shops: readonly ShopName[];
   /** The list had more shops than the pages read. */
   readonly truncated: boolean;
+  /** When the list was read, so that a later call can report its age (ADR-0025). */
+  readonly readAt?: number;
 }
 
 /** Lowercase, accents removed, punctuation and runs of spaces collapsed to one space. */
@@ -90,23 +94,36 @@ function allowlistToRead(conn: Connection): number[] | undefined {
 }
 
 /**
- * Where the shop names of a connection are cached: per credential, and for a short allowlist also per allowlist (those
- * are read by id, so the list holds only the granted shops). Argument completion reads the same keys.
+ * Where the shop names of a connection are cached: per credential and its secret (a replaced key never reads what the
+ * old one was answered, ADR-0025), and for a short allowlist also per allowlist (those are read by id, so the list
+ * holds only the granted shops). Argument completion reads the same keys.
  */
-export function shopNamesCacheKeys(conn: Connection): readonly string[] {
-  const base = `shop-names|${conn.credentialId}`;
+export async function shopNamesCacheKeys(conn: Connection): Promise<readonly string[]> {
+  const digest = await credentialDigest(conn, ['shop-names', conn.role, conn.apiBase]);
+  const base = `${shopNamesKey(conn.credentialId)}|${digest}`;
   const ids = allowlistToRead(conn);
   return ids === undefined ? [base] : [`${base}|${bindingHash(ids)}`, base];
 }
 
+/** A shop name list is never older than this, counted from when Mirakl gave its oldest page. */
+const NAMES_MAX_AGE_MS = 10 * 60_000;
+
+function keepNames(ctx: ToolContext, key: string, list: ShopList & { readonly readAt: number }): ShopList {
+  ctx.services.metadataCache.set(key, list, NAMES_MAX_AGE_MS - (ctx.clock.now() - list.readAt));
+  return list;
+}
+
 async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> {
   const ids = allowlistToRead(conn);
-  const [key] = shopNamesCacheKeys(conn) as [string];
+  const [key] = (await shopNamesCacheKeys(conn)) as [string];
   const hit = ctx.services.metadataCache.get(key) as ShopList | undefined;
-  if (hit !== undefined) return hit;
+  if (hit !== undefined) {
+    if (ctx.cacheUse !== undefined && hit.readAt !== undefined) noteCacheHit(ctx.cacheUse, hit.readAt);
+    return hit;
+  }
   if (ids !== undefined) {
     // A short allowlist is read by id (one request), not searched for in the head of the whole marketplace.
-    const { data } = await callMirakl(ctx, conn, SHOPS, {
+    const { data, cachedAt } = await callMirakl(ctx, conn, SHOPS, {
       query: { shop_ids: ids, paginate: true, max: PAGE_SIZE, offset: 0 },
     });
     const shops: ShopName[] = [];
@@ -115,16 +132,16 @@ async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> 
       const name = str(obj(r)['shop_name']);
       if (id !== undefined && name !== undefined) shops.push({ shop_id: id, shop_name: name });
     }
-    const list: ShopList = { shops, truncated: false };
-    ctx.services.metadataCache.set(key, list);
-    return list;
+    return keepNames(ctx, key, { shops, truncated: false, readAt: cachedAt ?? ctx.clock.now() });
   }
   const shops: ShopName[] = [];
   let truncated = false;
+  let readAt = ctx.clock.now();
   for (let page = 0; page < SHOP_PAGE_CAP; page++) {
-    const { data } = await callMirakl(ctx, conn, SHOPS, {
+    const { data, cachedAt } = await callMirakl(ctx, conn, SHOPS, {
       query: { paginate: true, max: PAGE_SIZE, offset: page * PAGE_SIZE },
     });
+    readAt = Math.min(readAt, cachedAt ?? readAt);
     const body = obj(data);
     const rows = arr(body['shops']);
     for (const r of rows) {
@@ -137,9 +154,7 @@ async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> 
     if (rows.length === 0 || done) break;
     if (page === SHOP_PAGE_CAP - 1) truncated = true;
   }
-  const list: ShopList = { shops, truncated };
-  ctx.services.metadataCache.set(key, list);
-  return list;
+  return keepNames(ctx, key, { shops, truncated, readAt });
 }
 
 export type ShopFilter =

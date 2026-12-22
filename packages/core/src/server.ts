@@ -10,6 +10,7 @@ import {
   type ServerContext,
   type StandardSchemaWithJSON,
 } from '@modelcontextprotocol/server';
+import { declaresTasksExtension } from '@modelcontextprotocol/server/ext/tasks';
 import { z } from 'zod';
 import { freezeContext, type ToolContext } from './context.ts';
 import { ERROR_META_KEY, ErrorCode, MbError, toProtocolError, toToolErrorResult } from './errors.ts';
@@ -18,10 +19,14 @@ import type { Role } from './mirakl/connection.ts';
 import { envelopeRenderer, newEnvelopeId } from './output/envelope.ts';
 import { completeConnection, completeShop } from './prompt-completion.ts';
 import { availablePrompts } from './prompts.ts';
+import { createCallCache } from './query-cache.ts';
 import { resourcesFor } from './resources.ts';
+import { isTaskCapable, type TaskHosting, taskContext } from './tasks/common.ts';
+import type { TelemetryObserver, ToolOutcome, UpstreamRecord } from './telemetry/types.ts';
 import { annotationsFor, type ToolDefinition, type ToolOutput } from './tool.ts';
 import { CORE_TOOLS } from './tools/index.ts';
 import { VERSION } from './version.ts';
+import { installViews } from './views/serve.ts';
 import { PENDING_ID_RE, runWrite } from './writes/runner.ts';
 import type { WriteRound } from './writes/types.ts';
 
@@ -71,6 +76,8 @@ export interface BuildServerOptions {
   readonly contextFor: () => ToolContext;
   readonly info?: ServerInfo;
   readonly onToolCall?: (event: ToolCallEvent) => void;
+  /** Self-monitoring (ADR-0029): hears of every tool call with its upstream requests. Absent: nothing is recorded. */
+  readonly telemetry?: TelemetryObserver;
   /** Hears of every prompt request and argument completion this server answers. */
   readonly onProtocolCall?: (event: ProtocolCallEvent) => void;
   /** Granted tools the call budget hides, named by `whoami` (registry.hiddenByBudget). */
@@ -95,6 +102,17 @@ export interface BuildServerOptions {
    * elicitation, and write approvals go through the panel (ADR-0024). Default false.
    */
   readonly sessionful?: boolean;
+  /**
+   * The operator turned MCP Apps views on (ADR-0033). They are offered only to a request whose client declared the
+   * extension; every other answer is what it is without this. Default false.
+   */
+  readonly views?: boolean;
+  /**
+   * MCP Tasks (ADR-0030): when given, the server declares the extension, and a call to a task-capable tool by a client
+   * that declares it too is answered with a task. Absent (the default): as if tasks did not exist. For a task,
+   * `onToolCall` is called when the work ends, not when the request is answered.
+   */
+  readonly tasks?: TaskHosting;
 }
 
 /** What one request asks for: its JSON-RPC method and, for `tools/call`, the tool name. */
@@ -130,6 +148,11 @@ const EVERYTHING: Parts = { tools: 'all', prompts: true, resources: true };
  */
 function partsFor(scope: RequestScope | undefined): Parts {
   switch (scope?.method) {
+    // Answered by the Tasks extension alone.
+    case 'tasks/get':
+    case 'tasks/update':
+    case 'tasks/cancel':
+      return { tools: 'none', prompts: false, resources: false };
     case 'tools/call':
       return { tools: scope.tool === undefined ? 'all' : 'one', prompts: false, resources: false };
     case 'tools/list':
@@ -227,21 +250,30 @@ function argumentNames(def: ToolDefinition, input: unknown): readonly string[] {
   return [...names].sort();
 }
 
-/** How the client of this request can be asked: 2026-era capabilities ride on the request, 2025-era ones on the session. */
-export function writeRoundOf(
+/** What the client of this request declared: 2026-era capabilities ride on the request, 2025-era ones on the session. */
+function clientCapabilitiesOf(
   server: McpServer,
   sdk: ServerContext | undefined,
   sessionful: boolean,
-): WriteRound {
+): ClientCapabilities | undefined {
   const envelope = sdk?.mcpReq.envelope as Record<string, unknown> | undefined;
   const modern = envelope !== undefined && typeof envelope[PROTOCOL_VERSION_META_KEY] === 'string';
-  const caps = (
+  return (
     modern
       ? envelope[CLIENT_CAPABILITIES_META_KEY]
       : sessionful
         ? server.server.getClientCapabilities()
         : undefined
   ) as ClientCapabilities | undefined;
+}
+
+/** How the client of this request can be asked. */
+export function writeRoundOf(
+  server: McpServer,
+  sdk: ServerContext | undefined,
+  sessionful: boolean,
+): WriteRound {
+  const caps = clientCapabilitiesOf(server, sdk, sessionful);
   const elicitation = caps?.elicitation as { form?: unknown; url?: unknown } | undefined;
   // An empty `elicitation: {}` means form mode (the spec's backwards-compatible reading).
   const canElicitForm =
@@ -279,12 +311,15 @@ export function buildMcpServer({
   info = DEFAULT_SERVER_INFO,
   onToolCall,
   onProtocolCall,
+  telemetry,
   hiddenByBudget = [],
   budgetReason,
   toolsAdvice,
   callRefusal,
   scope,
   sessionful = false,
+  views = false,
+  tasks,
 }: BuildServerOptions): McpServer {
   const parts = partsFor(scope);
   const server = new McpServer(
@@ -292,6 +327,7 @@ export function buildMcpServer({
     {
       capabilities: { tools: { listChanged: false } },
       instructions: SERVER_INSTRUCTIONS,
+      ...(tasks === undefined ? {} : { extensions: [tasks.extension] }),
       // Write approvals (ADR-0024): a stateless server cannot ask a 2025-era client itself.
       inputRequired: { legacyShim: sessionful, maxRounds: 4 },
       requestState: {
@@ -324,13 +360,42 @@ export function buildMcpServer({
       async (input: unknown, sdk?: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
         if (callRefusal !== undefined) return toToolErrorResult(callRefusal.error, callRefusal.requestId);
         let ctx: ToolContext;
+        const upstream: UpstreamRecord[] = [];
+        const measure = (
+          outcome: ToolOutcome,
+          errorCode: string | null,
+          startedAt: number,
+          endedAt: number,
+          budget?: ToolContext['budget'],
+        ) => {
+          try {
+            telemetry?.toolCall({
+              tool: def.name,
+              group: def.group,
+              outcome,
+              errorCode,
+              startedAt,
+              endedAt,
+              budgetUsed: budget?.used ?? 0,
+              budgetLimit: budget?.limit ?? 0,
+              upstream,
+            });
+          } catch {
+            // An observer never changes a tool result.
+          }
+        };
         try {
           const round = writeRoundOf(server, sdk, sessionful);
+          const base = contextFor();
           ctx = freezeContext({
-            ...contextFor(),
+            ...base,
+            ...(base.services.queryCache === undefined ? {} : { cacheUse: createCallCache() }),
             grantedTools: granted,
             grants,
             clientElicitation: { form: round.canElicitForm, url: round.canElicitUrl },
+            ...(telemetry === undefined
+              ? {}
+              : { telemetry: { upstream: (record: UpstreamRecord) => void upstream.push(record) } }),
           });
         } catch (error) {
           // No context, so no request id or logger of the call: the observer still hears of it (audit).
@@ -350,48 +415,93 @@ export function buildMcpServer({
           } catch {
             // An observer never changes a tool result.
           }
+          const now = Date.now();
+          const code = (result._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code;
+          measure('error', code ?? ErrorCode.Internal, now, now);
           return result;
         }
-        const logger = ctx.logger.child({ requestId: ctx.requestId, tool: def.name });
-        const started = ctx.clock.now();
         const argNames = argumentNames(def, input);
-        const observe = (status: 'ok' | 'error', errorCode: string | null) => {
+        /** Runs the call on `callCtx` and tells the observer. Never throws. */
+        const run = async (callCtx: ToolContext): Promise<CallToolResult | InputRequiredResult> => {
+          const logger = callCtx.logger.child({ requestId: callCtx.requestId, tool: def.name });
+          const started = callCtx.clock.now();
+          const observe = (status: 'ok' | 'error', errorCode: string | null) => {
+            try {
+              onToolCall?.({
+                tool: def.name,
+                requestId: callCtx.requestId,
+                status,
+                errorCode,
+                durationMs: Math.max(0, callCtx.clock.now() - started),
+                upstreamRequests: callCtx.budget.used,
+                argNames,
+              });
+            } catch {
+              // An observer never changes a tool result.
+            }
+          };
+          try {
+            if (def.write !== undefined) {
+              const out = await runWrite(
+                def,
+                parseInput(def, input),
+                callCtx,
+                writeRoundOf(server, sdk, sessionful),
+              );
+              observe('ok', null);
+              const waiting = 'resultType' in out;
+              measure(waiting ? 'input_required' : 'ok', null, started, callCtx.clock.now(), callCtx.budget);
+              return waiting ? out : toCallToolResult(out);
+            }
+            const out = await def.handler(parseInput(def, input), callCtx);
+            logger.debug('tool ok', { ms: callCtx.clock.now() - started, requests: callCtx.budget.used });
+            observe('ok', null);
+            measure('ok', null, started, callCtx.clock.now(), callCtx.budget);
+            return toCallToolResult(out);
+          } catch (error) {
+            const result = toToolErrorResult(error, callCtx.requestId, {
+              renderUntrusted: envelopeRenderer(newEnvelopeId(callCtx.random)),
+            });
+            const code = (result._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code ?? null;
+            logger.warn('tool error', { ms: callCtx.clock.now() - started, code, error });
+            observe('error', code);
+            measure('error', code ?? ErrorCode.Internal, started, callCtx.clock.now(), callCtx.budget);
+            return result;
+          }
+        };
+        if (tasks === undefined || sdk === undefined || !isTaskCapable(def) || !declaresTasksExtension(sdk))
+          return run(ctx);
+        // Arguments that are refused are refused at once: no task is made for them.
+        if (!def.inputSchema.safeParse(input ?? {}).success) return run(ctx);
+        try {
+          return await tasks.start(sdk, {
+            tool: def.name,
+            requestId: ctx.requestId,
+            argNames,
+            callBudget: ctx.budget.limit,
+            run: (control) => run(taskContext(ctx, control)) as Promise<CallToolResult>,
+          });
+        } catch (error) {
+          const result = toToolErrorResult(error, ctx.requestId);
+          const code = (result._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code ?? null;
+          ctx.logger
+            .child({ requestId: ctx.requestId, tool: def.name })
+            .warn('tool error', { ms: 0, code, error });
+          const refused = ctx.clock.now();
+          measure('error', code ?? ErrorCode.Internal, refused, refused, ctx.budget);
           try {
             onToolCall?.({
               tool: def.name,
               requestId: ctx.requestId,
-              status,
-              errorCode,
-              durationMs: Math.max(0, ctx.clock.now() - started),
-              upstreamRequests: ctx.budget.used,
+              status: 'error',
+              errorCode: code,
+              durationMs: 0,
+              upstreamRequests: 0,
               argNames,
             });
           } catch {
             // An observer never changes a tool result.
           }
-        };
-        try {
-          if (def.write !== undefined) {
-            const out = await runWrite(
-              def,
-              parseInput(def, input),
-              ctx,
-              writeRoundOf(server, sdk, sessionful),
-            );
-            observe('ok', null);
-            return 'resultType' in out ? out : toCallToolResult(out);
-          }
-          const out = await def.handler(parseInput(def, input), ctx);
-          logger.debug('tool ok', { ms: ctx.clock.now() - started, requests: ctx.budget.used });
-          observe('ok', null);
-          return toCallToolResult(out);
-        } catch (error) {
-          const result = toToolErrorResult(error, ctx.requestId, {
-            renderUntrusted: envelopeRenderer(newEnvelopeId(ctx.random)),
-          });
-          const code = (result._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code ?? null;
-          logger.warn('tool error', { ms: ctx.clock.now() - started, code, error });
-          observe('error', code);
           return result;
         }
       },
@@ -411,7 +521,7 @@ export function buildMcpServer({
     const shape = { ...schema.shape } as Record<string, z.ZodType>;
     const completers: Record<
       string,
-      (typed: string, context?: { arguments?: Record<string, string> }) => string[]
+      (typed: string, context?: { arguments?: Record<string, string> }) => string[] | Promise<string[]>
     > = {
       connection: (typed) => completeConnection(contextFor(), typed),
       shop: (typed, context) => completeShop(contextFor(), typed, context?.arguments?.['connection']),
@@ -419,10 +529,13 @@ export function buildMcpServer({
     for (const [name, complete] of Object.entries(completers)) {
       const field = shape[name];
       if (field === undefined) continue;
-      const audited = (typed: string, context?: { arguments?: Record<string, string> }): string[] => {
+      const audited = async (
+        typed: string,
+        context?: { arguments?: Record<string, string> },
+      ): Promise<string[]> => {
         const event = { method: 'completion/complete', prompt: promptId, argNames: [name] } as const;
         try {
-          const values = complete(typed, context);
+          const values = await complete(typed, context);
           observeProtocol({ ...event, status: 'ok', errorCode: null });
           return values;
         } catch (error) {
@@ -496,6 +609,14 @@ export function buildMcpServer({
       { title: res.title, description: res.description, mimeType: res.mimeType },
       async (uri: URL) => ({ contents: [{ uri: uri.href, mimeType: res.mimeType, text: res.text }] }),
     );
+  }
+  if (views) {
+    installViews(server, {
+      granted,
+      tools: parts.tools === 'all',
+      resources: parts.resources,
+      capabilitiesOf: (sdk) => clientCapabilitiesOf(server, sdk, sessionful),
+    });
   }
   return server;
 }

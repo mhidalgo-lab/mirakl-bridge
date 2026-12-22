@@ -13,6 +13,7 @@ import {
   MbError,
   newRequestId,
   noRedirects,
+  QueryCache,
   type QuotaStatus,
   type SharedServices,
   type ToolContext,
@@ -27,6 +28,14 @@ import type { AppDeps } from './deps.ts';
 export function createSharedServices(deps: AppDeps): SharedServices {
   return {
     fetch: noRedirects(deps.fetch),
+    ...(deps.config.cache === true
+      ? {
+          queryCache: new QueryCache({
+            clock: deps.clock,
+            ...(deps.sharedCache === undefined ? {} : { shared: deps.sharedCache }),
+          }),
+        }
+      : {}),
     limiters:
       deps.queueAcrossRequests === false ? UNQUEUED_LIMITERS : new LimiterPool(deps.config.concurrency),
     metadataCache: new TtlCache<unknown>({ max: 500, ttlMs: 10 * 60_000, clock: deps.clock }),
@@ -53,9 +62,9 @@ const STORAGE_RETRY_MS = 5_000;
  */
 function failClosed(gate: UpstreamGate, deps: AppDeps): UpstreamGate {
   return {
-    async enter(credentialId, operationCode, callerKey) {
+    async enter(credentialId, operationCode, callerKey, signal) {
       try {
-        return await gate.enter(credentialId, operationCode, callerKey);
+        return await gate.enter(credentialId, operationCode, callerKey, signal);
       } catch (error) {
         if (isMbError(error)) throw error;
         deps.logger.error('shared limits unavailable: refusing the upstream request', { error });

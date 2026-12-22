@@ -1,6 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 // P2-03 (sealing, rotation), P2-05 (tokens), P2-04 (resolver).
 export { credentialAad } from './aad.ts';
+// Configuration files (P8-05, ADR-0031).
+export {
+  CONFIG_KDF_ITERATIONS,
+  CONFIG_KDF_MAX_ITERATIONS,
+  CONFIG_KDF_NAME,
+  type FileKeys,
+  type FileProtection,
+  fileMac,
+  MAX_PASSPHRASE_LENGTH,
+  MIN_PASSPHRASE_LENGTH,
+  newFileKeys,
+  openFileKeys,
+  parseProtection,
+  passphraseProblem,
+  verifyFileMac,
+} from './config-file.ts';
 // Identity, sign-in state and sessions (P4-01, P4-02, ADR-0022).
 export {
   createCloudflareAccessProvider,

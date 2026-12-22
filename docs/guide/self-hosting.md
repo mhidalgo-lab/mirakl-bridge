@@ -289,6 +289,23 @@ connecting keep working, and `whoami` shows what is left (it is a tool call, so 
   call in flight.
 - A write takes two calls (preview, then the approved send) when the client asks you to approve.
 
+### Tasks (experimental)
+
+`MB_TASKS=true` lets clients that support MCP Tasks run the offer export and the composite reports in the background
+and poll for the result ([ADR-0030](../adr/0030-mcp-tasks.md); what a task is, in the
+[configuration guide](configuration.md#tasks-experimental)). On a team server:
+
+- A task is visible only to the person, device token and workspace that made it. Revoking the token, removing the grant
+  or disabling the user stops its work within seconds and hides its result; removing or replacing the Mirakl key it
+  started with stops its work too.
+- Results are kept sealed in the database for at most 15 minutes (longer only while the server is stopped) and are
+  never exported. A person may have 3 tasks
+  running and 20 recent ones; the server runs 8 at once.
+- Each task is one tool call for quotas and the audit (`tasks.create.<tool>`, then the call's row). Polling counts in
+  the per-device request limit.
+- Processes that share the database can all answer a poll; the work stays in the process that took the call, and a
+  restart fails it. Pass-through workspaces never use tasks.
+
 ### Erasing a person
 
 When someone leaves, or asks to be forgotten, an owner erases them. The command revokes their tokens, deletes their
@@ -555,6 +572,21 @@ call.
 There is no setting for these limits in this version (they are built-in defaults); `MB_CONCURRENCY`, `MB_CALL_BUDGET`
 and the `MB_LIMITS_*` values apply as for the local mode.
 
+`MB_CACHE=true` turns on the [query cache](configuration.md#query-cache) (off by default): people who use one stored
+credential then share its cached reference data, catalog model and shop list, each still limited to their grant.
+
+### Public tool catalogue
+
+`MB_PUBLIC_CATALOGUE=true` adds one endpoint, `/catalogue/mcp`, that needs **no token** and only lists: the read tools of
+the default groups, their prompts and the static references ([ADR-0032](../adr/0032-public-tool-catalogue.md)). It is
+for registries and directories that index a server by asking it for its tools. Every call is refused with a text that
+says how to connect. It holds no workspace, instance or credential information, asks Mirakl nothing and queries no
+database beyond the start. It does show anyone who can reach it that this is mirakl-bridge, and which release. It takes
+60 requests per address and 600 in total per minute, per server process. Behind a reverse proxy, set
+`MB_TRUSTED_PROXIES`, or clients are not told apart: a proxy on a loopback or private address leaves only the total,
+and one on a public address shares a single 60. Put the proxy's own rate limit in front of it too. Leave it off (the
+default) unless you want the server indexed: the path then answers like any unknown one.
+
 ## 13. Audit
 
 Every tool call, every refused sign-in, every limit refusal and every change made through the admin API leaves one row:
@@ -624,6 +656,58 @@ cp "$BACKUP" "$MB_DATABASE"
 mirakl-bridge serve
 mirakl-bridge admin credential validate operator
 ```
+
+### Configuration files
+
+A configuration file holds the **instances, shared credentials, workspaces (switches, groups, quotas) and grants**, for
+another deployment, a staging server or a second backup. It can be imported into a server that already has data. It
+never holds people, sign-in identities, sessions, tokens, OAuth clients, the audit log, pending writes, usage counters or
+anyone's personal key.
+
+| You want | Use |
+|---|---|
+| to restore this server as it was | the database backup above |
+| to move everything to a Cloudflare Worker (an empty D1) | `admin export` and `admin import-sql` ([cloudflare.md](cloudflare.md)) |
+| to copy the configuration into another, possibly used, `serve` database | `admin config export` and `admin config import` |
+
+Both commands work on the local database only (`MB_DATABASE` and `MB_MASTER_KEY`), not on a remote server or a Worker.
+
+<!-- check-guide -->
+```sh
+mkdir -p backups
+mirakl-bridge admin config export --out "backups/config-$(date +%F).json"
+mirakl-bridge admin config import --in "backups/config-$(date +%F).json"   # a dry run: nothing changes
+```
+
+By default the file holds **no secrets**. With them, each Mirakl key is sealed under a passphrase of at least 15
+characters, which is typed at a hidden prompt (`--passphrase-stdin`) or read from an environment variable
+(`--passphrase-env NAME`), never written on the command line. The target server seals them again under its own master
+key. A forgotten passphrase cannot be recovered.
+
+```sh
+mirakl-bridge admin config export --out config.json --include-secrets --passphrase-stdin
+# on the target server:
+mirakl-bridge admin config import --in config.json --passphrase-stdin            # review the list
+mirakl-bridge admin config import --in config.json --passphrase-stdin --apply    # make the changes
+```
+
+- **Records are matched by name** (instance and credential names, workspace slugs, a person's email). What exists is left
+  alone; `--update` changes it. An instance's addresses, and a workspace's instance, credential, mode and role, never
+  change by import.
+- **People are not created.** A grant for an email the target does not have is skipped and listed: add the person, then
+  import again.
+- **Without secrets**, a credential the target lacks is skipped with its stored workspaces: add it with
+  `admin credential add`, then import again (with `--allow-wider-access`, as those workspaces then use a key the server
+  has).
+- **The dry run shows everything:** each new record with its values, and old and new for each change. Read it.
+- **Switches** (writes, customer data, accounting, client approval) that the file would turn on are listed, and applied
+  only with `--allow-switches`.
+- **Wider access** is listed too and applied only with `--allow-wider-access`: more groups or shops, a higher or removed
+  quota, a new workspace on a key this server already has, and a new grant for all shops or on an existing workspace with
+  a stored key. So adding the missing person and importing again usually needs this flag.
+- **All or nothing**, and audited. If a record changes while the import runs, nothing is applied: run it again. Imported keys are not tried against their instance: run `admin credential validate`.
+- A file without a passphrase is not authenticated. Treat every configuration file as sensitive, and read the dry run of
+  a file you did not write yourself.
 
 ## 15. Master-key rotation
 
@@ -799,13 +883,20 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD` | Cloudflare Access sign-in | off |
 | `MB_LOGIN_ALLOW_DOMAINS` | email domains whose verified sign-ins become members automatically | none |
 | `MB_SESSION_IDLE_MINUTES`, `MB_SESSION_MAX_HOURS` | panel session limits | `30`, `12` |
+| `MB_BACKOFFICE_LINKS` | back-office path templates by role, for every workspace ([form and rules](configuration.md#back-office-links)) | none |
 | `MB_OAUTH` | `true` turns OAuth for MCP clients on (served only with at least one sign-in provider) | `false` |
 | `MB_OAUTH_CLIENT_HOSTS` | host names whose apps may identify themselves by address (`*.example.com` allowed); others are refused | any public host |
+| `MB_TASKS` | `true` offers MCP Tasks for the export and report tools (experimental, [ADR-0030](../adr/0030-mcp-tasks.md)) | `false` |
 | `MB_WRITES` | `true` lets the deployment offer write tools at all (experimental, [ADR-0024](../adr/0024-opt-in-writes.md)); no write tool is served unless the workspace, the grant and the device token allow it too | `false` |
 | `MB_WRITES_EXPERIMENTAL` | `true` accepts that writes are unverified on a real Mirakl instance; needed besides `MB_WRITES` while they are | `false` |
 | `MB_WRITE_LIMIT_GRANT` | approved writes per grant and day (1 to 1000) | `20` |
 | `MB_WRITE_LIMIT_DEPLOYMENT` | approved writes per server and day (1 to 10000) | `200` |
 | `MB_WRITE_PRICE_CHANGE_PCT` | a price change above this percentage needs its own confirmation (1 to 50) | `20` |
+| `MB_VIEWS` | `true` offers [views](configuration.md#views-mcp-apps) to clients that support MCP Apps over protocol revision 2026-07-28 | `false` |
+| `MB_OTEL` | `true` sends traces, metrics and logs about the server to your OTLP collector ([self-monitoring](observability.md)) | `false` |
+| `MB_OTEL_ENDPOINT`, `MB_OTEL_HEADERS` | the collector (`https`, or `http` on loopback) and its headers (secrets) | none |
+| `MB_OTEL_SIGNALS`, `MB_OTEL_TIMEOUT_MS`, `MB_OTEL_INTERVAL_MS`, `MB_OTEL_SERVICE_NAME` | which signals, export time limit and interval, service name | all, `5000`, `10000`, `mirakl-bridge` |
+| `MB_PUBLIC_CATALOGUE` | `true` serves the [public tool catalogue](#public-tool-catalogue) at `/catalogue/mcp`, without authentication | `false` |
 
 The sign-in settings are explained in the [admin panel guide](admin-panel.md#settings-reference), the OAuth settings in
 [Connecting with OAuth](oauth.md#settings).

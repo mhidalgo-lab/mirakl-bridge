@@ -4,6 +4,7 @@ import { ErrorCode, isMbError, MbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import { arr, num, obj, str } from '../../mirakl/normalize.ts';
 import { ACCOUNT, SHOP_DOCUMENTS, SHOPS } from '../../mirakl/operations.ts';
+import { linkParts } from '../../output/links.ts';
 import { shapeResult } from '../../output/result.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
 import {
@@ -150,6 +151,7 @@ export const getShop: ToolDefinition = defineTool({
       field,
       value: value === undefined ? 'unknown' : value,
     }));
+    const links = linkParts(conn, 'shop', [shopId]);
     return shapeResult(ctx, {
       summary: `Shop ${shopId ?? '(own shop)'} on ${where(conn)}${typeof shop['state'] === 'string' ? '' : ': state unknown'}${args.include_documents && !documentsUnavailable ? `; ${documents.length} document(s) on file` : ''}.`,
       notes: [
@@ -159,11 +161,13 @@ export const getShop: ToolDefinition = defineTool({
           : []),
         ...(documentsUnavailable ? [notEnabledNote('Shop documents')] : []),
         'Documents are metadata only; bank, billing and contact details are never shown.',
+        ...links.notes,
       ],
       format: args.format,
       blocks: [
         { source: 'shop', rows, columns: ['field', 'value'] },
         { source: 'shop documents', rows: documents, columns: DOCUMENT_COLUMNS },
+        ...links.blocks,
       ],
       structured: {
         connection: conn.name,
@@ -173,6 +177,7 @@ export const getShop: ToolDefinition = defineTool({
             ? { documents: [], documentsAvailable: false }
             : { documents, documentsAvailable: true }
           : {}),
+        ...links.structured,
       },
     });
   },
