@@ -200,7 +200,7 @@ describe('admin: secrets never come from argv', () => {
       /not both/,
     );
     expect((await cli([...base, '--secret-env', 'MISSING_VAR'], s.env)).err).toMatch(
-      /MISSING_VAR: that environment variable is not set/,
+      /the environment variable it names is not set/,
     );
     expect((await cli([...base, '--secret-env', OPERATOR_KEY], s.env)).err).toMatch(
       /takes the NAME of an environment variable/,
