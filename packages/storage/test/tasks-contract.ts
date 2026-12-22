@@ -17,6 +17,13 @@ export function describeTasksContract(name: string, make: () => Promise<StorageH
     let cleanup: (() => Promise<void>) | undefined;
     let owner: TaskOwner;
     let n = 0;
+    const credentials = new Map<string, string>();
+    /** What the process doing the work holds: the credential of the owner's workspace as the task started. */
+    const used = () => ({ id: credentials.get('harbor') as string, ct: sealed.ct });
+    const beat = (i: number, now: number, lease: number, ended = 'ended', message?: string) =>
+      s.tasks.beat(id(i), now, lease, used(), ended, message);
+    const completed = () =>
+      ({ status: 'completed', statusMessage: 'Finished.', result: sealed, credential: used() }) as const;
 
     beforeEach(async () => {
       const h = await make();
@@ -36,12 +43,26 @@ export function describeTasksContract(name: string, make: () => Promise<StorageH
         { name: slug, apiBase: `https://${slug}.example.test/api` },
         T0,
       );
+      const credential = await s.credentials.create(
+        {
+          id: `crd_${slug}`,
+          instanceId: instance.id,
+          name: slug,
+          role: 'seller',
+          authKind: 'api-key',
+          sealed,
+          hint: '…abcd',
+        },
+        T0,
+      );
+      credentials.set(slug, credential.id);
       const ws = await s.workspaces.create(
         {
           slug,
           name: slug,
-          mode: 'pass-through',
+          mode: 'stored',
           instanceId: instance.id,
+          credentialId: credential.id,
           role: 'seller',
           groups: ['core'],
           customerData: false,
@@ -106,7 +127,7 @@ export function describeTasksContract(name: string, make: () => Promise<StorageH
     it('of a cancel and a completion, and of two completions, exactly one wins', async () => {
       await create(1);
       await create(2);
-      const done = { status: 'completed', statusMessage: 'Finished.', result: sealed } as const;
+      const done = completed();
       const [cancelled, finished] = await Promise.all([
         s.tasks.cancel(id(1), owner, T0, 'Cancelled.', () => audit('tasks.cancel.list_offers')),
         s.tasks.finish(id(1), done, T0),
@@ -124,19 +145,17 @@ export function describeTasksContract(name: string, make: () => Promise<StorageH
       const state = (await get(2))?.status;
       expect(await s.tasks.cancel(id(2), owner, T0, 'x', () => audit('tasks.cancel.again'))).toBe('terminal');
       expect(await s.tasks.finish(id(2), done, T0)).toBe(false);
-      expect(await s.tasks.beat(id(2), T0, T0 + 15_000, 'ended')).toBe('settled');
+      expect(await beat(2, T0, T0 + 15_000)).toBe('settled');
       expect((await get(2))?.status).toBe(state);
       expect(await actions()).toEqual(before);
     });
 
     it('reports a lapsed lease as failed, once, and refuses a late completion', async () => {
       await create(1);
-      expect(await s.tasks.beat(id(1), T0 + 10_000, T0 + 25_000, 'ended', 'Reading.')).toBe('running');
+      expect(await beat(1, T0 + 10_000, T0 + 25_000, 'ended', 'Reading.')).toBe('running');
       expect((await get(1, owner, T0 + 20_000))?.statusMessage).toBe('Reading.');
-      expect(await s.tasks.beat(id(1), T0 + 30_000, T0 + 45_000, 'ended')).toBe('settled');
-      expect(
-        await s.tasks.finish(id(1), { status: 'completed', statusMessage: 'x', result: sealed }, T0 + 30_000),
-      ).toBe(false);
+      expect(await beat(1, T0 + 30_000, T0 + 45_000)).toBe('settled');
+      expect(await s.tasks.finish(id(1), completed(), T0 + 30_000)).toBe(false);
       const [a, b] = await Promise.all([get(1, owner, T0 + 30_000), get(1, owner, T0 + 30_000)]);
       expect([a?.status, b?.status]).toEqual(['failed', 'failed']);
       expect((await actions()).filter((x) => x === 'tasks.lost.list_offers')).toHaveLength(1);
@@ -147,12 +166,36 @@ export function describeTasksContract(name: string, make: () => Promise<StorageH
       if (what === 'token') await s.tokens.revoke(owner.tokenId, T0);
       if (what === 'grant') await s.grants.delete(owner.grantId, T0);
       if (what === 'user') await s.users.update(owner.userId, { disabledAt: T0 });
-      expect(
-        await s.tasks.finish(id(1), { status: 'completed', statusMessage: 'x', result: sealed }, T0),
-      ).toBe(false);
-      expect(await s.tasks.beat(id(1), T0, T0 + 15_000, 'Access ended.')).toBe('access-ended');
+      expect(await s.tasks.finish(id(1), completed(), T0)).toBe(false);
+      expect(await beat(1, T0, T0 + 15_000, 'Access ended.')).toBe('access-ended');
       expect((await get(1))?.status).toBe('failed');
       expect((await get(1))?.result).toBeUndefined();
+    });
+
+    it('ends the task when its credential gets another secret, not when the key is only re-wrapped', async () => {
+      await create(1);
+      const { id: credentialId } = used();
+      await s.credentials.updateSealed(credentialId, { ...sealed, kv: 2, dk: 'cmV3cmFwcGVk' });
+      expect(await beat(1, T0, T0 + 15_000)).toBe('running');
+      await s.credentials.updateSealed(credentialId, { ...sealed, ct: 'b3RoZXI' });
+      expect(await s.tasks.finish(id(1), completed(), T0)).toBe(false);
+      expect(await beat(1, T0, T0 + 15_000, 'Access ended.')).toBe('access-ended');
+      expect((await get(1))?.status).toBe('failed');
+    });
+
+    it('deletes the records of an erased person and of a deleted workspace, and no others', async () => {
+      const bo = await seedOwner('bo@example.test', 'pier');
+      const cy = await seedOwner('cy@example.test', 'quay');
+      await create(1);
+      await create(2, bo);
+      await create(3, cy);
+      await s.users.erase(owner.userId, T0);
+      expect(await get(1)).toBeUndefined();
+      await s.workspaces.delete(bo.workspaceId, T0);
+      expect(await get(2, bo)).toBeUndefined();
+      expect((await get(3, cy))?.status).toBe('working');
+      // Gone from the table, not only hidden: the purge of everything expired finds the last one alone.
+      expect(await s.tasks.purge(T0 + 600_000, 10)).toBe(1);
     });
 
     it('caps running and stored tasks per person, atomically', async () => {
@@ -176,7 +219,7 @@ export function describeTasksContract(name: string, make: () => Promise<StorageH
 
     it('expires and purges', async () => {
       await create(1);
-      await s.tasks.finish(id(1), { status: 'completed', statusMessage: 'x', result: sealed }, T0);
+      await s.tasks.finish(id(1), completed(), T0);
       expect((await get(1, owner, T0 + 599_999))?.result).toEqual(sealed);
       expect(await get(1, owner, T0 + 600_000)).toBeUndefined();
       expect(await s.tasks.purge(T0 + 600_000, 10)).toBe(1);

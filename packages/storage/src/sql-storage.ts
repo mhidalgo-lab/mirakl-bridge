@@ -383,7 +383,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       if ((await users.get(uid)) === undefined) notFound('user');
       // Every statement carries the same guard; none of them changes who is an enabled owner before the last one.
       const lastOwner = otherOwnerRemains(uid);
-      const [, , , , , erased] = await write(
+      const [, , , , , , erased] = await write(
         [
           {
             sql: `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND ${lastOwner.sql}`,
@@ -404,6 +404,11 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
           // Their personal keys (ADR-0022): the grants that pointed at them are gone, so the secrets go with the person.
           {
             sql: `DELETE FROM credentials WHERE user_id = ? AND ${lastOwner.sql}`,
+            params: [uid, ...lastOwner.params],
+          },
+          // Their task records and sealed results (ADR-0030).
+          {
+            sql: `DELETE FROM tasks WHERE user_id = ? AND ${lastOwner.sql}`,
             params: [uid, ...lastOwner.params],
           },
           patchSql(
@@ -937,6 +942,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
             params: [now, wid],
           },
           { sql: 'DELETE FROM grants WHERE workspace_id = ?', params: [wid] },
+          { sql: 'DELETE FROM tasks WHERE workspace_id = ?', params: [wid] },
           { sql: 'DELETE FROM workspaces WHERE id = ?', params: [wid] },
           // The personal keys of the deleted grants (ADR-0022): the keys of this instance that nothing points at now.
           orphanKeys(),

@@ -53,9 +53,9 @@ const STORAGE_RETRY_MS = 5_000;
  */
 function failClosed(gate: UpstreamGate, deps: AppDeps): UpstreamGate {
   return {
-    async enter(credentialId, operationCode, callerKey) {
+    async enter(credentialId, operationCode, callerKey, signal) {
       try {
-        return await gate.enter(credentialId, operationCode, callerKey);
+        return await gate.enter(credentialId, operationCode, callerKey, signal);
       } catch (error) {
         if (isMbError(error)) throw error;
         deps.logger.error('shared limits unavailable: refusing the upstream request', { error });

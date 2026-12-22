@@ -427,6 +427,9 @@ export function buildMcpServer({
         } catch (error) {
           const result = toToolErrorResult(error, ctx.requestId);
           const code = (result._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code ?? null;
+          ctx.logger
+            .child({ requestId: ctx.requestId, tool: def.name })
+            .warn('tool error', { ms: 0, code, error });
           try {
             onToolCall?.({
               tool: def.name,

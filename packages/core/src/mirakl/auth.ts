@@ -37,7 +37,12 @@ async function exchange(ctx: ToolContext, conn: Connection): Promise<{ token: st
   const url = tokenEndpoint(ctx, conn) as string;
   throwIfStopped(ctx.signal);
   // Exchanges are upstream requests too: paced and counted by the shared gate like any other (operation code AUTH).
-  const release = await ctx.services.upstreamGate?.enter(conn.credentialId, AUTH_OPERATION, ctx.callerKey);
+  const release = await ctx.services.upstreamGate?.enter(
+    conn.credentialId,
+    AUTH_OPERATION,
+    ctx.callerKey,
+    ctx.signal,
+  );
   try {
     return await exchangeOnce(ctx, conn, url);
   } finally {

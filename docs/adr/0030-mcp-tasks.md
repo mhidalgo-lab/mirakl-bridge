@@ -32,7 +32,9 @@ A tool error is a `completed` task whose result has `isError`; `failed` means th
 
 **Limits** (constants, not settings): at most 3 running tasks per person and 8 per process, 20 unexpired tasks per
 person, 5 minutes of work, 15 minutes from creation until the task and its result are gone, a result of at most 1 MiB.
-Polling hint 5 seconds. Over a cap the call answers `MB_RATE_LIMITED` and nothing runs. The call budget, the output
+Polling hint 5 seconds. A cancelled task counts against the
+running caps of its process until its work has stopped, and its waits for the credential's request slot and for the
+shared gate end at once. Over a cap the call answers `MB_RATE_LIMITED` and nothing runs. The call budget, the output
 caps, the shop scope and the upstream gate apply as for a plain call.
 
 **stdio** uses the SDK's in-memory store. Tasks end with the process; closing the pipe stops the work.
@@ -49,13 +51,15 @@ caps, the shop scope and the upstream gate apply as for a plain call.
   what the caller could reach (role, instance, credential, shop list, data switches, tools). Each `tasks/*` request
   authenticates and resolves access as any request does, and reads only a task matching all of them. Unknown, foreign,
   expired and out-of-scope ids get the same answer ("Task not found").
-- *Revocation during a run.* Each renewal checks, in the same statement, that the token is live, the user enabled and
-  the grant present; otherwise the work is aborted and the task failed. Work outlives a revocation by at most one
+- *Revocation during a run.* Each renewal checks, in the same statement, that the token is live, the user enabled, the
+  grant present and the credential the task started with still in use with the same secret (a re-wrap by key rotation
+  keeps it); otherwise the work is aborted and the task failed. Work outlives a revocation by at most one
   renewal (2 seconds), or 15 seconds if storage cannot be reached. A result is stored only while the access holds. A
   grant that was narrowed, not removed, does not stop running work; its result cannot be read.
 - *Results at rest* are sealed with the master key (envelope encryption as for credentials, bound to the record).
-  Expired rows are deleted when a task is created, every minute while `serve` runs with tasks, and by the ordinary
-  purge. Never exported. Key rotation does not re-wrap them: after the previous key is removed, a result sealed with it
+  Expired rows are deleted when a task is created, every minute while `serve` runs (with `MB_TASKS` off too), and by
+  the ordinary purge; a stopped server deletes nothing until it starts again. Erasing a person or deleting a workspace
+  deletes their rows at once. Never exported. Key rotation does not re-wrap them: after the previous key is removed, a result sealed with it
   reads as failed, and it would have expired within 15 minutes anyway.
 - *Pass-through workspaces* get no tasks: the caller's key is not kept beyond the request.
 

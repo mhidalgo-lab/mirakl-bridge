@@ -27,7 +27,7 @@ import {
   type TaskWork,
   timedSignal,
 } from '@mirakl-bridge/core';
-import type { NewAuditRecord, Storage, TaskOwner, TaskRecord } from '@mirakl-bridge/storage';
+import type { NewAuditRecord, Storage, TaskCredential, TaskOwner, TaskRecord } from '@mirakl-bridge/storage';
 import {
   type CreateTaskParams,
   type DetailedTask,
@@ -60,6 +60,8 @@ export interface HostedTasksDeps {
 /** What one request may do with tasks: who it is, and what to record about the work it starts. */
 export interface TaskRequest {
   readonly owner: TaskOwner;
+  /** The credential the request resolved: work stops once it is removed or replaced. */
+  readonly credential: TaskCredential;
   readonly audit: ToolAuditContext;
   readonly requestId: string;
 }
@@ -78,18 +80,14 @@ export class HostedTasks {
   readonly #running = new Map<string, AbortController>();
   readonly #work = new Set<Promise<void>>();
   #slots = 0;
+  /** Work of one person not finished yet, cancelled work included until it has really stopped. */
+  readonly #unfinished = new Map<string, number>();
 
   constructor(deps: HostedTasksDeps) {
     this.#deps = deps;
     this.#limits = { ...TASK_LIMITS, ...deps.limits };
     this.#heartbeatMs = deps.heartbeatMs ?? TASK_HEARTBEAT_MS;
     this.#leaseMs = deps.leaseMs ?? TASK_LEASE_MS;
-  }
-
-  /** Deletes expired records; the host calls it on a timer. */
-  async purge(): Promise<void> {
-    const max = 500;
-    while ((await this.#deps.storage.tasks.purge(this.#deps.clock.now(), max)) === max);
   }
 
   /** Stops every task of this process, records each as failed, and waits for that. */
@@ -122,8 +120,11 @@ export class HostedTasks {
       extension,
       start: async (sdk, w): Promise<TaskToolResult> => {
         if (this.#closing.signal.aborted) throw capError('closed');
+        const { userId } = request.owner;
+        // Storage counts `working` rows only; a cancelled task still holds its slot here until its work ends.
+        if ((this.#unfinished.get(userId) ?? 0) >= this.#limits.runningPerPerson) throw capError('running');
         if (this.#slots >= this.#limits.runningPerProcess) throw capError('process');
-        this.#slots++;
+        this.#take(userId, 1);
         work = w;
         let handle: TaskToolResult;
         try {
@@ -132,13 +133,13 @@ export class HostedTasks {
             pollIntervalMs: this.#limits.pollIntervalMs,
           });
         } catch (error) {
-          this.#slots--;
+          this.#take(userId, -1);
           throw error;
         }
         started = true;
         const id = created as string;
         const run: Promise<void> = this.#execute(request, id, w, onEnd).finally(() => {
-          this.#slots--;
+          this.#take(userId, -1);
           this.#running.delete(id);
           this.#work.delete(run);
         });
@@ -147,6 +148,13 @@ export class HostedTasks {
       },
     };
     return { hosting, started: () => started };
+  }
+
+  #take(userId: string, n: 1 | -1): void {
+    this.#slots += n;
+    const mine = (this.#unfinished.get(userId) ?? 0) + n;
+    if (mine > 0) this.#unfinished.set(userId, mine);
+    else this.#unfinished.delete(userId);
   }
 
   #row(request: TaskRequest, action: string, outcome: NewAuditRecord['outcome']): NewAuditRecord {
@@ -259,7 +267,14 @@ export class HostedTasks {
     const beat = async (message?: string): Promise<void> => {
       const now = clock.now();
       try {
-        const state = await storage.tasks.beat(id, now, now + this.#leaseMs, STATUS_ACCESS_ENDED, message);
+        const state = await storage.tasks.beat(
+          id,
+          now,
+          now + this.#leaseMs,
+          request.credential,
+          STATUS_ACCESS_ENDED,
+          message,
+        );
         if (state === 'running') renewed = now;
         else stop.abort();
       } catch (error) {
@@ -290,6 +305,7 @@ export class HostedTasks {
             status: 'completed',
             statusMessage: kept.isError === true ? STATUS_DONE_ERROR : STATUS_DONE,
             result: await seal(keyring, JSON.stringify(kept), aad, random),
+            credential: request.credential,
           },
           now,
         );

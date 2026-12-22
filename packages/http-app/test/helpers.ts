@@ -54,7 +54,7 @@ export interface Harness {
 export interface SeedOptions {
   readonly slug?: string;
   readonly role?: 'operator' | 'seller';
-  readonly mode?: 'stored' | 'pass-through';
+  readonly mode?: 'stored' | 'pass-through' | 'personal';
   readonly groups?: readonly string[];
   readonly grantGroups?: readonly string[];
   readonly customerData?: boolean;

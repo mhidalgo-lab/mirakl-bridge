@@ -296,8 +296,10 @@ and poll for the result ([ADR-0030](../adr/0030-mcp-tasks.md); what a task is, i
 [configuration guide](configuration.md#tasks-experimental)). On a team server:
 
 - A task is visible only to the person, device token and workspace that made it. Revoking the token, removing the grant
-  or disabling the user stops its work within seconds and hides its result.
-- Results are kept sealed in the database for at most 15 minutes and are never exported. A person may have 3 tasks
+  or disabling the user stops its work within seconds and hides its result; removing or replacing the Mirakl key it
+  started with stops its work too.
+- Results are kept sealed in the database for at most 15 minutes (longer only while the server is stopped) and are
+  never exported. A person may have 3 tasks
   running and 20 recent ones; the server runs 8 at once.
 - Each task is one tool call for quotas and the audit (`tasks.create.<tool>`, then the call's row). Polling counts in
   the per-device request limit.

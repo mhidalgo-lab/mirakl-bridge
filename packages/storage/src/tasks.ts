@@ -49,18 +49,27 @@ export interface TaskCaps {
   readonly stored: number;
 }
 
-export interface TaskEnd {
-  readonly status: 'completed' | 'failed';
-  readonly statusMessage: string;
-  readonly result?: SealedSecret;
+/**
+ * The Mirakl credential a running task reads with: its id and the ciphertext of the secret it started with. The process
+ * doing the work holds it; it is not stored. A replaced secret has a new ciphertext, a re-wrapped one (rekey) keeps it.
+ */
+export interface TaskCredential {
+  readonly id: string;
+  readonly ct: string;
 }
+
+/** A result is only stored with the credential it was read with, to check it is still the one in use. */
+export type TaskEnd = { readonly statusMessage: string } & (
+  | { readonly status: 'completed'; readonly result: SealedSecret; readonly credential: TaskCredential }
+  | { readonly status: 'failed' }
+);
 
 export type TaskBeat =
   /** The lease was renewed. */
   | 'running'
   /** The task is no longer running (cancelled, failed, expired): stop the work. */
   | 'settled'
-  /** The token, grant or user behind it is gone, revoked or disabled: the task was failed now. */
+  /** The token, grant, user or credential behind it is gone, revoked, disabled or replaced: the task was failed now. */
   | 'access-ended';
 
 export interface TaskStoreRecords {
@@ -85,6 +94,7 @@ export interface TaskStoreRecords {
     id: string,
     now: number,
     leaseExpiresAt: number,
+    credential: TaskCredential,
     accessEndedMessage: string,
     message?: string,
   ): Promise<TaskBeat>;
@@ -110,11 +120,18 @@ export const taskPurgeStatement = (now: number, max: number): SqlStatement => ({
   params: [now, max],
 });
 
-/** The token, user and grant of the row still allow its work. One parameter: now. */
-const ACCESS_HOLDS = `EXISTS (SELECT 1 FROM tokens t, users u, grants g
+/**
+ * The token, user, grant and credential still allow the work of the row. Parameters: {@link accessParams}. The
+ * credential must be the one the workspace (or, on a personal workspace, the grant) uses now, with the same secret.
+ */
+const ACCESS_HOLDS = `EXISTS (SELECT 1 FROM tokens t, users u, grants g, workspaces w, credentials c
   WHERE t.id = tasks.token_id AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?)
   AND u.id = tasks.user_id AND t.user_id = u.id AND u.disabled_at IS NULL
-  AND g.id = tasks.grant_id AND g.user_id = u.id AND g.workspace_id = tasks.workspace_id)`;
+  AND g.id = tasks.grant_id AND g.user_id = u.id AND g.workspace_id = tasks.workspace_id AND w.id = g.workspace_id
+  AND c.id = ? AND json_extract(c.sealed, '$.ct') = ?
+  AND c.id = CASE WHEN w.mode = 'personal' THEN g.credential_id ELSE w.credential_id END)`;
+
+const accessParams = (now: number, c: TaskCredential): SqlValue[] => [now, c.id, c.ct];
 
 const COLUMNS =
   'id, user_id, token_id, workspace_id, grant_id, scope, tool, status, status_message, created_at, updated_at, expires_at, lease_expires_at, result';
@@ -214,18 +231,27 @@ export function createTaskRecords(
       return read(id, owner, now);
     },
 
-    async beat(id, now, leaseExpiresAt, accessEndedMessage, message) {
+    async beat(id, now, leaseExpiresAt, credential, accessEndedMessage, message) {
       const [renewed, ended] = await driver.batch([
         {
           sql: `UPDATE tasks SET lease_expires_at = ?, updated_at = CASE WHEN ? IS NULL THEN updated_at ELSE ? END,
               status_message = COALESCE(?, status_message)
             WHERE id = ? AND status = 'working' AND lease_expires_at > ? AND expires_at > ? AND ${ACCESS_HOLDS}`,
-          params: [leaseExpiresAt, message ?? null, now, message ?? null, id, now, now, now],
+          params: [
+            leaseExpiresAt,
+            message ?? null,
+            now,
+            message ?? null,
+            id,
+            now,
+            now,
+            ...accessParams(now, credential),
+          ],
         },
         {
           sql: `UPDATE tasks SET status = 'failed', status_message = ?, updated_at = ?
             WHERE id = ? AND status = 'working' AND NOT ${ACCESS_HOLDS}`,
-          params: [accessEndedMessage, now, id, now],
+          params: [accessEndedMessage, now, id, ...accessParams(now, credential)],
         },
       ]);
       if ((renewed?.changes ?? 0) > 0) return 'running';
@@ -233,19 +259,19 @@ export function createTaskRecords(
     },
 
     async finish(id, end, now) {
-      const withResult = end.result !== undefined;
+      const done = end.status === 'completed' ? end : undefined;
       const res = await driver.run({
         sql: `UPDATE tasks SET status = ?, status_message = ?, result = ?, updated_at = ?
-          WHERE id = ? AND status = 'working' AND lease_expires_at > ? AND expires_at > ?${withResult ? ` AND ${ACCESS_HOLDS}` : ''}`,
+          WHERE id = ? AND status = 'working' AND lease_expires_at > ? AND expires_at > ?${done ? ` AND ${ACCESS_HOLDS}` : ''}`,
         params: [
           end.status,
           end.statusMessage,
-          withResult ? JSON.stringify(end.result) : null,
+          done ? JSON.stringify(done.result) : null,
           now,
           id,
           now,
           now,
-          ...(withResult ? [now] : []),
+          ...(done ? accessParams(now, done.credential) : []),
         ],
       });
       return res.changes > 0;

@@ -400,8 +400,10 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     // Tasks (ADR-0030): bound to this person, token, grant, workspace and what the caller can reach right now. Never
     // for pass-through workspaces, whose key is not kept beyond the request.
     let taskEnded: ToolCallEvent | undefined;
+    // A pass-through workspace has no stored credential.
+    const stored = passThrough ? undefined : row.credential;
     const tasks =
-      deps.tasks === undefined || passThrough
+      deps.tasks === undefined || stored === undefined
         ? undefined
         : deps.tasks.forRequest(
             {
@@ -412,6 +414,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
                 grantId: row.grant.id,
                 scope: await taskScope(access, tools),
               },
+              credential: { id: stored.id, ct: stored.sealed.ct },
               audit: access,
               requestId,
             },

@@ -16,6 +16,8 @@ const PURGE_EVERY_MS = 6 * 60 * 60 * 1000;
 const SHUTDOWN_GRACE_MS = 10_000;
 /** Expired task results are deleted this often (ADR-0030). */
 const TASK_PURGE_EVERY_MS = 60_000;
+/** Rows one tick deletes at most: more than a minute of new tasks can make. */
+const TASK_PURGE_BATCH = 500;
 
 export interface ServeHandle {
   readonly host: string;
@@ -113,14 +115,15 @@ export async function startServe(env: Env, options: ServeOptions = {}): Promise<
     await purge();
     const timer = setInterval(() => void purge(), PURGE_EVERY_MS);
     timer.unref();
-    const taskTimer =
-      tasks === undefined
-        ? undefined
-        : setInterval(
-            () => void tasks.purge().catch((error) => logger.error('task purge failed', { error })),
-            TASK_PURGE_EVERY_MS,
-          );
-    taskTimer?.unref();
+    // With MB_TASKS off too: results made while it was on still leave after their 15 minutes.
+    const taskTimer = setInterval(
+      () =>
+        void storage.tasks
+          .purge(deps.clock.now(), TASK_PURGE_BATCH)
+          .catch((error) => logger.error('task purge failed', { error })),
+      TASK_PURGE_EVERY_MS,
+    );
+    taskTimer.unref();
 
     logger.info('serving', {
       listen: `${config.listen.host}:${port}`,

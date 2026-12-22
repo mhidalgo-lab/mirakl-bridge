@@ -25,7 +25,8 @@ export const webCryptoRandom: Random = Object.freeze({
 });
 
 export interface Limiter {
-  run<T>(task: () => Promise<T>): Promise<T>;
+  /** `signal`: a call still waiting for a slot gives it up (with the time-limit error) when this fires. */
+  run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T>;
 }
 
 /** Where a call finds the in-process limiter of a credential (`LimiterPool`, or `UNQUEUED_LIMITERS` on Workers). */
@@ -117,7 +118,13 @@ export interface UpstreamGate {
    * `callerKey` (optional) names who is asking, for a fair share of the credential's window among callers
    * (`ToolContext.callerKey`). Absent: only the per-credential limits apply.
    */
-  enter(credentialId: string, operationCode: string, callerKey?: string): Promise<() => Promise<void>>;
+  enter(
+    credentialId: string,
+    operationCode: string,
+    callerKey?: string,
+    /** A wait ends with the time-limit error when this fires. */
+    signal?: AbortSignal,
+  ): Promise<() => Promise<void>>;
   backoff(credentialId: string, operationCode: string, retryAfterMs: number | undefined): Promise<void>;
 }
 

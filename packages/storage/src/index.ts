@@ -28,6 +28,7 @@ export type {
   NewTaskRecord,
   TaskBeat,
   TaskCaps,
+  TaskCredential,
   TaskEnd,
   TaskOwner,
   TaskRecord,
