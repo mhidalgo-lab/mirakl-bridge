@@ -2,7 +2,16 @@
 // What the host (the `serve` command on Node, the Worker in Phase 3) hands the app. The app keeps no module state:
 // everything a request needs comes from here or from storage (ADR-0005, AGENTS.md rule 3).
 import type { IdentityConfig, Keyring } from '@mirakl-bridge/auth';
-import type { Clock, FetchLike, GatePolicy, GateStore, Limits, Logger, Random } from '@mirakl-bridge/core';
+import type {
+  Clock,
+  FetchLike,
+  GatePolicy,
+  GateStore,
+  Limits,
+  Logger,
+  Random,
+  RoleBackofficeLinks,
+} from '@mirakl-bridge/core';
 import type { Storage } from '@mirakl-bridge/storage';
 import type { AuthPages } from './panel/pages.ts';
 
@@ -52,6 +61,8 @@ export interface AppConfig {
    * Absent: off.
    */
   readonly oauth?: OAuthConfig;
+  /** `MB_BACKOFFICE_LINKS` (ADR-0026): back-office path templates by role, for every workspace. Absent: no links. */
+  readonly backofficeLinks?: RoleBackofficeLinks;
   /** Opt-in writes (ADR-0024). Absent: off, with the default limits. */
   readonly writes?: WritesConfig;
 }

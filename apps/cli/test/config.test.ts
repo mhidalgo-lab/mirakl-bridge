@@ -42,6 +42,43 @@ describe('loadConfig (env)', () => {
     expect(ready(loadConfig({ ...SELLER, MB_ROLE: 'operator' })).connections[0]?.role).toBe('operator');
   });
 
+  it('takes back-office link templates for the connection role from MB_BACKOFFICE_LINKS (ADR-0026)', () => {
+    expect(ready(loadConfig(SELLER)).connections[0]?.backofficeLinks).toBeUndefined();
+    const MB_BACKOFFICE_LINKS = '{"seller":{"order":"/s/{order_id}"},"operator":{"order":"/o/{order_id}"}}';
+    for (const [env, path] of [
+      [SELLER, '/s/{order_id}'],
+      [OPERATOR, '/o/{order_id}'],
+    ] as const)
+      expect(ready(loadConfig({ ...env, MB_BACKOFFICE_LINKS })).connections[0]?.backofficeLinks).toEqual({
+        order: path,
+      });
+    expect(() =>
+      loadConfig({ ...SELLER, MB_BACKOFFICE_LINKS: '{"seller":{"order":"https://x.example/{order_id}"}}' }),
+    ).toThrow(/MB_BACKOFFICE_LINKS\.seller\.order/);
+  });
+
+  it('takes backofficeLinks per connection in MB_CONFIG and refuses the variable there (ADR-0026)', () => {
+    const env = { SHOP_KEY: 'mb-test-shop-key-0001' };
+    const file = (template: string) =>
+      [
+        'connections:',
+        '  shop:',
+        '    url: https://harbor-lane.mirakl.net',
+        '    apiKey: ${SHOP_KEY}',
+        '    backofficeLinks:',
+        `      offer: "${template}"`,
+      ].join('\n');
+    expect(parseConfigFile(file('/f/{offer_id}'), env).connections[0]?.backofficeLinks).toEqual({
+      offer: '/f/{offer_id}',
+    });
+    expect(() => parseConfigFile(file('//evil.example/{offer_id}'), env)).toThrow(
+      /connections\.shop\.backofficeLinks\.offer/,
+    );
+    expect(() =>
+      loadConfig({ MB_CONFIG: '/nowhere.yaml', MB_BACKOFFICE_LINKS: '{}' }, () => file('/f/{offer_id}')),
+    ).toThrow(/MB_BACKOFFICE_LINKS would be ignored/);
+  });
+
   it('keeps customer data off unless MB_CUSTOMER_DATA turns it on', () => {
     expect(ready(loadConfig(SELLER)).connections[0]?.customerData).toBeUndefined();
     expect(ready(loadConfig({ ...SELLER, MB_CUSTOMER_DATA: 'true' })).connections[0]?.customerData).toBe(

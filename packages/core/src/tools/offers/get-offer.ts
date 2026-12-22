@@ -4,6 +4,7 @@ import { ErrorCode, isMbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import { OFFER_COLUMNS, obj, offerRow, scalarRows } from '../../mirakl/normalize.ts';
 import { OFFER } from '../../mirakl/operations.ts';
+import { linkParts } from '../../output/links.ts';
 import { shapeResult } from '../../output/result.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
 import {
@@ -52,14 +53,17 @@ export const getOffer: ToolDefinition = defineTool({
     assertShopGranted(conn, row.shop_id, 'offer');
     const notes: string[] = [];
     if (row.active === false) notes.push('The offer is inactive: see inactivity_reasons in the offer block.');
+    const links = linkParts(conn, 'offer', [args.offer_id]);
+    notes.push(...links.notes);
     return shapeResult(ctx, {
       summary: `Offer ${args.offer_id} on ${where(conn)}${row.active === undefined ? '' : row.active ? ': active' : ': inactive'}.`,
       notes,
       blocks: [
         { source: 'offer', rows: [row], columns: OFFER_COLUMNS, format: 'json' },
         { source: 'offer fields', rows: scalarRows(offer), columns: ['field', 'value'] },
+        ...links.blocks,
       ],
-      structured: { connection: conn.name, offer: row, fields: scalarRows(offer) },
+      structured: { connection: conn.name, offer: row, fields: scalarRows(offer), ...links.structured },
     });
   },
 });
