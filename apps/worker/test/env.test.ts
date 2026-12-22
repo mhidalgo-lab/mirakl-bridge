@@ -6,6 +6,12 @@ const KEY = 'v1:Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5';
 const base = { MB_PUBLIC_URL: 'https://bridge.example.test', MB_MASTER_KEY: KEY };
 
 describe('parseWorkerEnv', () => {
+  it('keeps MCP Apps views off unless MB_VIEWS is true (ADR-0033)', () => {
+    expect(parseWorkerEnv(base).app.views).toBe(false);
+    expect(parseWorkerEnv({ ...base, MB_VIEWS: true }).app.views).toBe(true);
+    expect(() => parseWorkerEnv({ ...base, MB_VIEWS: 'maybe' })).toThrow(WorkerConfigError);
+  });
+
   it('keeps the public catalogue off unless MB_PUBLIC_CATALOGUE is true (ADR-0032)', () => {
     expect(parseWorkerEnv(base).app.publicCatalogue).toBe(false);
     expect(parseWorkerEnv({ ...base, MB_PUBLIC_CATALOGUE: 'true' }).app.publicCatalogue).toBe(true);

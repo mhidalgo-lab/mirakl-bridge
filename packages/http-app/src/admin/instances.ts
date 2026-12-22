@@ -9,28 +9,28 @@ import {
 } from '@mirakl-bridge/core';
 import type { InstanceRecord } from '@mirakl-bridge/storage';
 import type { z } from 'zod';
+import type { AppDeps } from '../deps.ts';
 import { listBody, pageRequest, type Router } from './api.ts';
 import { ApiError, invalid, notFound } from './errors.ts';
 import type { OpContext } from './ops.ts';
 import { InstanceCreate, PageQuery } from './schemas.ts';
 
-/** Creates an instance (owner only). The server's URL policy applies to the address. */
-export async function createInstance(
-  q: OpContext,
-  body: z.output<typeof InstanceCreate>,
-): Promise<InstanceRecord> {
-  const { storage, config, resolvesToPrivate } = q.deps;
-  q.requireOwner('create instances');
+/**
+ * The server's URL policy for a new instance address, including what a custom domain resolves to. Returns the
+ * normalised address; refuses with an `ApiError` that never echoes it.
+ */
+export async function checkInstanceAddress(deps: AppDeps, typedBase: string): Promise<string> {
+  const { config, resolvesToPrivate } = deps;
   // Normalising rebuilds the URL from scheme, host and path, which would silently drop credentials, a query or a
   // fragment: refuse them as typed instead.
   try {
-    const typed = new URL(body.apiBase);
+    const typed = new URL(typedBase);
     if (typed.username !== '' || typed.password !== '' || typed.search !== '' || typed.hash !== '')
       throw invalid('apiBase', 'the instance URL must not contain credentials, a query or a fragment');
   } catch (e) {
     if (e instanceof ApiError) throw e;
   }
-  const apiBase = normaliseApiBase(body.apiBase);
+  const apiBase = normaliseApiBase(typedBase);
   const problems = serverInstanceProblems(apiBase, {
     allowedDomains: config.allowedInstanceDomains,
     allowPrivateAddresses: config.allowPrivateAddresses,
@@ -63,6 +63,17 @@ export async function createInstance(
         );
     }
   }
+  return apiBase;
+}
+
+/** Creates an instance (owner only). The server's URL policy applies to the address. */
+export async function createInstance(
+  q: OpContext,
+  body: z.output<typeof InstanceCreate>,
+): Promise<InstanceRecord> {
+  const { storage } = q.deps;
+  q.requireOwner('create instances');
+  const apiBase = await checkInstanceAddress(q.deps, body.apiBase);
 
   if (body.environment !== undefined && body.tokenUrl !== undefined)
     throw invalid('tokenUrl', 'send either environment or tokenUrl, not both');

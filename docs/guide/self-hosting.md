@@ -657,6 +657,58 @@ mirakl-bridge serve
 mirakl-bridge admin credential validate operator
 ```
 
+### Configuration files
+
+A configuration file holds the **instances, shared credentials, workspaces (switches, groups, quotas) and grants**, for
+another deployment, a staging server or a second backup. It can be imported into a server that already has data. It
+never holds people, sign-in identities, sessions, tokens, OAuth clients, the audit log, pending writes, usage counters or
+anyone's personal key.
+
+| You want | Use |
+|---|---|
+| to restore this server as it was | the database backup above |
+| to move everything to a Cloudflare Worker (an empty D1) | `admin export` and `admin import-sql` ([cloudflare.md](cloudflare.md)) |
+| to copy the configuration into another, possibly used, `serve` database | `admin config export` and `admin config import` |
+
+Both commands work on the local database only (`MB_DATABASE` and `MB_MASTER_KEY`), not on a remote server or a Worker.
+
+<!-- check-guide -->
+```sh
+mkdir -p backups
+mirakl-bridge admin config export --out "backups/config-$(date +%F).json"
+mirakl-bridge admin config import --in "backups/config-$(date +%F).json"   # a dry run: nothing changes
+```
+
+By default the file holds **no secrets**. With them, each Mirakl key is sealed under a passphrase of at least 15
+characters, which is typed at a hidden prompt (`--passphrase-stdin`) or read from an environment variable
+(`--passphrase-env NAME`), never written on the command line. The target server seals them again under its own master
+key. A forgotten passphrase cannot be recovered.
+
+```sh
+mirakl-bridge admin config export --out config.json --include-secrets --passphrase-stdin
+# on the target server:
+mirakl-bridge admin config import --in config.json --passphrase-stdin            # review the list
+mirakl-bridge admin config import --in config.json --passphrase-stdin --apply    # make the changes
+```
+
+- **Records are matched by name** (instance and credential names, workspace slugs, a person's email). What exists is left
+  alone; `--update` changes it. An instance's addresses, and a workspace's instance, credential, mode and role, never
+  change by import.
+- **People are not created.** A grant for an email the target does not have is skipped and listed: add the person, then
+  import again.
+- **Without secrets**, a credential the target lacks is skipped with its stored workspaces: add it with
+  `admin credential add`, then import again (with `--allow-wider-access`, as those workspaces then use a key the server
+  has).
+- **The dry run shows everything:** each new record with its values, and old and new for each change. Read it.
+- **Switches** (writes, customer data, accounting, client approval) that the file would turn on are listed, and applied
+  only with `--allow-switches`.
+- **Wider access** is listed too and applied only with `--allow-wider-access`: more groups or shops, a higher or removed
+  quota, a new workspace on a key this server already has, and a new grant for all shops or on an existing workspace with
+  a stored key. So adding the missing person and importing again usually needs this flag.
+- **All or nothing**, and audited. If a record changes while the import runs, nothing is applied: run it again. Imported keys are not tried against their instance: run `admin credential validate`.
+- A file without a passphrase is not authenticated. Treat every configuration file as sensitive, and read the dry run of
+  a file you did not write yourself.
+
 ## 15. Master-key rotation
 
 Rotate the master key on a schedule you set, and at once if it may have been exposed. The credentials' own secrets are
@@ -840,6 +892,7 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_WRITE_LIMIT_GRANT` | approved writes per grant and day (1 to 1000) | `20` |
 | `MB_WRITE_LIMIT_DEPLOYMENT` | approved writes per server and day (1 to 10000) | `200` |
 | `MB_WRITE_PRICE_CHANGE_PCT` | a price change above this percentage needs its own confirmation (1 to 50) | `20` |
+| `MB_VIEWS` | `true` offers [views](configuration.md#views-mcp-apps) to clients that support MCP Apps over protocol revision 2026-07-28 | `false` |
 | `MB_OTEL` | `true` sends traces, metrics and logs about the server to your OTLP collector ([self-monitoring](observability.md)) | `false` |
 | `MB_OTEL_ENDPOINT`, `MB_OTEL_HEADERS` | the collector (`https`, or `http` on loopback) and its headers (secrets) | none |
 | `MB_OTEL_SIGNALS`, `MB_OTEL_TIMEOUT_MS`, `MB_OTEL_INTERVAL_MS`, `MB_OTEL_SERVICE_NAME` | which signals, export time limit and interval, service name | all, `5000`, `10000`, `mirakl-bridge` |

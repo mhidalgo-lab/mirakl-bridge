@@ -9,6 +9,7 @@ import { adminLogger, loadKeys, openRuntime } from '../serve/boot.ts';
 import { parseServeEnv } from '../serve/env.ts';
 import { type FlagSpec, parseFlags, rejectSecretFlags, UsageError } from './args.ts';
 import { COMMANDS, type Ctx, parseCommand } from './commands.ts';
+import { configCommand } from './config-transfer.ts';
 import { exportCommand, importSqlCommand } from './migrate.ts';
 import { readSecret, type TtyLike } from './secret.ts';
 import { ApiFailure, chooseTarget, openTransport, remoteOrigin } from './transport.ts';
@@ -37,6 +38,11 @@ Setup (local only):
   export --out FILE [--skip-audit] [--force]            Export this database (MB_DATABASE) for a move to a Worker (docs/guide/cloudflare.md)
   import-sql --in FILE --out FILE [--target-key-file F] Re-wrap an export's secrets under the Worker's key (MB_TARGET_MASTER_KEY)
                                                         and write the SQL for "wrangler d1 execute --file"
+  config export --out FILE [--include-secrets (--passphrase-stdin | --passphrase-env NAME)] [--force]
+                                                        Write instances, credentials, workspaces and grants to a file
+  config import --in FILE [--apply] [--update] [--allow-switches] [--allow-wider-access]
+                [--passphrase-stdin | --passphrase-env NAME]
+                                                        Merge such a file into this database (a dry run without --apply)
   key generate [--version N]                            Print a new MB_MASTER_KEY value
   key rotate                                            Re-wrap stored secrets under MB_MASTER_KEY (old keys in MB_MASTER_KEY_PREVIOUS)
 
@@ -312,7 +318,7 @@ function unknownCommand(first: string | undefined, second: string | undefined): 
   const resources = [...new Set(Object.keys(COMMANDS).map((n) => n.split(' ')[0]))];
   const known = (name: string | undefined): boolean => name !== undefined && resources.includes(name);
   if (!known(first))
-    return `Unknown resource. Resources: ${[...new Set([...resources, 'init', 'setup-code', 'key', 'export', 'import-sql'])].join(', ')}.`;
+    return `Unknown resource. Resources: ${[...new Set([...resources, 'init', 'setup-code', 'key', 'config', 'export', 'import-sql'])].join(', ')}.`;
   const verbs = Object.keys(COMMANDS)
     .filter((n) => n.startsWith(`${first} `))
     .map((n) => n.split(' ')[1]);
@@ -331,6 +337,7 @@ export async function runAdmin(args: readonly string[], io: AdminIo): Promise<nu
     if (first === 'setup-code') return await setupCode(io, args.slice(1));
     if (first === 'key' && second === 'generate') return keyGenerate(io, args.slice(2));
     if (first === 'key' && second === 'rotate') return await keyRotate(io, args.slice(2));
+    if (first === 'config') return await configCommand(io, args.slice(1));
     if (first === 'export') return await exportCommand(io, args.slice(1));
     if (first === 'import-sql') return await importSqlCommand(io, args.slice(1));
     const found = parseCommand(args);
