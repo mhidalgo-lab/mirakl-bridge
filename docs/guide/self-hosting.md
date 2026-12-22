@@ -289,6 +289,23 @@ connecting keep working, and `whoami` shows what is left (it is a tool call, so 
   call in flight.
 - A write takes two calls (preview, then the approved send) when the client asks you to approve.
 
+### Tasks (experimental)
+
+`MB_TASKS=true` lets clients that support MCP Tasks run the offer export and the composite reports in the background
+and poll for the result ([ADR-0030](../adr/0030-mcp-tasks.md); what a task is, in the
+[configuration guide](configuration.md#tasks-experimental)). On a team server:
+
+- A task is visible only to the person, device token and workspace that made it. Revoking the token, removing the grant
+  or disabling the user stops its work within seconds and hides its result; removing or replacing the Mirakl key it
+  started with stops its work too.
+- Results are kept sealed in the database for at most 15 minutes (longer only while the server is stopped) and are
+  never exported. A person may have 3 tasks
+  running and 20 recent ones; the server runs 8 at once.
+- Each task is one tool call for quotas and the audit (`tasks.create.<tool>`, then the call's row). Polling counts in
+  the per-device request limit.
+- Processes that share the database can all answer a poll; the work stays in the process that took the call, and a
+  restart fails it. Pass-through workspaces never use tasks.
+
 ### Erasing a person
 
 When someone leaves, or asks to be forgotten, an owner erases them. The command revokes their tokens, deletes their
@@ -805,6 +822,7 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_BACKOFFICE_LINKS` | back-office path templates by role, for every workspace ([form and rules](configuration.md#back-office-links)) | none |
 | `MB_OAUTH` | `true` turns OAuth for MCP clients on (served only with at least one sign-in provider) | `false` |
 | `MB_OAUTH_CLIENT_HOSTS` | host names whose apps may identify themselves by address (`*.example.com` allowed); others are refused | any public host |
+| `MB_TASKS` | `true` offers MCP Tasks for the export and report tools (experimental, [ADR-0030](../adr/0030-mcp-tasks.md)) | `false` |
 | `MB_WRITES` | `true` lets the deployment offer write tools at all (experimental, [ADR-0024](../adr/0024-opt-in-writes.md)); no write tool is served unless the workspace, the grant and the device token allow it too | `false` |
 | `MB_WRITES_EXPERIMENTAL` | `true` accepts that writes are unverified on a real Mirakl instance; needed besides `MB_WRITES` while they are | `false` |
 | `MB_WRITE_LIMIT_GRANT` | approved writes per grant and day (1 to 1000) | `20` |

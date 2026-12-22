@@ -13,6 +13,7 @@
 import type { Clock, UpstreamGate } from '../context.ts';
 import { ErrorCode, MbError } from '../errors.ts';
 import { DEFAULT_CONCURRENCY, MAX_CONCURRENCY } from './limiter.ts';
+import { throwIfStopped, waitUnlessStopped } from './read.ts';
 
 export interface GateWindowHit {
   readonly allowed: boolean;
@@ -140,7 +141,8 @@ export function createUpstreamGate(rootStore: GateStore, policy: GatePolicy, clo
   const sleep = policy.sleep ?? sleepTimer;
 
   return {
-    async enter(credentialId, operationCode, callerKey) {
+    async enter(credentialId, operationCode, callerKey, signal) {
+      const pause = (ms: number) => waitUnlessStopped(sleep, ms, signal);
       const store = rootStore.forCredential?.(credentialId) ?? rootStore;
       const pacing = policy.operationPacing?.[operationCode] ?? defaultPacing;
       const deadline = clock.now() + maxWaitMs;
@@ -153,6 +155,7 @@ export function createUpstreamGate(rootStore: GateStore, policy: GatePolicy, clo
       // Each pass either returns, refuses, or sleeps a positive time, so the loop ends at the deadline; the pass cap
       // only protects against a clock that never moves.
       for (let pass = 0; pass < 10_000; pass++) {
+        throwIfStopped(signal);
         const now = clock.now();
         const pausedUntil = await store.backoffUntil(boKey, now);
         if (pausedUntil !== undefined && pausedUntil > now) {
@@ -163,7 +166,7 @@ export function createUpstreamGate(rootStore: GateStore, policy: GatePolicy, clo
               'backoff',
               wait,
             );
-          await sleep(Math.min(wait, maxWaitMs));
+          await pause(Math.min(wait, maxWaitMs));
           continue;
         }
         const lease = await store.acquire(ccKey, concurrency, leaseTtlMs, now);
@@ -174,7 +177,7 @@ export function createUpstreamGate(rootStore: GateStore, policy: GatePolicy, clo
               'concurrency',
               LEASE_RETRY_HINT_MS,
             );
-          await sleep(pollMs);
+          await pause(pollMs);
           continue;
         }
         const leaseId = lease.leaseId;
@@ -204,7 +207,7 @@ export function createUpstreamGate(rootStore: GateStore, policy: GatePolicy, clo
                   'share',
                   wait,
                 );
-              await sleep(Math.min(wait, maxWaitMs));
+              await pause(Math.min(wait, maxWaitMs));
               continue;
             }
             counted = true;
@@ -223,7 +226,7 @@ export function createUpstreamGate(rootStore: GateStore, policy: GatePolicy, clo
               'pacing',
               wait,
             );
-          await sleep(Math.min(wait, maxWaitMs));
+          await pause(Math.min(wait, maxWaitMs));
           continue;
         }
         let released = false;

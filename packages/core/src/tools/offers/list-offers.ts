@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Offers in bulk. The operator reads the OF51 CSV export as a delta since a date (a bounded window, so one call never
 // pulls the whole marketplace); a seller pages through the shop's own offers (OF21), or reads the same delta for the
-// shop. The asynchronous export (OF52/OF53) starts with a POST and is out of reach in v1; MCP Tasks (P8-10) may carry
-// it later.
+// shop. The asynchronous export (OF52/OF53) starts with a POST and stays unused; MCP Tasks (ADR-0030) can run this
+// call in the background.
 import { z } from 'zod';
 import { ErrorCode, isMbError, MbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';

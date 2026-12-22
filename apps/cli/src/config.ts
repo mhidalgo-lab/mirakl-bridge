@@ -81,6 +81,7 @@ export const ENV_KEYS = [
   'MB_WRITES_EXPERIMENTAL',
   'MB_WRITE_LIMIT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  'MB_TASKS',
   'MB_TOOLS',
   'MB_GROUPS',
   'MB_CALL_BUDGET',
@@ -127,6 +128,8 @@ export interface ServerConfig {
   readonly cache?: boolean;
   /** Writes (ADR-0024): absent when no connection has them on. */
   readonly writes?: WritesConfig;
+  /** MCP Tasks (ADR-0030, experimental): present and true only with MB_TASKS. */
+  readonly tasks?: boolean;
 }
 
 /** Settings of the write pipeline on stdio; present only when at least one connection has writes on. */
@@ -609,6 +612,9 @@ export function parseConfigFile(
   };
 }
 
+const tasksFrom = (env: Env): { tasks?: boolean } =>
+  flag('MB_TASKS', env['MB_TASKS']) ? { tasks: true } : {};
+
 /** The write settings, validated whenever they are given; served only when a connection has writes on. */
 function writesFrom(env: Env, connections: readonly Connection[]): { writes?: WritesConfig } {
   const dailyLimit = int('MB_WRITE_LIMIT', env['MB_WRITE_LIMIT'], DEFAULT_WRITE_LIMIT, 200);
@@ -678,6 +684,7 @@ export function loadConfig(
       endpointOverride,
       cache: flag('MB_CACHE', env['MB_CACHE']),
       ...writesFrom(env, file.connections),
+      ...tasksFrom(env),
     };
   }
   if (!present(env['MB_URL'])) return { kind: 'setup', logLevel };
@@ -709,5 +716,6 @@ export function loadConfig(
     endpointOverride,
     cache: flag('MB_CACHE', env['MB_CACHE']),
     ...writesFrom(env, [connection]),
+    ...tasksFrom(env),
   };
 }
