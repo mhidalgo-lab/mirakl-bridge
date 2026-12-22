@@ -23,7 +23,7 @@
 | **5** | OAuth 2.1 for MCP clients | claude.ai web, Claude mobile and IDEs connect with OAuth; per-device sessions | 0.6.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.6.0 (2026-12-17); real-client checks (P5-08) open |
 | **6** | Tool breadth | Messages, incidents, returns, refunds, order documents, offer and sync imports, offer exports, shop details and name resolution; composite reports (shop health, orders at risk, import triage, what changed); prompts, resources, LLM evals | shipped in 0.2.0 (the next minor after 0.1.0) | shipped in 0.2.0; review fixes (P6-20) in the next patch, 0.6.1; live verification open |
 | **7** | Opt-in writes | Accept/refuse lines, tracking, shipment confirmation, message replies, incidents, one offer's price or stock: previewed, approved by a person, audited, limited | v0.7 | planned |
-| **8** | Power features | Cache, back-office deep links, MCP Apps views, fuller `doctor`, config import/export, more clients, self-monitoring, keychain, quotas, MCP Tasks | v0.8–0.9 | planned |
+| **8** | Power features | Cache, back-office deep links, MCP Apps views, fuller `doctor`, config import/export, more clients, self-monitoring, keychain, quotas, MCP Tasks, public tool catalogue | v0.8–0.9 | built, not released; checks with real clients and a real back office (P8-02, P8-10) and the plugin update (P8-06) open |
 | **9** | Hardening + launch | Threat-model final review, external review, performance, docs site, support policy | **v1.0** | planned |
 
 ```mermaid
@@ -185,18 +185,18 @@ Mostly independent of each other; pick by demand.
 
 | ID | Task | Priority | Depends on | Status |
 |---|---|---|---|---|
-| P8-01 | [Query cache](tasks/phase-8/P8-01-query-cache.md) | medium | P2-18 | todo |
-| P8-02 | [Deep links to the Mirakl back office](tasks/phase-8/P8-02-deep-links-to-the-mirakl-back-office.md) | medium | P6-20 | todo |
-| P8-03 | [MCP Apps views](tasks/phase-8/P8-03-mcp-apps-views.md) | low | P6-11 | todo |
-| P8-04 | [doctor: client configs and remote checks](tasks/phase-8/P8-04-doctor-client-configs-and-remote-checks.md) | medium | P1-06 | todo |
-| P8-05 | [Configuration import and export](tasks/phase-8/P8-05-configuration-import-and-export.md) | low | P2-18 | todo |
-| P8-06 | [Client integrations](tasks/phase-8/P8-06-client-integrations.md) | medium | P1-06 | todo |
-| P8-07 | [Self-monitoring with OpenTelemetry](tasks/phase-8/P8-07-self-monitoring-with-opentelemetry.md) | low | P2-18 | todo |
-| P8-08 | [OS keychain for local credentials](tasks/phase-8/P8-08-os-keychain-for-local-credentials.md) | medium | P1-06 | todo |
-| P8-09 | [Per-grant quotas and usage](tasks/phase-8/P8-09-per-grant-quotas-and-usage.md) | medium | P2-18 | todo |
-| P8-10 | [MCP Tasks for long-running work](tasks/phase-8/P8-10-mcp-tasks-for-long-running-work.md) | medium | P6-07 | todo |
-| P8-11 | [Lazy auth and public tool catalogue](tasks/phase-8/P8-11-lazy-auth-and-public-tool-catalogue.md) | low | P2-18 | todo |
-| P8-12 | [Phase 8 review](tasks/phase-8/P8-12-phase-8-review.md) | high | all of the phase | todo |
+| P8-01 | [Query cache](tasks/phase-8/P8-01-query-cache.md) | medium | P2-18 | done |
+| P8-02 | [Deep links to the Mirakl back office](tasks/phase-8/P8-02-deep-links-to-the-mirakl-back-office.md) | medium | P6-20 | doing |
+| P8-03 | [MCP Apps views](tasks/phase-8/P8-03-mcp-apps-views.md) | low | P6-11 | done |
+| P8-04 | [doctor: client configs and remote checks](tasks/phase-8/P8-04-doctor-client-configs-and-remote-checks.md) | medium | P1-06 | done |
+| P8-05 | [Configuration import and export](tasks/phase-8/P8-05-configuration-import-and-export.md) | low | P2-18 | done |
+| P8-06 | [Client integrations](tasks/phase-8/P8-06-client-integrations.md) | medium | P1-06 | doing |
+| P8-07 | [Self-monitoring with OpenTelemetry](tasks/phase-8/P8-07-self-monitoring-with-opentelemetry.md) | low | P2-18 | done |
+| P8-08 | [OS keychain for local credentials](tasks/phase-8/P8-08-os-keychain-for-local-credentials.md) | medium | P1-06 | done |
+| P8-09 | [Per-grant quotas and usage](tasks/phase-8/P8-09-per-grant-quotas-and-usage.md) | medium | P2-18 | done |
+| P8-10 | [MCP Tasks for long-running work](tasks/phase-8/P8-10-mcp-tasks-for-long-running-work.md) | medium | P6-07 | doing |
+| P8-11 | [Lazy auth and public tool catalogue](tasks/phase-8/P8-11-lazy-auth-and-public-tool-catalogue.md) | low | P2-18 | done |
+| P8-12 | [Phase 8 review](tasks/phase-8/P8-12-phase-8-review.md) | high | all of the phase | doing |
 
 ### Phase 9: Hardening + launch
 
@@ -239,3 +239,4 @@ Named here so the core is designed for them; not created until their phase: `pac
 | 2026-12-12 | Phases 2–9 re-cut: identity and OAuth after the Worker, tool breadth parallel to the team platform | ADR-0016 |
 | 2026-12-14 | Phase 6 first; experimental writes if no writable instance; opt-in accounting group; per-tool shop scope; all three write waves | pending-decisions/phase-2.md |
 | 2026-12-19 | Opt-in writes: approval in the client or on the panel, per-workspace policy; offer writes built with extra guards; writes ship experimental | ADR-0024, pending-decisions/phase-7.md |
+| 2026-12-22 | Power features ship off by default: deep links from configured templates only, MCP Tasks experimental, a generic public catalogue on its own endpoint; keychain through the system's own tools | ADR-0026, ADR-0027, ADR-0030, ADR-0032, pending-decisions/phase-8.md |
