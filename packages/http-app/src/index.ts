@@ -3,6 +3,19 @@ export { adminApi, BOOTSTRAP_CODE_PATTERN, bootstrapOwner } from './admin/index.
 export { createApp } from './app.ts';
 export { purgeAudit } from './audit.ts';
 export { checkInstances } from './boot.ts';
+export { type ExportedConfig, exportConfig } from './config-transfer/export.ts';
+export {
+  CONFIG_FILE_FORMAT,
+  CONFIG_FILE_MAX,
+  CONFIG_FILE_MAX_BYTES,
+  ConfigFileError,
+} from './config-transfer/format.ts';
+export {
+  type ImportOptions,
+  type ImportPlan,
+  importConfig,
+  type PlanItem,
+} from './config-transfer/import.ts';
 export {
   type AppConfig,
   type AppDeps,

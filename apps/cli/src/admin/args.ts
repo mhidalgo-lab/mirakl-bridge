@@ -25,7 +25,8 @@ export const GLOBAL_FLAGS: FlagSpec = {
 };
 
 /** Names that would carry a secret on the command line. `--token-url`, `--secret-env` and the like are other names. */
-const SECRET_FLAG = /^(?:secret|api-?key|key|token|password|passwd|client-?secret|bearer|authorization)$/;
+const SECRET_FLAG =
+  /^(?:secret|api-?key|key|token|password|passwd|passphrase|client-?secret|bearer|authorization)$/;
 
 export const SECRET_HELP =
   'Secrets are never read from the command line (they end up in process lists and shell history). Use --secret-stdin to type or pipe the secret, or --secret-env NAME to read it from an environment variable.';
