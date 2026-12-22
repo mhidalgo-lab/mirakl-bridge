@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // `doctor --clients` (ADR-0034, T61): what it reports, that it prints no value from a file, and that it only reads.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -236,9 +246,18 @@ describe('doctor --clients', () => {
 
   it('changes nothing on disk', async () => {
     const path = write(cursor(), { mcpServers: { m: local({ MB_API_KEY: SECRET }) } });
-    const before = [readFileSync(path, 'utf8'), statSync(path).mtimeMs, readdirSync(dirname(path))];
+    // Content and time from one open file, so both describe the same file.
+    const state = () => {
+      const fd = openSync(path, 'r');
+      try {
+        return [fstatSync(fd).mtimeMs, readFileSync(fd, 'utf8'), readdirSync(dirname(path))];
+      } finally {
+        closeSync(fd);
+      }
+    };
+    const before = state();
     await run();
-    expect([readFileSync(path, 'utf8'), statSync(path).mtimeMs, readdirSync(dirname(path))]).toEqual(before);
+    expect(state()).toEqual(before);
   });
 
   it('runs from the command line without network or configuration', async () => {
