@@ -20,11 +20,19 @@ export const DEPRECATED_SETTINGS: readonly Deprecation[] = [];
 
 export type EntryKind = 'local server' | 'team server';
 
+/** No program, address or header is longer. Cutting keeps every pattern below fast on any content. */
+const MAX_TEXT = 4096;
+const cut = (text: string): string => text.slice(0, MAX_TEXT);
+
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v);
 const obj = (v: unknown): Obj => (isObj(v) ? v : {});
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x) => typeof x === 'string').map(cut) : [];
+/** An environment value as text. Objects and lists are not values: turning one into text could even throw. */
+const scalar = (v: unknown): string | undefined =>
+  typeof v === 'string' ? cut(v) : typeof v === 'number' || typeof v === 'boolean' ? String(v) : undefined;
 
 /**
  * Our package, binary, script or image as a word of a command line. A folder that happens to be called mirakl-bridge
@@ -57,6 +65,8 @@ export function isReference(value: string): boolean {
 }
 
 interface Shape {
+  /** `command` as one path, when it is one: a path with spaces (`C:\\Program Files\\...`) is not split. */
+  readonly path: string | undefined;
   readonly words: string[];
   readonly urls: string[];
   /** Settings given to the program: the env block, and `-e NAME=value` of a container command. */
@@ -70,12 +80,17 @@ function shapeOf(entry: Obj): Shape {
   const command = entry['command'];
   // Older Zed files hold `command: { path, args, env }`.
   const nested = obj(command);
-  const program = str(command) ?? str(nested['path']);
+  const given = str(command) ?? str(nested['path']);
+  const program = given === undefined ? undefined : cut(given);
+  const path = program !== undefined && /^([A-Za-z]:[\\/]|[\\/]|~)/.test(program) ? program : undefined;
   const args = [...strings(entry['args']), ...strings(nested['args'])];
   const words = [...(program === undefined ? [] : program.split(/\s+/)), ...args];
   const env = new Map<string, string>();
   for (const source of [obj(entry['env']), obj(nested['env'])]) {
-    for (const [k, v] of Object.entries(source)) if (v !== null) env.set(k, String(v));
+    for (const [k, v] of Object.entries(source)) {
+      const value = scalar(v);
+      if (value !== undefined) env.set(k, value);
+    }
   }
   const inherited = new Set<string>();
   for (const v of Array.isArray(entry['env_vars']) ? entry['env_vars'] : []) {
@@ -91,22 +106,23 @@ function shapeOf(entry: Obj): Shape {
   });
   const headers: Array<readonly [string, string]> = [];
   for (const key of ['headers', 'http_headers']) {
-    for (const [k, v] of Object.entries(obj(entry[key]))) if (typeof v === 'string') headers.push([k, v]);
+    for (const [k, v] of Object.entries(obj(entry[key])))
+      if (typeof v === 'string') headers.push([k, cut(v)]);
   }
   words.forEach((word, i) => {
     if (word !== '--header') return;
     const m = /^([^:]+):\s*(.*)$/.exec(words[i + 1] ?? '');
     if (m) headers.push([m[1] as string, m[2] as string]);
   });
-  const urls = [entry['url'], entry['serverUrl'], entry['httpUrl']].filter((u) => typeof u === 'string');
-  return { words, urls, env, inherited, headers };
+  const urls = strings([entry['url'], entry['serverUrl'], entry['httpUrl']]);
+  return { path, words, urls, env, inherited, headers };
 }
 
 /** What the entry is, if it is one of ours; other servers of a file are not looked at. */
 export function entryKind(entry: unknown): EntryKind | undefined {
   if (!isObj(entry)) return undefined;
   const s = shapeOf(entry);
-  if (s.words.some(ours)) return 'local server';
+  if (s.words.some(ours) || (s.path !== undefined && ours(s.path, 0))) return 'local server';
   const addresses = [...s.urls, ...(s.words.includes('mcp-remote') ? s.words : [])];
   const workspace = addresses.some((u) => WORKSPACE_PATH.test(u.split(/[?#]/)[0] ?? ''));
   const token =

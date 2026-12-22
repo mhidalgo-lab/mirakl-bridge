@@ -200,6 +200,20 @@ describe('doctor --server against a server that misbehaves', () => {
     expect(r.out).toContain('TLS: certificate verified');
   });
 
+  it.each([429, 500, 503])('does not call a %i from the metadata a mismatch', async (status) => {
+    for (const failing of ['oauth-authorization-server', 'oauth-protected-resource']) {
+      const origin = 'https://bridge.example.com';
+      const r = await run(url, undefined, async (input) => {
+        if (String(input).endsWith('/healthz')) return new Response('ok');
+        if (String(input).includes(failing)) return new Response('', { status });
+        return Response.json(authorizationServerMetadata(origin, { dcr: false }));
+      });
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(`could not be read (HTTP ${status})`);
+      expect(r.out).not.toContain('does not match');
+    }
+  });
+
   it('reports OAuth metadata that names another address', async () => {
     const r = await run(url, undefined, async (input) =>
       String(input).endsWith('/healthz')

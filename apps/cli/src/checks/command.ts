@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The options of `doctor` (ADR-0034). Without any, `doctor` checks the configured connections as before (main.ts).
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { tokenKind } from '@mirakl-bridge/auth';
 import { UsageError } from '../admin/args.ts';
 import { readSecret, type TtyLike } from '../admin/secret.ts';
@@ -50,12 +50,21 @@ function parse(args: readonly string[]): Options {
   return options;
 }
 
+/** The user's folder. On Windows `HOME` is some shell's own idea of it, and an empty `HOME` is none. */
+export function homeFolder(env: Env, platform: NodeJS.Platform): string {
+  if (platform === 'win32') return homedir();
+  const home = env['HOME'];
+  if (home !== undefined && home.trim() !== '') return home;
+  // `homedir()` repeats an empty HOME of the process.
+  return homedir() || userInfo().homedir;
+}
+
 export async function runDoctorChecks(
   args: readonly string[],
   io: DoctorIo,
   host: Omit<Host, 'env'> = {
     platform: process.platform,
-    home: io.env['HOME'] ?? homedir(),
+    home: homeFolder(io.env, process.platform),
     cwd: process.cwd(),
   },
 ): Promise<number> {

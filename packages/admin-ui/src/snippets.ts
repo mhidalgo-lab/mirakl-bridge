@@ -63,11 +63,9 @@ export function serverName(slug: string): string {
 }
 
 export function claudeCode(i: SnippetInput): string {
-  // Double quotes only around the header; the token alphabet (letters, digits, `_`, `-`, `<>` of the placeholder) needs no escaping.
-  return [
-    `claude mcp add --transport http ${i.name} ${i.url} \\`,
-    `  --header "Authorization: ${bearer(i.token)}"`,
-  ].join('\n');
+  // One line, so that it pastes into PowerShell too, which does not continue lines with a backslash. The URL is quoted
+  // for the brackets of an IPv6 address; the token alphabet needs no escaping inside the header's quotes.
+  return `claude mcp add --transport http ${i.name} "${i.url}" --header "Authorization: ${bearer(i.token)}"`;
 }
 
 export function claudeDesktop(i: SnippetInput): string {

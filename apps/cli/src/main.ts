@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createLogger, outboundFetch, VERSION } from '@mirakl-bridge/core';
-import { ConfigError, type LoadedConfig, loadConfig, MissingCredentialError, oneOf } from './config.ts';
+import { ConfigError, type LoadedConfig, loadConfig, MissingCredentialError } from './config.ts';
 import { doctor } from './doctor.ts';
 import {
   CLIENTS,
@@ -10,7 +10,7 @@ import {
   snippet,
   workspaceEndpoint,
 } from './snippets.ts';
-import { startStdio } from './stdio.ts';
+import { selectTools, startStdio } from './stdio.ts';
 
 export interface Io {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -84,13 +84,9 @@ export function stdioConfig(env: Io['env']): LoadedConfig {
     return loadConfig(env);
   } catch (error) {
     if (!(error instanceof MissingCredentialError)) throw error;
-    const level = oneOf(
-      'MB_LOG_LEVEL',
-      env['MB_LOG_LEVEL'],
-      ['debug', 'info', 'warn', 'error'] as const,
-      'info',
-    );
-    return { kind: 'setup', logLevel: level };
+    // An unknown name in MB_TOOLS stays fatal too.
+    selectTools(error.config);
+    return { kind: 'setup', logLevel: error.config.logLevel };
   }
 }
 

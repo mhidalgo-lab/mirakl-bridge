@@ -6,6 +6,7 @@ import { checkEntry, type Deprecation, entryKind, type Finding } from './entries
 import { type ConfigFile, configFiles, type Host } from './locations.ts';
 import { readConfigFile } from './read.ts';
 
+/** How many entries of ours are reported for one file. */
 const MAX_ENTRIES = 500;
 
 type Obj = Record<string, unknown>;
@@ -29,9 +30,7 @@ function entriesOf(file: ConfigFile, document: unknown): Array<{ name: string; e
     for (const key of file.keys) {
       const servers = container[key];
       if (!isObj(servers)) continue;
-      for (const [name, entry] of Object.entries(servers)) {
-        if (out.length < MAX_ENTRIES) out.push({ name, entry });
-      }
+      for (const [name, entry] of Object.entries(servers)) out.push({ name, entry });
     }
   };
   collect(document);
@@ -56,9 +55,9 @@ export async function checkClients(
     else warnings++;
     out(`${indent}${finding.level}: ${finding.message}`);
   };
-  for (const file of configFiles(host)) {
+  const checkFile = async (file: ConfigFile): Promise<void> => {
     const read = await readConfigFile(file);
-    if (read.kind === 'absent') continue;
+    if (read.kind === 'absent') return;
     files++;
     const title = `\n${printable(file.path)} (${file.label})`;
     if (read.kind !== 'parsed') {
@@ -69,15 +68,22 @@ export async function checkClients(
           : { level: 'warning', message: `The file was not checked: ${read.why}.` },
         '  ',
       );
-      continue;
+      return;
     }
-    let titled = false;
-    entriesOf(file, read.document).forEach(({ name, entry }, index) => {
+    let mine = 0;
+    for (const [index, { name, entry }] of entriesOf(file, read.document).entries()) {
       const kind = entryKind(entry);
-      if (kind === undefined) return;
+      if (kind === undefined) continue;
+      if (mine === MAX_ENTRIES) {
+        report(
+          { level: 'warning', message: `Only the first ${MAX_ENTRIES} entries of this file were checked.` },
+          '  ',
+        );
+        break;
+      }
+      if (mine === 0) out(title);
+      mine++;
       entries++;
-      if (!titled) out(title);
-      titled = true;
       const found = checkEntry(entry, kind, file.client, deprecated);
       // Claude Code refuses an address without a type.
       const claude = file.client === 'claude-code' || file.label === 'project, Claude Code';
@@ -88,7 +94,16 @@ export async function checkClients(
         });
       out(`  entry ${entryName(name, index)} (${kind})${found.length === 0 ? ': ok' : ''}`);
       for (const finding of found) report(finding, '    ');
-    });
+    }
+  };
+  for (const file of configFiles(host)) {
+    try {
+      await checkFile(file);
+    } catch {
+      // One file of unexpected content does not stop the others. The error is not repeated: it may quote the file.
+      out(`\n${printable(file.path)} (${file.label})`);
+      report({ level: 'problem', message: 'This file could not be checked.' }, '  ');
+    }
   }
   out(
     files === 0

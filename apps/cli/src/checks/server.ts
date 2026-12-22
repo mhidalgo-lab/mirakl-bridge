@@ -118,12 +118,20 @@ async function metadata(
     out('OAuth metadata: not served (OAuth is off; clients use device tokens)');
     return true;
   }
+  /** Too busy or broken just now: that says nothing about the addresses in the documents. */
+  const unread = (status: number): boolean => {
+    if (status !== 429 && status < 500) return false;
+    out(`OAuth metadata: could not be read (HTTP ${status}); try again later`);
+    return true;
+  };
+  if (unread(server.status)) return false;
   const doc = server.status === 200 ? parsed(server.text) : undefined;
   const ours = (v: unknown): boolean => typeof v === 'string' && v.startsWith(`${origin}/`);
   let consistent =
     doc?.['issuer'] === origin && ours(doc['authorization_endpoint']) && ours(doc['token_endpoint']);
   if (consistent && workspace !== undefined) {
     const resource = await get(`/.well-known/oauth-protected-resource/w/${workspace}/mcp`);
+    if (unread(resource.status)) return false;
     consistent =
       resource.status === 200 && parsed(resource.text)?.['resource'] === `${origin}/w/${workspace}/mcp`;
   }

@@ -18,7 +18,7 @@ of a workspace, because it is pasted into a shell command. Each format's source 
 `docs/reference/compatibility.md`.
 
 **Setup mode.** A stdio server with `MB_URL` and no credential at all now starts and serves only the setup `whoami`,
-where it used to exit with a configuration error. Nothing is sent anywhere. `doctor` and every other configuration
+where it used to exit with a configuration error. Every other setting is checked first, as if a key were there, so another mistake is still fatal. It applies to every stdio user. Nothing is sent anywhere. `doctor` and every other configuration
 mistake behave as before. The plugin's API key option becomes optional, so that a plugin without a key reaches this
 mode (Claude Code does not start a server whose required option is unset). No new setting.
 

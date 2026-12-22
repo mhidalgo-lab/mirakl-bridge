@@ -33,14 +33,50 @@ async function readCapped(path: string, maxBytes: number): Promise<string | Read
   }
 }
 
-/** JSON with comments and trailing commas removed; strings are left as they are, line breaks are kept. */
+/** Where a string that opens at `start` ends (past its quote); at a line break or the end if it never does. */
+function stringEnd(text: string, start: number): number {
+  for (let i = start + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\\') i++;
+    else if (ch === '"') return i + 1;
+    else if (ch === '\n') return i;
+  }
+  return text.length;
+}
+
+/**
+ * JSON with comments and trailing commas removed; strings are left as they are, line breaks are kept. One pass over
+ * the text, so that no content can make it slow.
+ */
 export function stripJsonc(text: string): string {
-  const skipped = /("(?:[^"\\\n]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
-  const noComments = text.replace(skipped, (m, str: string | undefined) => str ?? m.replace(/[^\n]/g, ' '));
-  return noComments.replace(
-    /("(?:[^"\\\n]|\\.)*")|,(?=\s*[}\]])/g,
-    (_m, str: string | undefined) => str ?? '',
-  );
+  const out: string[] = [];
+  /** The index in `out` of a comma that nothing but blanks and comments has followed. */
+  let comma = -1;
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i] as string;
+    const next = text[i + 1];
+    if (ch === '"') {
+      const end = stringEnd(text, i);
+      out.push(text.slice(i, end));
+      comma = -1;
+      i = end;
+    } else if (ch === '/' && (next === '/' || next === '*')) {
+      const found = next === '/' ? text.indexOf('\n', i + 2) : text.indexOf('*/', i + 2);
+      const end = found === -1 ? text.length : next === '/' ? found : found + 2;
+      for (let j = i; j < end; j++) out.push(text[j] === '\n' ? '\n' : ' ');
+      i = end;
+    } else {
+      if (ch === ',') comma = out.length;
+      else if (ch !== ' ' && ch !== '\t' && ch !== '\r' && ch !== '\n') {
+        if (comma !== -1 && (ch === '}' || ch === ']')) out[comma] = ' ';
+        comma = -1;
+      }
+      out.push(ch);
+      i++;
+    }
+  }
+  return out.join('');
 }
 
 function lineOfJsonError(error: unknown, text: string): string {
