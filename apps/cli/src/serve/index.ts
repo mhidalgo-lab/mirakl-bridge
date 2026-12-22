@@ -5,7 +5,7 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createLogger, type Logger } from '@mirakl-bridge/core';
-import { createApp, purgeAudit } from '@mirakl-bridge/http-app';
+import { createApp, HostedTasks, purgeAudit } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
 import { ConfigError, type Env } from '../config.ts';
 import { openRuntime } from './boot.ts';
@@ -14,6 +14,8 @@ import { createNodeServer } from './node-http.ts';
 
 const PURGE_EVERY_MS = 6 * 60 * 60 * 1000;
 const SHUTDOWN_GRACE_MS = 10_000;
+/** Expired task results are deleted this often (ADR-0030). */
+const TASK_PURGE_EVERY_MS = 60_000;
 
 export interface ServeHandle {
   readonly host: string;
@@ -50,7 +52,20 @@ export async function startServe(env: Env, options: ServeOptions = {}): Promise<
   const { deps, storage } = runtime;
   let server: Server | undefined;
   try {
-    const app = createApp(deps);
+    const tasks = config.tasks
+      ? new HostedTasks({
+          storage,
+          keyring: deps.keyring,
+          clock: deps.clock,
+          random: deps.random,
+          logger,
+        })
+      : undefined;
+    const app = createApp(tasks === undefined ? deps : { ...deps, tasks });
+    if (tasks !== undefined)
+      logger.warn(
+        'MB_TASKS is on: offer exports and reports may run as MCP Tasks for clients that ask (experimental)',
+      );
     const publicUrl = new URL(config.app.publicUrl);
     if (publicUrl.protocol === 'http:' && !isLoopbackHost(publicUrl.hostname))
       logger.warn(
@@ -98,6 +113,14 @@ export async function startServe(env: Env, options: ServeOptions = {}): Promise<
     await purge();
     const timer = setInterval(() => void purge(), PURGE_EVERY_MS);
     timer.unref();
+    const taskTimer =
+      tasks === undefined
+        ? undefined
+        : setInterval(
+            () => void tasks.purge().catch((error) => logger.error('task purge failed', { error })),
+            TASK_PURGE_EVERY_MS,
+          );
+    taskTimer?.unref();
 
     logger.info('serving', {
       listen: `${config.listen.host}:${port}`,
@@ -109,12 +132,16 @@ export async function startServe(env: Env, options: ServeOptions = {}): Promise<
     const close = (): Promise<void> => {
       closing ??= (async () => {
         clearInterval(timer);
+        clearInterval(taskTimer);
+        // Running tasks are stopped and recorded while storage is still open.
+        const tasksStopped = tasks?.close();
         const stopped = new Promise<void>((resolve) => http.close(() => resolve()));
         http.closeIdleConnections();
         const force = setTimeout(() => http.closeAllConnections(), SHUTDOWN_GRACE_MS);
         force.unref();
         await stopped;
         clearTimeout(force);
+        await tasksStopped;
         await runtime.close();
       })();
       return closing;

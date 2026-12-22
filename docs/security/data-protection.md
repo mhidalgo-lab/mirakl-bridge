@@ -122,6 +122,14 @@ For grants with a quota only: grant id, UTC day, number of tool calls and of Mir
 person used, per day. Readers: owners and admins (`admin workspace usage`, the panel). Deleted by the purge once their
 month is over; not exported.
 
+### `tasks` (only with `MB_TASKS`)
+
+Experimental MCP Tasks ([ADR-0030](../adr/0030-mcp-tasks.md)): person, token, grant and workspace ids, tool name,
+status, times, and the finished tool result **sealed with the master key**. A result holds marketplace data (offers,
+shop names, order ids, and whatever personal data the connection may see). Readers: only the person, with the same token.
+Kept 15 minutes from creation, then deleted (at the next task, every minute, and by the purge); not exported. Backups
+taken meanwhile hold the sealed result.
+
 ### `tokens`
 
 | Field | Content | Sensitivity | Readers |
@@ -255,11 +263,12 @@ credentials are useless without the master key.
 | Tokens (rows), including the devices made by OAuth | live, then as history until `MB_AUDIT_RETENTION_DAYS` after they were revoked or expired | automatic purge (start and every six hours; the Worker's daily run) |
 | OAuth codes and tokens | their lifetime (5 minutes, 1 hour, 30 days; at most the device's 90 days), then until `MB_AUDIT_RETENTION_DAYS` after they expired, were replaced or their device was revoked | the same purge |
 | OAuth apps | self-registered and never approved: 24 hours; others until changed by hand | the purge; disabling stops an app but keeps its row |
+| Task records and sealed results (`MB_TASKS`) | 15 minutes from creation | at the next task, every minute while `serve` runs, and the purge |
 | Quota counters | the current UTC month | the purge (start and every six hours; the Worker's daily run) |
 | Grants, workspaces, credentials, instances | until removed | the matching `remove` command |
 | Limiter counters, client addresses, user ids in limiter keys | until their window ends, purged with the audit purge (start and every six hours) | clearing the tables by hand |
 | Process log | host's policy | the host (journald, container log driver) |
-| Mirakl responses and customer data | **not stored** | not applicable |
+| Mirakl responses and customer data | **not stored**, except a task result (above) | not applicable |
 | Backups | your policy | you |
 
 ## 7. Subject access, correction and erasure

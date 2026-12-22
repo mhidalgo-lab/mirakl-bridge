@@ -5,6 +5,7 @@ import type { IdentityConfig, Keyring } from '@mirakl-bridge/auth';
 import type { Clock, FetchLike, GatePolicy, GateStore, Limits, Logger, Random } from '@mirakl-bridge/core';
 import type { Storage } from '@mirakl-bridge/storage';
 import type { AuthPages } from './panel/pages.ts';
+import type { HostedTasks } from './tasks.ts';
 
 /** Per-person and per-device request limits of this server (P2-07), per minute. */
 export interface RateLimits {
@@ -150,4 +151,9 @@ export interface AppDeps {
   readonly clientMetadataFetch?: FetchLike;
   /** Renderer of the sign-in, setup, error and placeholder pages (`packages/admin-ui`); default: plain built-in pages. */
   readonly pages?: AuthPages;
+  /**
+   * MCP Tasks (ADR-0030, experimental): set only by a host whose process outlives a request (`serve` with MB_TASKS).
+   * Absent: tasks are not offered.
+   */
+  readonly tasks?: HostedTasks;
 }

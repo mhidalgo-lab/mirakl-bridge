@@ -28,7 +28,7 @@ import {
   FakeMirakl,
   type FakeOptions,
 } from '../../core/test/harness/index.ts';
-import { type AppConfig, type AppDeps, createApp } from '../src/index.ts';
+import { type AppConfig, type AppDeps, createApp, HostedTasks, type HostedTasksDeps } from '../src/index.ts';
 
 export const PUBLIC_URL = 'https://mcp.example.test';
 export const FIXED_NOW = 1_800_000_000_000;
@@ -111,6 +111,8 @@ export async function harness(
     clientMetadataFetch?: FetchLike;
     pages?: AppDeps['pages'];
     apiBase?: string;
+    /** MCP Tasks on (ADR-0030), with test timings. */
+    tasks?: Pick<HostedTasksDeps, 'limits' | 'heartbeatMs' | 'leaseMs'>;
   } = {},
 ): Promise<Harness> {
   const storage = options.storage ?? openSqliteStorage(':memory:');
@@ -158,6 +160,18 @@ export async function harness(
       ? {}
       : { clientMetadataFetch: options.clientMetadataFetch }),
     ...(options.pages === undefined ? {} : { pages: options.pages }),
+    ...(options.tasks === undefined
+      ? {}
+      : {
+          tasks: new HostedTasks({
+            storage,
+            keyring,
+            clock,
+            random: webCryptoRandom,
+            logger: createLogger({ level: 'debug', sink: (line) => void logs.push(line), now: () => now }),
+            ...options.tasks,
+          }),
+        }),
   };
   const app = createApp(deps);
   const instance = await storage.instances.create(

@@ -33,6 +33,7 @@ import {
   USER_COLS,
   WORKSPACE_COLS,
 } from './rows.ts';
+import { createTaskRecords, taskPurgeStatement } from './tasks.ts';
 import {
   type AccessRow,
   type AccountWorkspace,
@@ -1451,7 +1452,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
         `SELECT * FROM (SELECT '${dim}' AS dim, ${col} AS k, ${aggregates} FROM s WHERE kind = 'tool' GROUP BY ${col} ORDER BY calls DESC, up DESC, k LIMIT ?)`;
       const rows = await driver.all({
         sql: `WITH s AS MATERIALIZED (
-          SELECT kind, workspace_id AS w, action AS a, user_id AS u, outcome AS o, upstream_requests AS r, duration_ms AS d
+          SELECT CASE WHEN action LIKE 'tasks.%' THEN 'task' ELSE kind END AS kind, workspace_id AS w, action AS a, user_id AS u, outcome AS o, upstream_requests AS r, duration_ms AS d
           FROM audit INDEXED BY audit_at WHERE at >= ? AND at < ? ORDER BY at DESC LIMIT ?)
           SELECT 'n' AS dim, NULL AS k, count(*) AS calls, 0 AS up, 0 AS err, 0 AS ref, NULL AS avgd FROM s
           UNION ALL SELECT 't', NULL, ${aggregates} FROM s WHERE kind = 'tool'
@@ -1576,7 +1577,11 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
     personalKeys,
     oauth: createOAuthStore({ driver, id, write, one }),
     pendingWrites: createPendingWriteStore({ driver, write, auditStatement, mapDbError }),
-    limits: createLimitStore(driver, id, quotaPurgeStatement),
+    limits: createLimitStore(driver, id, (now, max) => [
+      quotaPurgeStatement(now, max),
+      taskPurgeStatement(now, max),
+    ]),
+    tasks: createTaskRecords(driver, (a) => auditStatement(a, { sql: 'changes() > 0', params: [] })),
     quotas: createQuotaStore(driver, (a) => auditStatement(a, undefined)),
     settings: {
       async get(key) {
