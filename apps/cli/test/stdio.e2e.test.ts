@@ -52,6 +52,30 @@ describe('stdio', () => {
     expect(stderr).not.toContain(FAKE_SELLER_KEY);
   });
 
+  it('with only MB_URL set serves the setup tool, which says what is missing (ADR-0034)', async () => {
+    let stderr = '';
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--conditions=source', ENTRY],
+      env: { PATH: process.env['PATH'] ?? '', MB_URL: 'https://harbor-lane.mirakl.net' },
+      stderr: 'pipe',
+    });
+    transport.stderr?.on('data', (d: Buffer) => {
+      stderr += d.toString();
+    });
+    const client = new Client({ name: 'e2e', version: '0.0.0' });
+    await client.connect(transport);
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['whoami']);
+    const r = (await client.callTool({ name: 'whoami', arguments: {} })) as {
+      isError?: boolean;
+      content: Array<{ text: string }>;
+    };
+    expect(r.isError).toBe(true);
+    expect(r.content[0]?.text).toContain('MB_API_KEY');
+    await client.close();
+    expect(stderr).toContain('not configured');
+  });
+
   it.each([
     ['true', ['get_order']],
     ['false', []],

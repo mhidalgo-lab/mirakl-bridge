@@ -57,7 +57,8 @@ pnpm docs:tools    # regenerate docs/reference/tools.md after changing a tool
 7. **Outbound requests only through `outbound.ts`**, only to the configured instance and the Mirakl authentication
    server (or a loopback test endpoint). No redirects followed; responses capped before parsing. There are two other
    outbound paths, both in `packages/auth`: the identity fetch of sign-in, only to the enabled identity providers
-   (ADR-0022), and the client-metadata fetch of OAuth, only for a signed-in person, https only (ADR-0023).
+   (ADR-0022), and the client-metadata fetch of OAuth, only for a signed-in person, https only (ADR-0023). The CLI also
+   calls a team server the person names (`admin --remote`; `doctor --server`, ADR-0034), with the same function.
 8. **Declared cost is a ceiling** (ADR-0009). A tool's `cost` is the most upstream requests one call can make
    (retries and OAuth token exchanges spend the budget but are not counted in it); tests assert it.
 9. **Writes are opt-in and approved by a person** (ADR-0024, superseding ADR-0010 for its operations). Only the

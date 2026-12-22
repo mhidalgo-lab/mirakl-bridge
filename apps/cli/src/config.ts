@@ -26,6 +26,7 @@ import {
   Secret,
   TOOL_GROUPS,
   type ToolGroup,
+  tokenUrlProblems,
 } from '@mirakl-bridge/core';
 import { parse as parseYaml } from 'yaml';
 import {
@@ -42,6 +43,20 @@ export class ConfigError extends Error {
     this.name = 'ConfigError';
   }
 }
+
+/**
+ * An instance address, every other setting right, and no credential at all: `stdio` answers this with the setup tool
+ * instead of exiting. `config` is what the settings give with a stand-in credential, for the checks that follow.
+ */
+export class MissingCredentialError extends ConfigError {
+  readonly config: ServerConfig;
+  constructor(message: string, config: ServerConfig) {
+    super(message);
+    this.config = config;
+  }
+}
+
+const CREDENTIAL_KEYS = ['MB_API_KEY', 'MB_TOKEN', 'MB_OAUTH_CLIENT_ID', 'MB_OAUTH_CLIENT_SECRET'] as const;
 
 export const ENV_KEYS = [
   'MB_CONFIG',
@@ -66,12 +81,27 @@ export const ENV_KEYS = [
   'MB_GROUPS',
   'MB_CALL_BUDGET',
   'MB_CONCURRENCY',
+  'MB_CACHE',
   'MB_LIMITS_DEFAULT_ROWS',
   'MB_LIMITS_MAX_ROWS',
   'MB_LIMITS_RESPONSE_BYTES',
   'MB_LIMITS_TIMEOUT_MS',
   'MB_LOG_LEVEL',
   'MB_TEST_ENDPOINT',
+] as const;
+
+/** Settings that configure the one connection of the environment; refused next to MB_CONFIG. */
+export const SINGLE_CONNECTION_KEYS = [
+  'MB_URL',
+  'MB_API_KEY',
+  'MB_TOKEN',
+  'MB_OAUTH_CLIENT_ID',
+  'MB_OAUTH_CLIENT_SECRET',
+  'MB_SHOP_ID',
+  'MB_LOCALE',
+  'MB_CUSTOMER_DATA',
+  'MB_ACCOUNTING',
+  'MB_WRITES',
 ] as const;
 
 /** Names used by the live suite and the repository scripts, never by the server. */
@@ -88,6 +118,8 @@ export interface ServerConfig {
   readonly concurrency: number;
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
   readonly endpointOverride: string | undefined;
+  /** `MB_CACHE` (ADR-0025): the query cache. Absent: off. */
+  readonly cache?: boolean;
   /** Writes (ADR-0024): absent when no connection has them on. */
   readonly writes?: WritesConfig;
   /** `MB_VIEWS=true` (ADR-0033): offer MCP Apps views to a client that declares the extension. Absent: off. */
@@ -334,10 +366,6 @@ function connectionFromEnv(env: Env, experimental: boolean, source: SecretSource
   const given = [present(apiKey), present(token), present(clientId) || present(clientSecret)].filter(
     Boolean,
   ).length;
-  if (given === 0)
-    throw new ConfigError(
-      'MB_URL is set but no credential is: set MB_API_KEY (a shop or operator API key), MB_TOKEN (an operator bearer token) or MB_OAUTH_CLIENT_ID and MB_OAUTH_CLIENT_SECRET.',
-    );
   if (given > 1)
     throw new ConfigError('Set only one credential: MB_API_KEY, MB_TOKEN, or the MB_OAUTH_CLIENT_* pair.');
   let auth: ConnectionAuth;
@@ -596,18 +624,7 @@ export function loadConfig(
   const endpointOverride = endpointOverrideFrom(env);
   const concurrency = int('MB_CONCURRENCY', env['MB_CONCURRENCY'], DEFAULT_CONCURRENCY, MAX_CONCURRENCY);
   if (text !== undefined) {
-    const single = [
-      'MB_URL',
-      'MB_API_KEY',
-      'MB_TOKEN',
-      'MB_OAUTH_CLIENT_ID',
-      'MB_OAUTH_CLIENT_SECRET',
-      'MB_SHOP_ID',
-      'MB_LOCALE',
-      'MB_CUSTOMER_DATA',
-      'MB_ACCOUNTING',
-      'MB_WRITES',
-    ].filter((k) => present(env[k]));
+    const single = SINGLE_CONNECTION_KEYS.filter((k) => present(env[k]));
     if (single.length > 0)
       throw new ConfigError(
         `MB_CONFIG is set, so ${single.join(', ')} would be ignored. Set them per connection in the file (secrets as \${NAME} references under other names) and remove these.`,
@@ -632,11 +649,23 @@ export function loadConfig(
       concurrency,
       logLevel,
       endpointOverride,
+      cache: flag('MB_CACHE', env['MB_CACHE']),
       ...writesFrom(env, file.connections),
       ...viewsFrom(env),
     };
   }
   if (!present(env['MB_URL'])) return { kind: 'setup', logLevel };
+  if (!CREDENTIAL_KEYS.some((k) => present(env[k]))) {
+    // Every other mistake comes first: the settings are checked as if an API key were there.
+    const config = loadConfig({ ...env, MB_API_KEY: 'not-a-key' }, readFile, keychain) as ServerConfig;
+    const tokenUrl = env['MB_OAUTH_TOKEN_URL'];
+    if (present(tokenUrl) && tokenUrlProblems(tokenUrl.trim()).length > 0)
+      throw new ConfigError(`Configuration: ${tokenUrlProblems(tokenUrl.trim()).join('; ')}.`);
+    throw new MissingCredentialError(
+      'MB_URL is set but no credential is: set MB_API_KEY (a shop or operator API key), MB_TOKEN (an operator bearer token) or MB_OAUTH_CLIENT_ID and MB_OAUTH_CLIENT_SECRET.',
+      config,
+    );
+  }
   const connection = connectionFromEnv(env, flag('MB_WRITES_EXPERIMENTAL', env['MB_WRITES_EXPERIMENTAL']), {
     keychain,
     endpointOverride,
@@ -652,6 +681,7 @@ export function loadConfig(
     concurrency,
     logLevel,
     endpointOverride,
+    cache: flag('MB_CACHE', env['MB_CACHE']),
     ...writesFrom(env, [connection]),
     ...viewsFrom(env),
   };

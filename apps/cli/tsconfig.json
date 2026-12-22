@@ -14,6 +14,7 @@
       "@mirakl-bridge/storage": ["../../packages/storage/src/index.ts"],
       "@mirakl-bridge/storage-sqlite": ["../../packages/storage-sqlite/src/index.ts"],
       "@mirakl-bridge/auth": ["../../packages/auth/src/index.ts"],
+      "@mirakl-bridge/admin-ui/snippets": ["../../packages/admin-ui/src/snippets.ts"],
       "@mirakl-bridge/admin-ui": ["../../packages/admin-ui/src/index.ts"],
       "@mirakl-bridge/http-app": ["../../packages/http-app/src/index.ts"]
     }

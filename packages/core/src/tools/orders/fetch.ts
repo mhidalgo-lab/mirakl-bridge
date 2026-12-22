@@ -143,13 +143,15 @@ export interface DefinitionsRead {
  */
 export async function fetchFieldDefinitions(ctx: ToolContext, conn: Connection): Promise<DefinitionsRead> {
   const cacheKey = `reference|${conn.credentialId}|additional_fields|${conn.locale ?? ''}`;
-  const hit = ctx.services.metadataCache.get(cacheKey) as FieldDefinition[] | undefined;
+  // With the query cache on, it is the one cache of this data (ADR-0025).
+  const metadata = ctx.cacheUse === undefined ? ctx.services.metadataCache : undefined;
+  const hit = metadata?.get(cacheKey) as FieldDefinition[] | undefined;
   if (hit !== undefined) return { definitions: hit, unavailable: false, cached: true };
-  const data = await optional(async () => (await callMirakl(ctx, conn, ADDITIONAL_FIELDS)).data);
-  if (data === undefined) return { definitions: [], unavailable: true, cached: false };
-  const rows = arr(obj(data)['additional_fields']).map((r) => fieldDefinitionRow(obj(r)));
-  ctx.services.metadataCache.set(cacheKey, rows);
-  return { definitions: rows, unavailable: false, cached: false };
+  const answer = await optional(() => callMirakl(ctx, conn, ADDITIONAL_FIELDS));
+  if (answer === undefined) return { definitions: [], unavailable: true, cached: false };
+  const rows = arr(obj(answer.data)['additional_fields']).map((r) => fieldDefinitionRow(obj(r)));
+  metadata?.set(cacheKey, rows);
+  return { definitions: rows, unavailable: false, cached: answer.attempts === 0 };
 }
 
 export interface ReturnsRead {

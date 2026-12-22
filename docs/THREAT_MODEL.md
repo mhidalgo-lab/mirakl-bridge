@@ -32,6 +32,13 @@ server ↔ Mirakl (responses carry text written by sellers, customers, operators
 | T59 | **A stored key sent to another server.** Someone edits the client configuration or the YAML file (or a project ships one) so that `url` or the token URL points at their host, next to a `keychain:` reference. | The item holds the instance, kind and token URL it was stored for and is released only to an exact match of the normalised values; refused with `MB_TEST_ENDPOINT`; redirects are never followed. *Residual:* whoever can change the command the client runs, or run code as the user, can read the store directly. | `apps/cli/test/keychain.test.ts` |
 | T60 | **Leak or hijack through the keychain tools.** The secret shows in the process list, a log or an error, or a planted program is run in the tool's place. | Secrets on standard input only; absolute paths, no shell, no `PATH` lookup; a minimal environment without `MB_*` values; timeout and output cap; the tools' output is never passed on; the PowerShell script is a constant. | `apps/cli/test/keychain.test.ts`, `keychain-roundtrip.test.ts` (CI, three systems) |
 
+### `doctor`: client files and team servers (ADR-0034)
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T61 | **A client configuration file leaks or attacks through `doctor --clients`.** The files hold keys and tokens and may be written by someone else (a project ships `.mcp.json`): a value ends up on screen or in a pasted report, terminal escapes are injected, a huge file or a pipe hangs the command. | Read only; no network; nothing is followed out of the file. Messages are our words plus setting names from fixed lists or a strict pattern; an entry's name only when it is plainly a label; parser messages are dropped (line number only); paths are stripped of control and bidi characters; only regular files, size-capped, opened non-blocking. *Residual:* a short secret used as an entry's name would be shown. | `apps/cli/test/doctor-clients.test.ts` |
+| T62 | **`doctor --server` sends a credential to the wrong place.** A look-alike or redirecting address, an unverified certificate, or another kind of secret given as the token. | Only the address typed on the command line; no token is taken from a client file; https (loopback http only), no credentials or query; no redirect followed; only a well-formed device token is sent, read from a named variable or standard input, never argv; not sent when certificate checks are off; time and size limits; nothing the server says is printed beyond counts, a version and our codes. *Residual:* a person who types a hostile address sends that server the token they chose to give. | `apps/cli/test/doctor-server.test.ts` |
+
 ### MCP Apps views (ADR-0033)
 
 Off unless `MB_VIEWS=true`, and then only for a client that declares the extension. **New boundary:** our HTML runs
@@ -202,3 +209,14 @@ after a proposal approves and charges nothing.
 
 **Not covered in this version:** verification against a real writable instance (P7-09), attachments on replies, price
 or stock imports by file, and any write not listed in ADR-0024.
+
+## Query cache
+
+Phase 8 ([ADR-0025](adr/0025-query-cache.md)) adds an opt-in cache (`MB_CACHE`) of reference data, the catalog model and
+the shop list. **New boundary:** marketplace answers outlive the request, and on a Worker with a custom domain some of
+them sit in the Cloudflare location's cache.
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T68 | **One caller's answer served to another, or served after access was lost.** | The key is a digest over the credential id and secret, role, instance, operation and full URL; entries are JSON text parsed per reader; grant allowlists are applied after the cache, as to a fresh answer; no in-flight read is shared between calls. Token, user and grant are checked before any tool; a 401 or 403 from Mirakl drops the cache (a 401 also the resolved shop names); probes, `whoami` and writes never read it; lifetimes of 2 to 10 minutes; every result says it used the cache and how old the data is. *Residual:* a key revoked or narrowed in Mirakl is answered from the cache until the entry expires; a 401 seen by one isolate does not reach others. | `packages/core/test/query-cache.test.ts`, `packages/http-app/test/query-cache.test.ts` |
+| T69 | **Cached data read from where it is kept, personal data kept, or the cache used to exhaust memory or subrequests.** | Only declared operations are stored, and only whole answers; only those without personal data are shared, never for a pass-through caller; S20 is memory only and stripped to the fields tools read (no bank, billing or contact details); the Cache API entries are in a named cache apart from the one serving visitors, under a digest, on a path with no route; 200 entries, 8 MiB, 1 MiB per entry; a fixed number of Cache API calls per tool call. *Residual:* whoever can deploy code to the Cloudflare account can read the cache, as they can the database and secrets. | `packages/core/test/query-cache.test.ts`, `apps/worker/test/query-cache.test.ts` |

@@ -63,12 +63,25 @@ function clean(v: unknown): unknown {
   return v;
 }
 
+/** What this call took from the cache (ADR-0025): how many answers and the age of the oldest. */
+function cacheReport(ctx: ToolContext): { hits: number; ageSeconds: number } | undefined {
+  const use = ctx.cacheUse;
+  if (use?.oldestStoredAt === undefined) return undefined;
+  const ageSeconds = Math.max(0, Math.round((ctx.clock.now() - use.oldestStoredAt) / 1000));
+  return { hits: use.hits, ageSeconds };
+}
+
 const isRows = (b: Block): b is RowsBlock => 'rows' in b;
 
 export function shapeResult(ctx: ToolContext, spec: ResultSpec): ToolOutput<Record<string, unknown>> {
   const id = newEnvelopeId(ctx.random);
   const caps = resolveCaps({ maxRows: ctx.limits.maxOutputRows });
   const notes = [...(spec.notes ?? [])];
+  const cache = cacheReport(ctx);
+  if (cache !== undefined)
+    notes.push(
+      `Part of this answer comes from the cache: the oldest data was read from Mirakl ${cache.ageSeconds} s ago.`,
+    );
   const parts: string[] = [];
   let truncated = false;
   for (const block of spec.blocks ?? []) {
@@ -109,6 +122,7 @@ export function shapeResult(ctx: ToolContext, spec: ResultSpec): ToolOutput<Reco
         // String values in `structuredContent` come from the marketplace: cleaned, not enveloped (ADR-0008).
         ...(structured === undefined ? {} : { structuredUntrusted: true }),
         ...(spec.meta ?? {}),
+        ...(cache === undefined ? {} : { cache }),
       },
     },
   };

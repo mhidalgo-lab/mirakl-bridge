@@ -85,8 +85,11 @@ export async function readSecret(
     if (!ENV_NAME.test(input.env))
       throw new UsageError('--secret-env takes the NAME of an environment variable, not the secret.');
     value = env[input.env];
+    // The argument is not repeated: `--secret-env "$TOKEN"` puts the secret itself there.
     if (value === undefined || value.trim() === '')
-      throw new UsageError(`--secret-env ${input.env}: that environment variable is not set.`);
+      throw new UsageError(
+        '--secret-env: the environment variable it names is not set. It takes the NAME of a variable, not the secret.',
+      );
   } else if (input.stdin === true) {
     if (stdin === undefined) throw new UsageError('--secret-stdin needs standard input.');
     value = await readLine(stdin, prompt);
