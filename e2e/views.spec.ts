@@ -22,7 +22,10 @@ test.beforeEach(({ javaScriptEnabled }) => {
   test.skip(javaScriptEnabled === false, 'a view is a script');
 });
 
-async function toolResult(tool: string): Promise<{ structuredContent: Record<string, unknown> }> {
+async function toolResult(
+  tool: string,
+  args: Record<string, unknown> | undefined = CALLS[tool],
+): Promise<{ structuredContent: Record<string, unknown> }> {
   const t = await connect(
     new FakeMirakl({ poison: MARKUP }),
     [{ ...operatorConnection(), customerData: true }],
@@ -30,7 +33,7 @@ async function toolResult(tool: string): Promise<{ structuredContent: Record<str
       now: Date.parse('2026-12-08T12:00:00Z'),
     },
   );
-  const r = await t.call(tool, CALLS[tool]);
+  const r = await t.call(tool, args);
   expect(r.isError, r.text).toBe(false);
   return { structuredContent: r.structured as Record<string, unknown> };
 }
@@ -44,7 +47,16 @@ interface Opened {
   post(message: unknown): Promise<void>;
 }
 
-async function open(page: Page, tool: string, result: unknown, theme = 'light'): Promise<Opened> {
+/** How the host answers `ui/initialize`: it accepts, refuses, or sends a result before answering. */
+type Handshake = 'accept' | 'refuse' | 'early';
+
+async function open(
+  page: Page,
+  tool: string,
+  result: unknown,
+  theme = 'light',
+  handshake: Handshake = 'accept',
+): Promise<Opened> {
   const view = VIEWS.find((v) => v.tool === tool);
   const requests: string[] = [];
   const errors: string[] = [];
@@ -61,7 +73,7 @@ async function open(page: Page, tool: string, result: unknown, theme = 'light'):
   });
   await page.goto(HOST_URL);
   await page.evaluate(
-    ({ html, result, theme }) => {
+    ({ html, result, theme, handshake }) => {
       const log: unknown[] = [];
       Object.assign(window, { log });
       const frame = document.createElement('iframe');
@@ -72,20 +84,26 @@ async function open(page: Page, tool: string, result: unknown, theme = 'light'):
       window.addEventListener('message', (e) => {
         if (e.source !== frame.contentWindow) return;
         log.push(e.data);
-        if (e.data.method === 'ui/initialize')
+        if (e.data.method === 'ui/initialize') {
+          if (handshake === 'refuse') {
+            send({ id: e.data.id, error: { code: -32600, message: 'no' } });
+            return;
+          }
+          if (handshake === 'early') send({ method: 'ui/notifications/tool-result', params: result });
           send({ id: e.data.id, result: { protocolVersion: '2026-01-26', hostContext: { theme } } });
-        if (e.data.method === 'ui/notifications/initialized')
+        }
+        if (e.data.method === 'ui/notifications/initialized' && handshake === 'accept')
           send({ method: 'ui/notifications/tool-result', params: result });
       });
       frame.srcdoc = html;
       document.body.style.margin = '0';
       document.body.append(frame);
     },
-    { html: view?.html as string, result, theme },
+    { html: view?.html as string, result, theme, handshake },
   );
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { log: unknown[] }).log.length))
-    .toBeGreaterThanOrEqual(3);
+    .toBeGreaterThanOrEqual(handshake === 'refuse' ? 1 : handshake === 'early' ? 2 : 3);
   const frame = (await (await page.$('#view'))?.contentFrame()) as Frame;
   return {
     frame,
@@ -206,7 +224,9 @@ for (const view of VIEWS) {
 }
 
 test('only the embedding window is heard, in the shape of the protocol', async ({ page }) => {
-  const o = await open(page, 'report_shop_health', { structuredContent: { items: [] } });
+  const o = await open(page, 'report_shop_health', {
+    structuredContent: { items: [], coverage: [{ part: 'shops', status: 'read', detail: 'Read in full.' }] },
+  });
   const main = o.frame.locator('main');
   await expect(main).toContainText('No shop to show.');
   const forged = { jsonrpc: '2.0', method: 'ui/notifications/tool-cancelled', params: {} };
@@ -245,4 +265,242 @@ test('only the embedding window is heard, in the shape of the protocol', async (
 test('outside a host a view says so and does nothing', async ({ page }) => {
   await page.setContent(VIEWS[0]?.html as string);
   await expect(page.locator('main')).toContainText('only works inside an MCP client');
+});
+
+/** Cell texts of a table's body rows. */
+const cells = (frame: Frame, name: string) =>
+  frame
+    .getByRole('table', { name, exact: true })
+    .locator('tbody tr')
+    .evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('th, td')].map((c) => c.textContent)));
+
+const shown = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : String(v));
+
+/** What a table must hold for these rows of a real result. */
+const expected = (rows: unknown, keys: readonly string[]) =>
+  (rows as Array<Record<string, unknown>>).map((r) => keys.map((k) => shown(r[k])));
+
+const HEALTH = [
+  'shop_name',
+  'shop_id',
+  'state',
+  'waiting_acceptance',
+  'late_shipping',
+  'open_incidents',
+  'failed_imports',
+  'offers',
+  'score',
+  'issues',
+  'who_must_act',
+];
+const GROUPS = ['reason', 'kind', 'error_code', 'lines', 'imports', 'category', 'who_must_act', 'next_step'];
+const IMPORTS = ['import_id', 'kind', 'shop_id', 'status', 'created', 'lines_in_error', 'error_report'];
+const COVERAGE = ['part', 'status', 'detail'];
+
+const READ = { part: 'orders', status: 'read', detail: 'Read in full.' };
+const WARNING = 'Incomplete: not everything was read.';
+
+test('every table of a real health report holds the values of the result', async ({ page }) => {
+  const result = await toolResult('report_shop_health');
+  const data = result.structuredContent;
+  const o = await open(page, 'report_shop_health', result);
+  expect(await cells(o.frame, 'Counts by shop')).toEqual(expected(data['items'], HEALTH));
+  expect(await cells(o.frame, 'Coverage')).toEqual(expected(data['coverage'], COVERAGE));
+  const items = data['items'] as Array<Record<string, unknown>>;
+  const complete = (data['coverage'] as Array<{ status: string }>).every((c) => c.status === 'read');
+  await expect(o.frame.locator('ul.bars li')).toHaveText(
+    items.map((s) => `${s['shop_name']} (${s['shop_id']})${complete ? '' : 'at least '}${s['score']}`),
+  );
+  await expect(o.frame.locator('ul.bars')).toHaveAttribute('role', 'list');
+  await expect(o.frame.getByRole('status')).toHaveText('Result shown.');
+});
+
+test('every table of a real triage report holds the values of the result', async ({ page }) => {
+  const result = await toolResult('report_import_triage');
+  const data = result.structuredContent;
+  const o = await open(page, 'report_import_triage', result);
+  expect(await cells(o.frame, 'Error groups')).toEqual(expected(data['groups'], GROUPS));
+  expect(await cells(o.frame, 'Imports')).toEqual(expected(data['items'], IMPORTS));
+  expect(await cells(o.frame, 'Coverage')).toEqual(expected(data['coverage'], COVERAGE));
+});
+
+test('a timeline draws every kind of entry, one isolate per field, and what names no order', async ({
+  page,
+}) => {
+  const data = {
+    orders: [{ order_id: 'A', state: 'SHIPPED', shop_name: 'Lumen', currency: 'EUR' }],
+    lines: [{ order_id: 'A', line_id: 'A-1', received: '2026-01-05T00:00:00Z' }],
+    shipments: [{ order_id: 'A', shipment_id: 'S1', carrier: 'NORTHWIND' }],
+    refunds: [
+      {
+        order_id: 'A',
+        line_id: 'A-1',
+        amount: 10,
+        shipping_amount: 2,
+        state: 'REFUNDED',
+        reason_code: 'R1',
+        created: '2026-01-02T00:00:00Z',
+      },
+    ],
+    cancellations: [
+      { order_id: 'A', line_id: 'A-1', amount: 3, reason_code: 'C1', created: '2026-01-03T00:00:00Z' },
+    ],
+    returns: [
+      {
+        order_id: 'A',
+        return_id: 'RT1',
+        state: 'OPENED',
+        reason_code: 'B1',
+        created: '2026-01-04T00:00:00Z',
+      },
+      { return_id: 'RT2', state: 'CLOSED', reason_code: 'B2', created: '2026-01-06T00:00:00Z' },
+      { return_id: 'RT3', state: 'OPENED' },
+    ],
+    incidents: [{ order_id: 'A', line_id: 'A-1', reason_code: 'I1', reason_label: 'Damaged' }],
+  };
+  const o = await open(page, 'get_order', { structuredContent: data });
+  const own = o.frame.locator('section').filter({ has: o.frame.getByRole('heading', { name: 'Order A' }) });
+  await expect(own.getByRole('listitem')).toHaveText([
+    '2026-01-02 00:00 UTCRefund: Line A-1 amount 10 EUR shipping amount 2 EUR REFUNDED R1',
+    '2026-01-03 00:00 UTCCancellation: Line A-1 amount 3 EUR C1',
+    '2026-01-04 00:00 UTCReturn: Return RT1 OPENED B1',
+    '2026-01-05 00:00 UTCLine received: A-1',
+    '—Shipment created: S1',
+  ]);
+  await expect(own.getByRole('listitem').first().locator('.value')).toHaveText([
+    'A-1',
+    '10',
+    'EUR',
+    '2',
+    'EUR',
+    'REFUNDED',
+    'R1',
+  ]);
+  await expect(own).toContainText('Open incident: line A-1 I1 Damaged');
+  const other = o.frame.locator('section').filter({ has: o.frame.getByRole('heading', { name: /^Other/ }) });
+  await expect(other.getByRole('listitem')).toHaveText([
+    '2026-01-06 00:00 UTCReturn: Return RT2 CLOSED B2',
+    '—Return: Return RT3 OPENED',
+  ]);
+  await expect(o.frame.locator('ol').first()).toHaveAttribute('role', 'list');
+});
+
+test('every cap of the timeline is said', async ({ page }) => {
+  const orders = Array.from({ length: 25 }, (_, i) => ({ order_id: `O${i}` }));
+  const many = (n: number) => Array.from({ length: n }, () => ({ order_id: 'O0', created: '2026-01-02' }));
+  const o = await open(page, 'get_order', {
+    structuredContent: { orders, refunds: many(205), incidents: many(201) },
+  });
+  await expect(o.frame.getByRole('heading', { level: 2 })).toHaveCount(20);
+  const main = o.frame.locator('main');
+  await expect(main).toContainText('First 20 of 25 rows shown.');
+  await expect(main).toContainText('First 200 of 205 rows shown.');
+  await expect(main).toContainText('First 200 of 201 rows shown.');
+  await expect(o.frame.getByRole('listitem')).toHaveCount(200);
+  await expect(o.frame.getByText('Open incident:')).toHaveCount(200);
+});
+
+test('every cap of the report tables and bars is said', async ({ page }) => {
+  const rows = Array.from({ length: 203 }, (_, i) => ({
+    shop_id: i,
+    reason: `r${i}`,
+    import_id: i,
+    score: 1,
+  }));
+  const o = await open(page, 'report_shop_health', { structuredContent: { items: rows, coverage: [READ] } });
+  await expect(o.frame.locator('ul.bars li')).toHaveCount(200);
+  expect(await cells(o.frame, 'Counts by shop')).toHaveLength(200);
+  await expect(o.frame.getByText('First 200 of 203 rows shown.')).toHaveCount(2);
+  await o.post({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: { structuredContent: { ambiguous: true, items: rows } },
+  });
+  await expect(o.frame.getByText('First 200 of 203 rows shown.')).toHaveCount(1);
+  const t = await open(page, 'report_import_triage', {
+    structuredContent: { groups: rows, items: rows, coverage: [READ] },
+  });
+  expect(await cells(t.frame, 'Error groups')).toHaveLength(200);
+  expect(await cells(t.frame, 'Imports')).toHaveLength(200);
+  await expect(t.frame.getByText('First 200 of 203 rows shown.')).toHaveCount(2);
+});
+
+test('an ambiguous shop name is drawn as candidates, not as a report', async ({ page }) => {
+  const result = await toolResult('report_shop_health', { shop_name: 'en' });
+  expect(result.structuredContent['ambiguous']).toBe(true);
+  const o = await open(page, 'report_shop_health', result);
+  await expect(o.frame.getByRole('heading', { name: 'Several shops match; none was used' })).toBeVisible();
+  expect(await cells(o.frame, 'Candidate shops')).toEqual(
+    expected(result.structuredContent['items'], ['shop_id', 'shop_name']),
+  );
+  await expect(o.frame.locator('.bar')).toHaveCount(0);
+  await expect(o.frame.getByRole('table')).toHaveCount(1);
+});
+
+for (const status of ['partial', 'not granted', 'unavailable', 'skipped (budget)']) {
+  test(`a report with a part ${status} says it is incomplete`, async ({ page }) => {
+    const coverage = [READ, { part: 'imports', status, detail: 'd' }];
+    const o = await open(page, 'report_shop_health', {
+      structuredContent: { items: [{ shop_id: 1, shop_name: 'Lumen', score: 4 }], coverage },
+    });
+    const main = o.frame.locator('main');
+    await expect(main).toContainText(`${WARNING} Scores and counts are lower bounds`);
+    await expect(o.frame.locator('ul.bars .score')).toHaveText('at least 4');
+    await expect(o.frame.getByRole('columnheader', { name: 'Score (at least)' })).toBeVisible();
+    await expect(o.frame.getByRole('heading', { name: /lower bounds/ })).toBeVisible();
+    const t = await open(page, 'report_import_triage', {
+      structuredContent: { groups: [], items: [], coverage },
+    });
+    await expect(t.frame.locator('main')).toContainText(`${WARNING} Counts are lower bounds`);
+    await expect(t.frame.getByText('Nothing listed, but not everything was read.')).toHaveCount(2);
+    await expect(t.frame.locator('main')).not.toContainText(/No (error|failed|shop)/);
+  });
+}
+
+test('a report that read nothing never says there is nothing', async ({ page }) => {
+  const coverage = [{ part: 'shops', status: 'unavailable', detail: 'd' }];
+  const o = await open(page, 'report_shop_health', { structuredContent: { items: [], coverage } });
+  await expect(o.frame.locator('main')).toContainText('No part of this report could be read');
+  await expect(o.frame.locator('main')).not.toContainText('No shop to show');
+  const t = await open(page, 'report_import_triage', {
+    structuredContent: { groups: [], items: [], coverage },
+  });
+  await expect(t.frame.locator('main')).toContainText('No part of this report could be read');
+  await expect(t.frame.locator('main')).not.toContainText(/No (error|failed)/);
+});
+
+test('a report cancelled, failed or running as a task is not drawn as complete', async ({ page }) => {
+  for (const tool of ['report_shop_health', 'report_import_triage']) {
+    const o = await open(page, tool, { structuredContent: {} });
+    const status = o.frame.getByRole('status');
+    const main = o.frame.locator('main');
+    const post = (method: string, params: unknown) => o.post({ jsonrpc: '2.0', method, params });
+    await expect(status).toHaveText('This result has nothing to draw. Read the text answer.');
+    await post('ui/notifications/tool-result', { resultType: 'task', taskId: 't1', status: 'working' });
+    await expect(status).toContainText('running as a task');
+    await post('ui/notifications/tool-result', { taskId: 't1', status: 'cancelled' });
+    await expect(main).toContainText(WARNING);
+    await post('ui/notifications/tool-result', { isError: true, content: [] });
+    await expect(status).toHaveText('The tool call failed. Read the text answer.');
+    await expect(main).toContainText(WARNING);
+    await post('ui/notifications/tool-cancelled', {});
+    await expect(status).toHaveText('The tool call was cancelled.');
+    await expect(main).toContainText(`${WARNING} The report stopped before it finished`);
+    await expect(o.frame.getByRole('table')).toHaveCount(0);
+  }
+});
+
+test('a refused handshake is said', async ({ page }) => {
+  const o = await open(page, 'get_order', {}, 'light', 'refuse');
+  await expect(o.frame.getByRole('status')).toContainText('refused to start this view');
+});
+
+test('a result sent before the handshake ends is ignored', async ({ page }) => {
+  const result = { structuredContent: { orders: [{ order_id: 'A' }] } };
+  const o = await open(page, 'get_order', result, 'light', 'early');
+  await expect.poll(async () => (await o.sent()).length).toBeGreaterThanOrEqual(2);
+  await expect(o.frame.getByRole('status')).toHaveText('Waiting for the result…');
+  await expect(o.frame.getByRole('heading', { name: 'Order A' })).toHaveCount(0);
+  await o.post({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result });
+  await expect(o.frame.getByRole('heading', { name: 'Order A' })).toBeVisible();
 });

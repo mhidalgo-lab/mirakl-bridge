@@ -34,8 +34,32 @@ const value = (v) => el('span', 'value', show(v));
 
 const heading = (level, text) => el(`h${level}`, '', text);
 
-function capNote(total) {
-  return total > MAX_ROWS ? el('p', 'muted', `First ${MAX_ROWS} of ${total} rows shown.`) : undefined;
+function capNote(total, shown = MAX_ROWS) {
+  return total > shown ? el('p', 'muted', `First ${shown} of ${total} rows shown.`) : undefined;
+}
+
+/** A list that is still announced as one when its markers are styled away. */
+function list(tag, className, ...items) {
+  const node = el(tag, className, ...items);
+  node.setAttribute('role', 'list');
+  return node;
+}
+
+/** The one warning for a result that does not cover everything it was asked for. */
+const incomplete = (text) =>
+  el('p', 'warning', el('strong', '', 'Incomplete: not everything was read.'), ` ${text}`);
+
+const STOPPED = 'The report stopped before it finished, so it says nothing about what it did not reach.';
+
+/**
+ * How much of a composite report was read, from its coverage rows: `gaps` when any part is not `read` (or none is
+ * listed), `nothing` when no part was read even partly.
+ */
+function readingOf(coverage) {
+  return {
+    gaps: coverage.length === 0 || coverage.some((c) => c.status !== 'read'),
+    nothing: coverage.every((c) => c.status !== 'read' && c.status !== 'partial'),
+  };
 }
 
 /** A table with a caption and column headers; the first column heads its row. */
@@ -92,13 +116,26 @@ function notesSection(notes) {
 }
 
 /**
- * Connects to the host and draws each tool result with `render(data)`, which returns nodes. Messages are taken from
- * the embedding window only, and only in the JSON-RPC shape the MCP Apps specification gives.
+ * Connects to the host and draws each tool result with `render(data)`, which returns nodes, or undefined for a result
+ * that is not one it can draw. Messages are taken from the embedding window only, and only in the JSON-RPC shape the
+ * MCP Apps specification gives. `report` is true for the composite reports, which warn when they stopped early.
  */
-function start(title, render) {
+function start(title, render, { report = false } = {}) {
   const main = document.getElementById('view');
-  const draw = (...nodes) => main.replaceChildren(heading(1, title), ...nodes.filter(Boolean));
-  const status = (text) => draw(el('p', 'muted', text));
+  // One live region that stays in the document, so that a screen reader hears each change.
+  const live = el('p', 'muted');
+  live.setAttribute('role', 'status');
+  const content = el('div', '');
+  main.replaceChildren(heading(1, title), live, content);
+  const say = (text, className = 'muted') => {
+    live.className = className;
+    live.textContent = text;
+  };
+  const status = (text, ...nodes) => {
+    content.replaceChildren(...nodes.filter(Boolean));
+    say(text);
+  };
+  const stopped = () => (report ? incomplete(STOPPED) : undefined);
   const host = window.parent;
   if (host === window) {
     status('This view only works inside an MCP client.');
@@ -126,16 +163,25 @@ function start(title, render) {
   const onResult = (result) => {
     if (!isObject(result)) return;
     if (result.isError === true) {
-      status('The tool call failed. Read the text answer.');
+      status('The tool call failed. Read the text answer.', stopped());
+      return;
+    }
+    // MCP Tasks (ADR-0030): a handle stands where the result will be.
+    if (result.resultType === 'task' || typeof result.taskId === 'string') {
+      if (result.status === 'cancelled' || result.status === 'failed')
+        status('The task ended without a result. Read the text answer.', stopped());
+      else status('The tool is running as a task: there is no result to draw yet.');
       return;
     }
     const data = result.structuredContent;
-    if (!isObject(data)) {
-      status('This result has nothing to draw. Read the text answer.');
-      return;
-    }
     try {
-      draw(...render(data), notesSection(data.notes));
+      const nodes = isObject(data) ? render(data) : undefined;
+      if (nodes === undefined) {
+        status('This result has nothing to draw. Read the text answer.');
+        return;
+      }
+      content.replaceChildren(...[...nodes, notesSection(data.notes)].filter(Boolean));
+      say('Result shown.', 'visually-hidden');
     } catch {
       status('This result could not be drawn. Read the text answer.');
     }
@@ -147,7 +193,12 @@ function start(title, render) {
     if (!isObject(message) || message.jsonrpc !== '2.0') return;
     const { id, method, params } = message;
     if (method === undefined) {
-      if (id !== INITIALIZE_ID || connected || !isObject(message.result)) return;
+      if (id !== INITIALIZE_ID || connected) return;
+      if (isObject(message.error)) {
+        status('The MCP client refused to start this view. Read the text answer.');
+        return;
+      }
+      if (!isObject(message.result)) return;
       connected = true;
       applyContext(message.result.hostContext);
       send({ method: 'ui/notifications/initialized', params: {} });
@@ -161,8 +212,10 @@ function start(title, render) {
       else send({ id, error: { code: -32601, message: 'Method not found' } });
       return;
     }
+    // The host sends nothing of this kind before the handshake is done (specification, "Sandbox proxy").
+    if (!connected) return;
     if (method === 'ui/notifications/tool-result') onResult(params);
-    else if (method === 'ui/notifications/tool-cancelled') status('The tool call was cancelled.');
+    else if (method === 'ui/notifications/tool-cancelled') status('The tool call was cancelled.', stopped());
     else if (method === 'ui/notifications/host-context-changed') applyContext(params);
   });
 

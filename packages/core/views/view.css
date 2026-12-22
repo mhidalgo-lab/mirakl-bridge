@@ -156,6 +156,23 @@ ul.bars li {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.warning {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--axis);
+  border-left: 4px solid var(--text);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.score.count {
+  white-space: nowrap;
+}
 footer {
   margin-top: 16px;
   color: var(--muted);

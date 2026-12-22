@@ -37,7 +37,17 @@ Content-Security-Policy allows exactly those two by SHA-256 and nothing else (`d
 base or form target). Values reach the page through `textContent` and DOM construction only. A view has no link and no
 control that acts; it takes messages from the embedding window only; it sends `ui/initialize`,
 `ui/notifications/initialized`, `ui/notifications/size-changed` and answers to `ping` and `ui/resource-teardown`,
-nothing else. It never calls a tool, sends a chat message, updates the model context or opens a link.
+nothing else. It never calls a tool, sends a chat message, updates the model context or opens a link. A notification
+that arrives before the host has answered `ui/initialize` is ignored; a refused `ui/initialize` is said.
+
+**A view does not look more complete than the result.**
+
+- Every cap is said where it cuts: the timeline draws 20 seller orders, and 200 events and 200 open incidents per
+  order; a table or bar chart draws 200 rows.
+- Entries that name no order of the result (a return without an `order_id`) are drawn under "Other".
+- A report with any coverage row other than `read` starts with a warning, calls scores and counts lower bounds, and
+  does not say that there is nothing. The same warning stands for a report that was cancelled or failed.
+- A result that is not the report (several shops match a `shop_name`, a task handle, an error) is drawn as what it is.
 
 **No SDK in the view.** `@modelcontextprotocol/ext-apps` is not a dependency: the views need five messages, the package
 brings peers (React among them) and would put a third-party bundle inside the sandbox. The server side needs one
@@ -55,7 +65,7 @@ file reads), and `pnpm lint` checks that the generated module is current.
 - With [MCP Tasks](0030-mcp-tasks.md) also on, `report_shop_health` and `report_import_triage` can be answered with a
   task instead of a result. Whether a host then feeds the finished result to the view is not verified.
 - The CLI bundle and the Worker grow by about 29 KB each (about 6.5 KB gzipped), used only when the switch is on.
-- Views are English, draw at most 200 rows per table, and take only the light or dark theme from the host (not its
+- Views are English and take only the light or dark theme from the host (not its
   colours or fonts, so nothing of the host's can load into the document).
 - Customer data is in no view: the timeline does not draw it, even where the result carries it.
 - Not verified in any real client. Which hosts offer the extension, over which protocol revision, is for the
