@@ -9,8 +9,8 @@
    ```
 
    You should see `connection check: ok`.
-3. Add it to your client: `npx -y mirakl-bridge config snippet <claude-code|claude-desktop|cursor|vscode>` prints a
-   block with placeholders; fill them in the client's configuration, not on the command line.
+3. Add it to your client: `npx -y mirakl-bridge config snippet <client>` prints a block with placeholders; fill them in
+   the client's configuration, not on the command line. Clients and their files: [connect your MCP client](clients.md).
 4. Ask your assistant: *"Run whoami"*, then *"Which of my orders are waiting for acceptance?"*
 
 ## Without a Mirakl account

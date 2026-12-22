@@ -30,3 +30,4 @@ See ADR-0001 for when an ADR is needed.
 | [0024](0024-opt-in-writes.md) | Opt-in writes, approved by a person (Phase 7) |
 | [0028](0028-grant-quotas.md) | Per-grant quotas and usage (Phase 8) |
 | [0027](0027-os-keychain.md) | Keys in the OS keychain for local use (Phase 8) |
+| [0034](0034-client-integrations-and-checks.md) | Client snippets, setup mode, and `doctor` checks of client files and team servers (Phase 8) |
