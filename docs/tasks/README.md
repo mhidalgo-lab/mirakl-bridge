@@ -99,7 +99,7 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P8-03: MCP Apps views](phase-8/P8-03-mcp-apps-views.md) | done |
 | [P8-04: doctor: client configs and remote checks](phase-8/P8-04-doctor-client-configs-and-remote-checks.md) | done |
 | [P8-05: Configuration import and export](phase-8/P8-05-configuration-import-and-export.md) | done |
-| [P8-06: Client integrations](phase-8/P8-06-client-integrations.md) | doing |
+| [P8-06: Client integrations](phase-8/P8-06-client-integrations.md) | done |
 | [P8-07: Self-monitoring with OpenTelemetry](phase-8/P8-07-self-monitoring-with-opentelemetry.md) | done |
 | [P8-08: OS keychain for local credentials](phase-8/P8-08-os-keychain-for-local-credentials.md) | done |
 | [P8-09: Per-grant quotas and usage](phase-8/P8-09-per-grant-quotas-and-usage.md) | done |

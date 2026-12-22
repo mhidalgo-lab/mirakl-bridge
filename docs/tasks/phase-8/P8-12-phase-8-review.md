@@ -34,7 +34,6 @@ cost with the new settings on, and a real Worker.
 
 - The release (v0.8 / v0.9).
 - P8-02: link templates confirmed on a real operator and seller back office.
-- P8-06: the Claude Code plugin change (branch `feat/p8-plugin`), to merge after the release that has setup mode.
 - P8-10: MCP Tasks with a real client.
 - Not tried in the real products: MCP Apps views, the client configuration formats, the public catalogue with a
   registry, the example dashboard with a collector, and the shared cache on a Worker with a custom domain.
