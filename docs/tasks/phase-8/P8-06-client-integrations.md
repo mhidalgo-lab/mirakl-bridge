@@ -1,10 +1,10 @@
 ---
 id: P8-06
 title: Client integrations
-status: todo
+status: done
 priority: medium
 depends: [P1-06]
-adr: []
+adr: [ADR-0034]
 ---
 
 ## Scope
@@ -13,4 +13,13 @@ Snippets and guides for VS Code/Copilot, Cursor, Windsurf, Codex and others; plu
 
 ## Acceptance
 
-- [ ] Plugin version kept in step with the npm package
+- [x] Plugin version kept in step with the npm package
+
+## Notes
+
+- Built: snippets for nine clients, local and remote (`config snippet <client> [--remote [url]]`), shared with the
+  panel; `docs/guide/clients.md`; plugin skills `mirakl-servers` and `mirakl-setup`; setup mode for an address without
+  a credential.
+- Open, for the maintainer: no entry was tried in a real client (`docs/reference/compatibility.md`, "to verify"), and
+  the plugin skills and setup flow were not tried in a session. The plugin's `.mcp.json` pins the released version, so
+  setup mode reaches plugin users with the release that contains it.

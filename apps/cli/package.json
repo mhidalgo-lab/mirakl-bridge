@@ -46,6 +46,7 @@
     "runtime": "node"
   },
   "devDependencies": {
+    "@mirakl-bridge/admin-ui": "workspace:*",
     "@mirakl-bridge/auth": "workspace:*",
     "@mirakl-bridge/core": "workspace:*",
     "@mirakl-bridge/http-app": "workspace:*",
@@ -58,6 +59,7 @@
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
     "hono": "4.13.27",
+    "smol-toml": "1.9.1",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   }

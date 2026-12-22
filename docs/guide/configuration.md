@@ -7,7 +7,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MB_URL` | (required) | Instance address, e.g. `https://your-marketplace.mirakl.net` (`/api` is added). Without it the server starts in setup mode with only `whoami`. |
+| `MB_URL` | (required) | Instance address, e.g. `https://your-marketplace.mirakl.net` (`/api` is added). Without it, or without any credential, the server starts in setup mode with only `whoami`. |
 | `MB_API_KEY` | | A shop (seller) API key, or an existing operator API key with `MB_ROLE=operator` (Mirakl has deprecated operator keys; prefer `MB_TOKEN` or OAuth). Sent as the `Authorization` header. |
 | `MB_TOKEN` | | An operator API token, sent as `Authorization: Bearer …`. |
 | `MB_OAUTH_CLIENT_ID` / `MB_OAUTH_CLIENT_SECRET` | | An operator OAuth client (client credentials). The token is fetched and cached for you. |

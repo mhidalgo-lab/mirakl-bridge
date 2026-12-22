@@ -1,4 +1,28 @@
-# OAuth client compatibility
+# Client compatibility
+
+## Configuration formats
+
+The format each snippet (`mirakl-bridge config snippet <client>`, and the panel's connect page) follows, the public
+documentation it was taken from and when. "Real client" is whether the maintainer tried the entry in the product:
+`to verify` until then. The automated tests only check that each entry parses and that `doctor --clients` accepts it.
+
+| Client | Local (stdio) form | Remote form | Source | Read on | Real client |
+|---|---|---|---|---|---|
+| Claude Code | `claude mcp add ... -- npx -y mirakl-bridge` | `claude mcp add --transport http` with `--header` | <https://code.claude.com/docs/en/mcp> | 2026-12-22 | to verify |
+| Claude Desktop | `mcpServers`, `command`, `args`, `env` | the third-party `mcp-remote` bridge | <https://modelcontextprotocol.io/docs/develop/connect-local-servers> (local), <https://www.npmjs.com/package/mcp-remote> (remote; not re-read) | 2026-12-22 | to verify |
+| VS Code (Copilot) | `servers`, `type: "stdio"`, `inputs` | `servers`, `type: "http"`, `url`, `headers` | <https://code.visualstudio.com/docs/agents/reference/mcp-configuration>. That page calls this format the one of a harness to be removed in February 2027 and recommends the `mcpServers` form (`.mcp.json`, or Copilot CLI's file): use `copilot-cli` there | 2026-12-22 | to verify |
+| GitHub Copilot CLI | `mcpServers`, `type: "local"`, `tools` | `type: "http"`, `url`, `headers`, `tools` | <https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers> | 2026-12-22 | to verify |
+| Cursor | `mcpServers`, `command`, `args`, `env` | `mcpServers`, `url`, `headers` | <https://cursor.com/docs/context/mcp> (redirected to <https://docs.grok.com/build/agents-window/mcp> when read) | 2026-12-22 | to verify |
+| Windsurf | `mcpServers`, `command`, `args`, `env` | `mcpServers`, `serverUrl`, `headers` | <https://docs.devin.ai/windsurf/plugins/cascade/mcp.md> (Windsurf's documentation now lives there; its pages disagree on the file's folder) | 2026-12-22 | to verify |
+| Codex | `[mcp_servers.<name>]`, `command`, `args`, `.env` table | `url`, `http_headers` | <https://learn.chatgpt.com/docs/extend/mcp> | 2026-12-22 | to verify |
+| Gemini CLI | `mcpServers`, `command`, `args`, `env` | `httpUrl`, `headers` | <https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md> | 2026-12-22 | to verify |
+| Zed | `context_servers`, `command`, `args`, `env` | `context_servers`, `url`, `headers` | <https://zed.dev/docs/ai/mcp> (the settings file's folder per system is not stated there) | 2026-12-22 | to verify |
+
+The Claude Code plugin was probed with Claude Code 2.1.354 on 2026-12-22 for one thing: an option that is required and
+unset keeps the server from starting, and an optional unset one reaches it as an empty string. That is why the plugin's
+API key is optional. The rest of the plugin flow is to verify.
+
+## OAuth client compatibility
 
 Which MCP clients connect to a team server with OAuth ([guide](../guide/oauth.md), [ADR-0023](../adr/0023-oauth-for-mcp-clients.md)),
 and what was checked. The matrix is the deliverable of task P5-08. A row says what was tried on which date with which
@@ -24,7 +48,7 @@ Result values: `ok`, `fails (note)`, `n/a`, `to verify` (not yet checked). Real 
 | MCP Inspector | to verify | to verify | to verify | to verify | to verify | | to verify |
 | MCP TypeScript SDK client (automated) | `@modelcontextprotocol/client` 2.4.0 | CIMD, and DCR with a confidential client | ok (`packages/http-app/test/e2e/oauth-sdk-client.test.ts`) | ok (same file) | ok (same file) | Runs in `pnpm test`, in process against the app, the fake identity provider and the fake marketplace; the Worker project runs it on D1 too. The SDK accepts only `https` client metadata addresses, so the loopback `http` test-mode addresses are covered by the server's own tests. | 2026-12-17 |
 
-## What the automated row covers
+### What the automated row covers
 
 `packages/http-app/test/e2e/oauth-sdk-client.test.ts` uses the MCP TypeScript SDK's own client
 (`StreamableHTTPClientTransport` with an `OAuthClientProvider`, and the `auth()` helper). The SDK does the work a
@@ -55,7 +79,7 @@ It shows that the server follows the specification as that SDK reads it. It does
 the same; that is what the other rows are for. The SDK version in the row is the one pinned in the root `package.json`
 (`devDependencies`); change the row when the dependency changes.
 
-## How to check a real client
+### How to check a real client
 
 You need a team server that the client can reach (for claude.ai and the mobile apps: from the internet, over `https`), a
 sign-in provider, a workspace and a person with a grant. A throwaway workspace on the invented marketplace of
@@ -79,7 +103,7 @@ sign-in provider, a workspace and a person with a grant. A throwaway workspace o
 For `serve` on a laptop, a tunnel can give a web client a public address; use a throwaway sign-in and workspace and
 delete both afterwards.
 
-## How to record a result
+### How to record a result
 
 Edit the row of the client in the table above, in the same pull request or a small one of its own:
 
@@ -95,7 +119,7 @@ company, instance or marketplace that is not a public client product. A failure 
 issue and into the matrix as `fails (see issue)`; the guide's [troubleshooting table](../guide/oauth.md#11-troubleshooting)
 is where its fix belongs.
 
-## Running the automated suite
+### Running the automated suite
 
 ```sh
 pnpm install

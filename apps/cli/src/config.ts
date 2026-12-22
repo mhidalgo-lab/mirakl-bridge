@@ -43,6 +43,9 @@ export class ConfigError extends Error {
   }
 }
 
+/** An instance address and no credential at all: `stdio` answers this with the setup tool instead of exiting. */
+export class MissingCredentialError extends ConfigError {}
+
 export const ENV_KEYS = [
   'MB_CONFIG',
   'MB_CONNECTION',
@@ -332,7 +335,7 @@ function connectionFromEnv(env: Env, experimental: boolean, source: SecretSource
     Boolean,
   ).length;
   if (given === 0)
-    throw new ConfigError(
+    throw new MissingCredentialError(
       'MB_URL is set but no credential is: set MB_API_KEY (a shop or operator API key), MB_TOKEN (an operator bearer token) or MB_OAUTH_CLIENT_ID and MB_OAUTH_CLIENT_SECRET.',
     );
   if (given > 1)

@@ -8,7 +8,15 @@
 //  - VS Code: `.vscode/mcp.json`, top-level `servers`, `type: "http"` (https://code.visualstudio.com/docs/copilot/customization/mcp-servers)
 //  - Cursor: `~/.cursor/mcp.json` or `.cursor/mcp.json`, top-level `mcpServers`, `url` + `headers` (https://docs.cursor.com/context/mcp)
 //  - Windsurf: `~/.codeium/windsurf/mcp_config.json`, top-level `mcpServers`, `serverUrl` + `headers`
-//    (https://docs.windsurf.com/windsurf/cascade/mcp)
+//    (https://docs.devin.ai/windsurf/plugins/cascade/mcp.md, read 2026-12-22)
+//  - Codex: `~/.codex/config.toml`, `[mcp_servers.<name>]`, `url` + `http_headers`
+//    (https://learn.chatgpt.com/docs/extend/mcp, read 2026-12-22)
+//  - GitHub Copilot CLI: `~/.copilot/mcp-config.json`, `mcpServers`, `type: "http"`, `tools`
+//    (https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers, read 2026-12-22)
+//  - Gemini CLI: `~/.gemini/settings.json`, `mcpServers`, `httpUrl` (`url` there means SSE)
+//    (https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md, read 2026-12-22)
+//  - Zed: `settings.json`, `context_servers`, `url` + `headers` (https://zed.dev/docs/ai/mcp, read 2026-12-22)
+// The CLI's `config snippet <client> --remote` prints these same builders, so the two cannot drift.
 // With no token yet the snippets carry a placeholder, never a real secret.
 
 export const CLIENT_IDS = [
@@ -17,6 +25,10 @@ export const CLIENT_IDS = [
   'vscode',
   'cursor',
   'windsurf',
+  'codex',
+  'copilot-cli',
+  'gemini-cli',
+  'zed',
   'generic',
 ] as const;
 export type ClientId = (typeof CLIENT_IDS)[number];
@@ -34,7 +46,7 @@ export interface ClientSnippet {
   readonly label: string;
   /** Where the text goes, in words. */
   readonly where: string;
-  readonly language: 'shell' | 'json';
+  readonly language: 'shell' | 'json' | 'toml';
   readonly code: string;
 }
 
@@ -87,6 +99,33 @@ export function windsurf(i: SnippetInput): string {
   });
 }
 
+export function codex(i: SnippetInput): string {
+  // JSON string escaping is valid for a TOML basic string.
+  return [
+    `[mcp_servers.${i.name}]`,
+    `url = ${JSON.stringify(i.url)}`,
+    `http_headers = { Authorization = ${JSON.stringify(bearer(i.token))} }`,
+  ].join('\n');
+}
+
+export function copilotCli(i: SnippetInput): string {
+  return json({
+    mcpServers: {
+      [i.name]: { type: 'http', url: i.url, headers: { Authorization: bearer(i.token) }, tools: ['*'] },
+    },
+  });
+}
+
+export function geminiCli(i: SnippetInput): string {
+  return json({ mcpServers: { [i.name]: { httpUrl: i.url, headers: { Authorization: bearer(i.token) } } } });
+}
+
+export function zed(i: SnippetInput): string {
+  return json({
+    context_servers: { [i.name]: { url: i.url, headers: { Authorization: bearer(i.token) } } },
+  });
+}
+
 /** For any other client that speaks streamable HTTP: the URL and the one header. */
 export function generic(i: SnippetInput): string {
   return json({ url: i.url, headers: { Authorization: bearer(i.token) } });
@@ -126,9 +165,38 @@ export function clientSnippets(i: SnippetInput): ClientSnippet[] {
     {
       id: 'windsurf',
       label: 'Windsurf',
-      where: 'Add the entry to ~/.codeium/windsurf/mcp_config.json.',
+      where:
+        'Add the entry to mcp_config.json (Cascade, "Open MCP config file"): ~/.config/devin/ in current releases, ~/.codeium/windsurf/ in older ones.',
       language: 'json',
       code: windsurf(i),
+    },
+    {
+      id: 'codex',
+      label: 'Codex',
+      where: 'Add the table to ~/.codex/config.toml.',
+      language: 'toml',
+      code: codex(i),
+    },
+    {
+      id: 'copilot-cli',
+      label: 'GitHub Copilot CLI',
+      where: 'Add the entry to ~/.copilot/mcp-config.json.',
+      language: 'json',
+      code: copilotCli(i),
+    },
+    {
+      id: 'gemini-cli',
+      label: 'Gemini CLI',
+      where: 'Add the entry to ~/.gemini/settings.json.',
+      language: 'json',
+      code: geminiCli(i),
+    },
+    {
+      id: 'zed',
+      label: 'Zed',
+      where: 'Add the entry to your settings.json (command "zed: open settings file").',
+      language: 'json',
+      code: zed(i),
     },
     {
       id: 'generic',
