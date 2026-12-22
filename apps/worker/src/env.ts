@@ -79,6 +79,8 @@ export const WORKER_ENV_KEYS = [
   'MB_WRITE_LIMIT_GRANT',
   'MB_WRITE_LIMIT_DEPLOYMENT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  // MCP Apps views (ADR-0033).
+  'MB_VIEWS',
   // Self-monitoring (ADR-0029). MB_OTEL_HEADERS is a Worker secret (`wrangler secret put`), never a `var`.
   ...TELEMETRY_ENV_KEYS.filter((name) => name !== 'MB_OTEL_INTERVAL_MS'),
 ] as const;
@@ -366,6 +368,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     ...backofficeLinksFrom(env),
     writes: writesFrom(env, plan),
     cache: flag('MB_CACHE', text(env, 'MB_CACHE')),
+    views: flag('MB_VIEWS', text(env, 'MB_VIEWS')),
   };
   return {
     app,

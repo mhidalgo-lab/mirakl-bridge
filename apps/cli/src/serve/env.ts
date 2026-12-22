@@ -75,6 +75,8 @@ export const SERVE_ENV_KEYS = [
   'MB_WRITE_LIMIT_GRANT',
   'MB_WRITE_LIMIT_DEPLOYMENT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  // MCP Apps views (ADR-0033).
+  'MB_VIEWS',
   // Self-monitoring (ADR-0029).
   ...TELEMETRY_ENV_KEYS,
   // MCP Tasks (ADR-0030, experimental).
@@ -253,6 +255,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     ...(backofficeLinks === undefined ? {} : { backofficeLinks }),
     writes: writesFrom(env),
     cache: flag('MB_CACHE', env['MB_CACHE']),
+    views: flag('MB_VIEWS', env['MB_VIEWS']),
   };
   return {
     database: (env['MB_DATABASE'] as string).trim(),

@@ -83,6 +83,7 @@ export const ENV_KEYS = [
   'MB_ACCOUNTING',
   'MB_WRITES',
   'MB_WRITES_EXPERIMENTAL',
+  'MB_VIEWS',
   'MB_WRITE_LIMIT',
   'MB_WRITE_PRICE_CHANGE_PCT',
   'MB_TASKS',
@@ -136,6 +137,8 @@ export interface ServerConfig {
   readonly cache?: boolean;
   /** Writes (ADR-0024): absent when no connection has them on. */
   readonly writes?: WritesConfig;
+  /** `MB_VIEWS=true` (ADR-0033): offer MCP Apps views to a client that declares the extension. Absent: off. */
+  readonly views?: true;
   /** MCP Tasks (ADR-0030, experimental): present and true only with MB_TASKS. */
   readonly tasks?: boolean;
 }
@@ -635,6 +638,8 @@ function writesFrom(env: Env, connections: readonly Connection[]): { writes?: Wr
   return connections.some((c) => c.writes === true) ? { writes: { dailyLimit, priceChangePct } } : {};
 }
 
+const viewsFrom = (env: Env): { views?: true } => (flag('MB_VIEWS', env['MB_VIEWS']) ? { views: true } : {});
+
 /** Self-monitoring (ADR-0029): nothing unless MB_OTEL is on. */
 export function telemetryFrom(env: Env): { telemetry?: TelemetrySettings } {
   try {
@@ -703,6 +708,7 @@ export function loadConfig(
       endpointOverride,
       cache: flag('MB_CACHE', env['MB_CACHE']),
       ...writesFrom(env, file.connections),
+      ...viewsFrom(env),
       ...telemetryFrom(env),
       ...tasksFrom(env),
     };
@@ -736,6 +742,7 @@ export function loadConfig(
     endpointOverride,
     cache: flag('MB_CACHE', env['MB_CACHE']),
     ...writesFrom(env, [connection]),
+    ...viewsFrom(env),
     ...telemetryFrom(env),
     ...tasksFrom(env),
   };

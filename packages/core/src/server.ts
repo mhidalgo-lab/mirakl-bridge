@@ -26,6 +26,7 @@ import type { TelemetryObserver, ToolOutcome, UpstreamRecord } from './telemetry
 import { annotationsFor, type ToolDefinition, type ToolOutput } from './tool.ts';
 import { CORE_TOOLS } from './tools/index.ts';
 import { VERSION } from './version.ts';
+import { installViews } from './views/serve.ts';
 import { PENDING_ID_RE, runWrite } from './writes/runner.ts';
 import type { WriteRound } from './writes/types.ts';
 
@@ -101,6 +102,11 @@ export interface BuildServerOptions {
    * elicitation, and write approvals go through the panel (ADR-0024). Default false.
    */
   readonly sessionful?: boolean;
+  /**
+   * The operator turned MCP Apps views on (ADR-0033). They are offered only to a request whose client declared the
+   * extension; every other answer is what it is without this. Default false.
+   */
+  readonly views?: boolean;
   /**
    * MCP Tasks (ADR-0030): when given, the server declares the extension, and a call to a task-capable tool by a client
    * that declares it too is answered with a task. Absent (the default): as if tasks did not exist. For a task,
@@ -244,21 +250,30 @@ function argumentNames(def: ToolDefinition, input: unknown): readonly string[] {
   return [...names].sort();
 }
 
-/** How the client of this request can be asked: 2026-era capabilities ride on the request, 2025-era ones on the session. */
-export function writeRoundOf(
+/** What the client of this request declared: 2026-era capabilities ride on the request, 2025-era ones on the session. */
+function clientCapabilitiesOf(
   server: McpServer,
   sdk: ServerContext | undefined,
   sessionful: boolean,
-): WriteRound {
+): ClientCapabilities | undefined {
   const envelope = sdk?.mcpReq.envelope as Record<string, unknown> | undefined;
   const modern = envelope !== undefined && typeof envelope[PROTOCOL_VERSION_META_KEY] === 'string';
-  const caps = (
+  return (
     modern
       ? envelope[CLIENT_CAPABILITIES_META_KEY]
       : sessionful
         ? server.server.getClientCapabilities()
         : undefined
   ) as ClientCapabilities | undefined;
+}
+
+/** How the client of this request can be asked. */
+export function writeRoundOf(
+  server: McpServer,
+  sdk: ServerContext | undefined,
+  sessionful: boolean,
+): WriteRound {
+  const caps = clientCapabilitiesOf(server, sdk, sessionful);
   const elicitation = caps?.elicitation as { form?: unknown; url?: unknown } | undefined;
   // An empty `elicitation: {}` means form mode (the spec's backwards-compatible reading).
   const canElicitForm =
@@ -303,6 +318,7 @@ export function buildMcpServer({
   callRefusal,
   scope,
   sessionful = false,
+  views = false,
   tasks,
 }: BuildServerOptions): McpServer {
   const parts = partsFor(scope);
@@ -590,6 +606,14 @@ export function buildMcpServer({
       { title: res.title, description: res.description, mimeType: res.mimeType },
       async (uri: URL) => ({ contents: [{ uri: uri.href, mimeType: res.mimeType, text: res.text }] }),
     );
+  }
+  if (views) {
+    installViews(server, {
+      granted,
+      tools: parts.tools === 'all',
+      resources: parts.resources,
+      capabilitiesOf: (sdk) => clientCapabilitiesOf(server, sdk, sessionful),
+    });
   }
   return server;
 }

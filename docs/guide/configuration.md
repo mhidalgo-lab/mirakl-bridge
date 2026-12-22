@@ -32,6 +32,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_LIMITS_RESPONSE_BYTES` | 4 MiB | Largest upstream response read. |
 | `MB_LIMITS_TIMEOUT_MS` | `20000` | Per-request timeout. |
 | `MB_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` (stderr). |
+| `MB_VIEWS` | `false` | `true` offers interactive views to clients that support MCP Apps. See "Views (MCP Apps)" below. |
 | `MB_CONFIG` | | Path to a YAML file (below). |
 | `MB_CONNECTION` | | With `MB_CONFIG`: which connection is the default. |
 | `MB_OTEL` | `false` | `true` sends traces, metrics and logs about the server to your OTLP collector. Needs `MB_OTEL_ENDPOINT`. See [self-monitoring](observability.md). |
@@ -192,6 +193,19 @@ attempt in your client (MCP elicitation). A client that cannot show an approval 
 `MB_APPROVAL_UNAVAILABLE`. The approval covers one attempt of that exact change. At most `MB_WRITE_LIMIT` approved
 writes are allowed per rolling day for the process, and every proposal, approval and outcome is logged to stderr
 (names and ids, never values).
+
+## Views (MCP Apps)
+
+With `MB_VIEWS=true`, a client that declares the MCP Apps extension (`io.modelcontextprotocol/ui`) can show a view
+next to three results: an order timeline (`get_order`), a shop health chart (`report_shop_health`) and an import
+errors table (`report_import_triage`). The text the assistant gets is the same with or without views. A client that
+does not declare the extension is served exactly as with the setting off.
+
+A view draws the data of the result and nothing more: it makes no network request, calls no tool and opens no link
+([ADR-0033](../adr/0033-mcp-apps-views.md)). Customer personal data is not drawn.
+
+On a team server (`serve` or the Worker) only clients that speak protocol revision 2026-07-28 get views: an earlier
+revision over stateless HTTP does not repeat what the client supports. Views have not been checked in a real client.
 
 ## Roles
 

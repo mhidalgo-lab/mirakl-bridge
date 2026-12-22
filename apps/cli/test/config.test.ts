@@ -139,6 +139,13 @@ describe('loadConfig (env)', () => {
     expect(selectTools(on).map((t) => t.name)).toContain('confirm_order_shipment');
   });
 
+  it('keeps MCP Apps views off unless MB_VIEWS=true (ADR-0033)', () => {
+    expect(ready(loadConfig(SELLER)).views).toBeUndefined();
+    expect(ready(loadConfig({ ...SELLER, MB_VIEWS: 'false' })).views).toBeUndefined();
+    expect(ready(loadConfig({ ...SELLER, MB_VIEWS: 'true' })).views).toBe(true);
+    expect(() => loadConfig({ ...SELLER, MB_VIEWS: 'maybe' })).toThrow(/MB_VIEWS must be true or false/);
+  });
+
   it('validates MB_WRITE_LIMIT and MB_WRITE_PRICE_CHANGE_PCT', () => {
     const w = { ...SELLER, MB_WRITES: 'true', MB_WRITES_EXPERIMENTAL: 'true' };
     expect(ready(loadConfig({ ...w, MB_WRITE_LIMIT: '5', MB_WRITE_PRICE_CHANGE_PCT: '50' })).writes).toEqual({

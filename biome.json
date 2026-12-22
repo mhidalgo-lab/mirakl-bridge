@@ -58,6 +58,10 @@
   },
   "overrides": [
     {
+      "includes": ["packages/core/views/**"],
+      "linter": { "rules": { "correctness": { "noUnusedVariables": "off" } } }
+    },
+    {
       "includes": ["scripts/**", "spikes/**", "apps/cli/**", "live/**", "e2e/**"],
       "linter": {
         "rules": {

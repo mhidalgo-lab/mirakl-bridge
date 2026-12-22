@@ -72,6 +72,8 @@ export interface AppConfig {
   readonly writes?: WritesConfig;
   /** `MB_CACHE` (ADR-0025): the query cache. Absent: off. */
   readonly cache?: boolean;
+  /** `MB_VIEWS` (ADR-0033): offer MCP Apps views to clients that declare the extension. Absent: off. */
+  readonly views?: boolean;
 }
 
 export const DEFAULT_WRITE_LIMIT_GRANT = 20;
