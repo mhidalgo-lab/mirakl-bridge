@@ -118,6 +118,8 @@ minimisation), and it is also what limits the log's usefulness for investigating
   token was found but unusable. The reason is **not** in the row (it would let anyone reading the log learn what was
   wrong with a token; it is in the process log for the operator).
 - A request refused over a per-device or per-person limit (`auth` / `rate.refused`), at most one row per token per minute.
+- A tool call refused over a quota (`tool`, outcome `refused`, `MB_QUOTA_EXCEEDED`, ADR-0028), at most one row per grant
+  per minute. Changes of quota settings are `workspace.quotas` and `grant.quotas`.
 - Refusals are throttled so that a flood cannot fill the table, and the throttle never depends on a shared address:
   when no client address is known (behind a proxy with no `MB_TRUSTED_PROXIES`, where every connection is the proxy's
   loopback or private address, or a missing or malformed `X-Forwarded-For` from a trusted proxy), the server does not

@@ -13,6 +13,7 @@ import {
   MbError,
   newRequestId,
   noRedirects,
+  type QuotaStatus,
   type SharedServices,
   type ToolContext,
   TtlCache,
@@ -87,6 +88,7 @@ export function toolContext(
     readonly signal?: AbortSignal;
     readonly callerKey?: string;
     readonly writes?: WriteApprovals;
+    readonly quota?: readonly QuotaStatus[];
   } = {},
 ): ToolContext {
   return {
@@ -102,6 +104,7 @@ export function toolContext(
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.callerKey === undefined ? {} : { callerKey: options.callerKey }),
     ...(options.writes === undefined ? {} : { writes: options.writes }),
+    ...(options.quota === undefined ? {} : { quota: options.quota }),
     ...(deps.endpointOverride === undefined ? {} : { endpointOverride: deps.endpointOverride }),
   };
 }

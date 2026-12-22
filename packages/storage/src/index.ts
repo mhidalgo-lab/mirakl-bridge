@@ -9,6 +9,20 @@ export {
   ENDED_RETENTION_MS as PENDING_WRITE_RETENTION_MS,
   grantWindowKey,
 } from './pending-writes.ts';
+export {
+  effectiveQuotas,
+  type GrantQuotaSettings,
+  MAX_QUOTA,
+  NO_USAGE,
+  QUOTA_FIELDS,
+  type QuotaCharge,
+  type QuotaCounts,
+  type QuotaField,
+  type QuotaPatch,
+  type QuotaSettings,
+  type QuotaStore,
+  quotaPeriods,
+} from './quotas.ts';
 export { BOOTSTRAP_KEY, createSqlStorage, type SqlStorageOptions } from './sql-storage.ts';
 export {
   bundleCounts,

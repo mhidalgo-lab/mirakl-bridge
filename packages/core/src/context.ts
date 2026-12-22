@@ -134,6 +134,16 @@ export interface SharedServices {
   readonly upstreamGate?: UpstreamGate;
 }
 
+/** What is left of one of the caller's quotas after this call was counted (ADR-0028). Numbers only. */
+export interface QuotaStatus {
+  readonly metric: 'calls' | 'upstream';
+  readonly period: 'day' | 'month';
+  readonly limit: number;
+  readonly remaining: number;
+  /** When the UTC period ends and the count starts again, epoch milliseconds. */
+  readonly resetsAt: number;
+}
+
 export interface ToolContext {
   readonly requestId: string;
   readonly clock: Clock;
@@ -159,6 +169,8 @@ export interface ToolContext {
    * request.
    */
   readonly writes?: WriteApprovals;
+  /** The host's quotas for this caller, for `whoami` (ADR-0028). Absent: none is set. */
+  readonly quota?: readonly QuotaStatus[];
   /** What this client can show for an approval, filled by the MCP layer on every call (`whoami` reports it). */
   readonly clientElicitation?: { readonly form: boolean; readonly url: boolean };
 }
