@@ -1,7 +1,7 @@
 ---
 id: P8-10
 title: MCP Tasks for long-running work
-status: in-progress
+status: doing
 priority: medium
 depends: [P6-07]
 adr: [0030]

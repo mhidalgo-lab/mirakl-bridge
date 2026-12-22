@@ -1,7 +1,7 @@
 ---
 id: P8-03
 title: MCP Apps views
-status: review
+status: done
 priority: low
 depends: [P6-11]
 adr: ["0033"]

@@ -2,7 +2,7 @@
 // The team server's storage contract (P2-01, ADR-0018). Runtime-free: no `node:*`, no driver. Every adapter (node:sqlite
 // in Phase 2, D1 in Phase 3) implements the small `SqlDriver` below; the queries, the schema and the migrations are
 // written once in this package (SQLite dialect, which D1 speaks too). Records hold our own configuration and counters,
-// never Mirakl response data. Secrets are stored sealed (P2-03) and only `@mirakl-bridge/auth` opens them.
+// never Mirakl response data, except a sealed, short-lived task result (ADR-0030). Secrets are stored sealed (P2-03) and only `@mirakl-bridge/auth` opens them.
 
 import type { GrantQuotaSettings, QuotaPatch, QuotaSettings, QuotaStore } from './quotas.ts';
 import type { TaskStoreRecords } from './tasks.ts';

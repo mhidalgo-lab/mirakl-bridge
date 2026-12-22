@@ -2,7 +2,7 @@
 // MCP Tasks on the team server (ADR-0030): the whole life of a task through the SDK client, who may see it, what stops
 // it, and that with tasks off nothing differs.
 
-import { CORE_TOOLS, DEFAULT_LIMITS, type FetchLike } from '@mirakl-bridge/core';
+import { CORE_TOOLS, DEFAULT_LIMITS, type FetchLike, STATUS_ACCESS_ENDED } from '@mirakl-bridge/core';
 import type { SealedSecret, Storage } from '@mirakl-bridge/storage';
 import { openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -354,6 +354,40 @@ describe('tasks: what a task reads with and returns', () => {
       await until(async () => (await actions(h)).includes('list_offers'));
     },
   );
+
+  it('says that access ended when the credential is replaced just before the result is stored', async () => {
+    const inner = openSqliteStorage(':memory:');
+    let credentialId = '';
+    const storage: Storage = {
+      ...inner,
+      tasks: {
+        ...inner.tasks,
+        finish: async (...args) => {
+          const current = await inner.credentials.get(credentialId);
+          await inner.credentials.updateSealed(credentialId, {
+            ...(current?.sealed as SealedSecret),
+            ct: 'b3RoZXI',
+          });
+          return inner.tasks.finish(...args);
+        },
+      },
+    };
+    // No heartbeat in between: only the end of the work can notice.
+    const { h } = await setup({ storage, tasks: { heartbeatMs: 60_000 } });
+    const me = await h.seed();
+    credentialId = me.workspace.credentialId as string;
+    const original = (await inner.credentials.get(credentialId))?.sealed;
+    const { tasks } = await connect(h, me);
+    const task = await startTask(tasks, EXPORT);
+    await until(async () => (await actions(h)).includes('list_offers'));
+    // The workspace needs a usable key again to read the task.
+    await inner.credentials.updateSealed(credentialId, original as SealedSecret);
+    expect(await tasks.get(task.taskId)).toMatchObject({
+      status: 'failed',
+      statusMessage: STATUS_ACCESS_ENDED,
+    });
+    expect((await actions(h)).filter((a) => a.startsWith('tasks.lost'))).toEqual([]);
+  });
 
   it('does not open a sealed result copied to another task', async () => {
     const inner = openSqliteStorage(':memory:');

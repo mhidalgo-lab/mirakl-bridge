@@ -299,7 +299,7 @@ export class HostedTasks {
         const kept = capTaskResult(result, this.#limits.resultBytes, work.requestId);
         const aad = resultAad({ id, userId: request.owner.userId, workspaceId: request.owner.workspaceId });
         // False when a cancel, a lapsed lease or a revocation came first: the result is then dropped.
-        await storage.tasks.finish(
+        const stored = await storage.tasks.finish(
           id,
           {
             status: 'completed',
@@ -309,6 +309,8 @@ export class HostedTasks {
           },
           now,
         );
+        // Access that ended after the last beat: record that now, not as a lost server when the lease lapses.
+        if (!stored) await beat();
       }
     } catch (error) {
       logger.error('a task could not be recorded', { error });

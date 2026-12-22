@@ -521,7 +521,7 @@ export function buildMcpServer({
     const shape = { ...schema.shape } as Record<string, z.ZodType>;
     const completers: Record<
       string,
-      (typed: string, context?: { arguments?: Record<string, string> }) => string[]
+      (typed: string, context?: { arguments?: Record<string, string> }) => string[] | Promise<string[]>
     > = {
       connection: (typed) => completeConnection(contextFor(), typed),
       shop: (typed, context) => completeShop(contextFor(), typed, context?.arguments?.['connection']),
@@ -529,10 +529,13 @@ export function buildMcpServer({
     for (const [name, complete] of Object.entries(completers)) {
       const field = shape[name];
       if (field === undefined) continue;
-      const audited = (typed: string, context?: { arguments?: Record<string, string> }): string[] => {
+      const audited = async (
+        typed: string,
+        context?: { arguments?: Record<string, string> },
+      ): Promise<string[]> => {
         const event = { method: 'completion/complete', prompt: promptId, argNames: [name] } as const;
         try {
-          const values = complete(typed, context);
+          const values = await complete(typed, context);
           observeProtocol({ ...event, status: 'ok', errorCode: null });
           return values;
         } catch (error) {
