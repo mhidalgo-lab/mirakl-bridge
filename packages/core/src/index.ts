@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 export { TtlCache } from './cache.ts';
+export {
+  CATALOGUE_INSTRUCTIONS,
+  CATALOGUE_METHODS,
+  catalogueTools,
+  createCatalogueServerFactory,
+} from './catalogue-server.ts';
 export * from './context.ts';
 export * from './errors.ts';
 export {

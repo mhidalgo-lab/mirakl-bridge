@@ -21,6 +21,13 @@ const fails = (env: Record<string, string>, mode: 'serve' | 'admin' = 'serve'): 
 };
 
 describe('serve environment', () => {
+  it('keeps the public catalogue off unless MB_PUBLIC_CATALOGUE=true (ADR-0032)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.publicCatalogue).toBe(false);
+    const on = parseServeEnv({ ...BASE, MB_PUBLIC_CATALOGUE: 'true' }, { mode: 'serve' });
+    expect(on.app.publicCatalogue).toBe(true);
+    expect(fails({ ...BASE, MB_PUBLIC_CATALOGUE: 'maybe' })).toMatch(/MB_PUBLIC_CATALOGUE/);
+  });
+
   it('keeps OAuth for MCP clients off unless MB_OAUTH=true (owner decision 5)', () => {
     expect(parseServeEnv(BASE, { mode: 'serve' }).app.oauth).toEqual({ enabled: false, clientHosts: [] });
     const on = parseServeEnv(

@@ -6,6 +6,12 @@ const KEY = 'v1:Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5';
 const base = { MB_PUBLIC_URL: 'https://bridge.example.test', MB_MASTER_KEY: KEY };
 
 describe('parseWorkerEnv', () => {
+  it('keeps the public catalogue off unless MB_PUBLIC_CATALOGUE is true (ADR-0032)', () => {
+    expect(parseWorkerEnv(base).app.publicCatalogue).toBe(false);
+    expect(parseWorkerEnv({ ...base, MB_PUBLIC_CATALOGUE: 'true' }).app.publicCatalogue).toBe(true);
+    expect(() => parseWorkerEnv({ ...base, MB_PUBLIC_CATALOGUE: 'maybe' })).toThrow(WorkerConfigError);
+  });
+
   it('keeps OAuth for MCP clients off unless MB_OAUTH is true (owner decision 5)', () => {
     expect(parseWorkerEnv(base).app.oauth).toEqual({ enabled: false, clientHosts: [] });
     expect(parseWorkerEnv({ ...base, MB_OAUTH: true }).app.oauth?.enabled).toBe(true);

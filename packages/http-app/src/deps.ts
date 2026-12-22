@@ -52,6 +52,8 @@ export interface AppConfig {
    * Absent: off.
    */
   readonly oauth?: OAuthConfig;
+  /** `MB_PUBLIC_CATALOGUE` (ADR-0032): the unauthenticated, list-only endpoint `/catalogue/mcp`. Absent: off. */
+  readonly publicCatalogue?: boolean;
   /** Opt-in writes (ADR-0024). Absent: off, with the default limits. */
   readonly writes?: WritesConfig;
 }

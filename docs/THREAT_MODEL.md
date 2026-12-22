@@ -191,3 +191,14 @@ after a proposal approves and charges nothing.
 
 **Not covered in this version:** verification against a real writable instance (P7-09), attachments on replies, price
 or stock imports by file, and any write not listed in ADR-0024.
+
+## Public tool catalogue
+
+Phase 8 ([ADR-0032](adr/0032-public-tool-catalogue.md)) can serve `/catalogue/mcp` on a team server: tool, prompt and
+resource lists without authentication, off unless `MB_PUBLIC_CATALOGUE=true`. **New boundary:** an anonymous caller
+reaches the MCP protocol code.
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T70 | **The anonymous endpoint does or tells more than list.** A call reaches Mirakl or a stored credential, or the answer names a workspace, instance or setting of the deployment. | A separate route and a server with list handlers only: no tool handler, context, credential or budget exists. The route never reads storage, the keyring or an authorization, key or cookie header, and forwards only protocol headers. Only the list and handshake methods reach the SDK; batches and unparsed bodies are refused first. The lists come from the release's definitions alone (default read tools; no accounting, no writes). Off, the path is the ordinary 404. *Residual:* the product name, release and tool list are public while it is on. | `catalogue.test.ts`, `d1-usage.test.ts` |
+| T71 | **Flooding the anonymous endpoint** spends the server's CPU, database or daily request allowance, or crowds out real users. | No database query and no upstream request per call; 16 KiB body cap; in-memory limits of 60 per address and 600 in total per minute and process or isolate; lists built once; no subscription stream (`subscriptions/listen` is refused); Host and Origin checks; the Worker's edge throttle (ADR-0020). *Residual:* the memory limits are per isolate, so a distributed flood still costs Worker requests; a zone or proxy rate limit is the operator's. One caller can use up the shared total and refuse indexers for the rest of the minute. | `catalogue.test.ts` |

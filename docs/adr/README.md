@@ -29,3 +29,4 @@ See ADR-0001 for when an ADR is needed.
 | [0023](0023-oauth-for-mcp-clients.md) | OAuth 2.1 for MCP clients: authorization server, CIMD and DCR, consent, devices and tokens (Phase 5) |
 | [0024](0024-opt-in-writes.md) | Opt-in writes, approved by a person (Phase 7) |
 | [0027](0027-os-keychain.md) | Keys in the OS keychain for local use (Phase 8) |
+| [0032](0032-public-tool-catalogue.md) | A public tool catalogue on the team server (Phase 8) |

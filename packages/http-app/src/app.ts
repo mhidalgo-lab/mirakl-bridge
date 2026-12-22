@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The team server as one Hono app (P2-06): `/healthz`, `/w/<slug>/mcp`, `/admin/api/v1/*`, the one-time `/admin/bootstrap` page (ADR-0021), nothing else. Built from
+// The team server as one Hono app (P2-06): `/healthz`, `/w/<slug>/mcp`, `/admin/api/v1/*`, the one-time `/admin/bootstrap` page (ADR-0021), and, only with
+// `MB_PUBLIC_CATALOGUE`, `/catalogue/mcp` (ADR-0032). Built from
 // `AppDeps` only; the host (Node `serve` command, Phase 3 Worker) serves `app.fetch`.
 
 import { assetResponse } from '@mirakl-bridge/admin-ui';
@@ -7,6 +8,7 @@ import { isLoopbackEndpoint } from '@mirakl-bridge/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { adminApi, bootstrapPage } from './admin/index.ts';
+import { CATALOGUE_MAX_BODY_BYTES, CATALOGUE_PATH, catalogueRoute } from './catalogue.ts';
 import { HttpCode } from './codes.ts';
 import type { AppDeps } from './deps.ts';
 import { errorResponse } from './http.ts';
@@ -29,13 +31,15 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
     throw new Error('endpointOverride is only allowed in test mode and only to a loopback address.');
   const services = createSharedServices(deps); // once per app
   const catalogue = buildCatalogue();
+  const publicCatalogue = deps.config.publicCatalogue === true;
   const app = new Hono<{ Variables: AppVariables }>();
 
   // Outermost: security headers on every response, errors included.
   app.use('*', async (c, next) => {
     await next();
     const path = new URL(c.req.url).pathname;
-    c.res = withSecurityHeaders(c.res, pub, MCP_PATH.test(path), path.startsWith('/assets/'));
+    const mcp = MCP_PATH.test(path) || (publicCatalogue && path === CATALOGUE_PATH);
+    c.res = withSecurityHeaders(c.res, pub, mcp, path.startsWith('/assets/'));
   });
 
   // DNS-rebinding defence (L-205). /healthz is exempt: it reveals nothing and orchestrators call it by address.
@@ -92,6 +96,18 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
   );
 
   app.get('/healthz', (c) => c.text('ok'));
+  // Not mounted when off, so the path answers like any unknown one (ADR-0032).
+  if (publicCatalogue) {
+    app.use(
+      CATALOGUE_PATH,
+      bodyLimit({
+        maxSize: CATALOGUE_MAX_BODY_BYTES,
+        onError: () =>
+          errorResponse(413, HttpCode.PayloadTooLarge, 'The request is larger than this endpoint accepts.'),
+      }),
+    );
+    app.all(CATALOGUE_PATH, catalogueRoute(deps));
+  }
   app.all('/w/:slug/mcp', mcpRoute(deps, services, catalogue));
   app.get('/admin/bootstrap', () => bootstrapPage(deps));
   app.get(
