@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createLogger, outboundFetch, VERSION } from '@mirakl-bridge/core';
-import { ConfigError, loadConfig } from './config.ts';
+import { ConfigError, type LoadedConfig, loadConfig, MissingCredentialError } from './config.ts';
 import { doctor } from './doctor.ts';
-import { CLIENTS, type Client, snippet } from './snippets.ts';
-import { startStdio } from './stdio.ts';
+import {
+  CLIENTS,
+  type Client,
+  REMOTE_PLACEHOLDER_URL,
+  remoteSnippet,
+  snippet,
+  workspaceEndpoint,
+} from './snippets.ts';
+import { selectTools, startStdio } from './stdio.ts';
 
 export interface Io {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -18,10 +25,14 @@ const USAGE = `mirakl-bridge ${VERSION} — unofficial, read-only MCP server for
 Usage:
   mirakl-bridge [stdio]              Serve MCP over stdio (default)
   mirakl-bridge doctor               Check the configuration and connection (read-only)
+  mirakl-bridge doctor --clients     Check the MCP client configuration files on this computer
+  mirakl-bridge doctor --server <url>
+                                         Check a team server and, with --secret-env or --secret-stdin, a device token
   mirakl-bridge keychain <verb> <name>
                                          Keep a key in the OS keychain: store, check, delete (run \`keychain help\`)
-  mirakl-bridge config snippet <client>
-                                         Print a client configuration (${CLIENTS.join(', ')})
+  mirakl-bridge config snippet <client> [--remote [<workspace url>]]
+                                         Print a client configuration, for the local server or a team server
+                                         (${CLIENTS.join(', ')})
   mirakl-bridge serve                Run the team server (HTTP; MB_DATABASE, MB_MASTER_KEY, MB_PUBLIC_URL, ...)
   mirakl-bridge admin <resource> <verb>
                                          Manage a team server: init, instance, credential, workspace, grant,
@@ -32,6 +43,52 @@ Usage:
 Configuration of stdio comes from MB_* environment variables or an MB_CONFIG YAML file;
 see https://github.com/mhidalgo-lab/mirakl-bridge/blob/main/docs/guide/configuration.md
 The team server is set up as in https://github.com/mhidalgo-lab/mirakl-bridge/blob/main/docs/guide/self-hosting.md`;
+
+/** `config snippet <client> [--remote [<workspace url>]]`. Takes no key and no token: snippets hold placeholders. */
+function configCommand(args: readonly string[], io: Io): number {
+  const [sub, client, flag, url, ...extra] = args;
+  const usage = `Usage: mirakl-bridge config snippet <${CLIENTS.join('|')}> [--remote [<workspace url>]]`;
+  if (
+    sub !== 'snippet' ||
+    !(CLIENTS as readonly string[]).includes(client ?? '') ||
+    (flag !== undefined && flag !== '--remote') ||
+    extra.length > 0
+  ) {
+    io.err(usage);
+    return 2;
+  }
+  if (flag === undefined) {
+    io.out(snippet(client as Client));
+    return 0;
+  }
+  const endpoint = workspaceEndpoint(url ?? REMOTE_PLACEHOLDER_URL);
+  if (endpoint === undefined) {
+    // The value is not repeated: it may hold a token pasted by mistake.
+    io.err(
+      'The workspace address is https://<server>/w/<workspace>/mcp (http only for this machine), without credentials or a query.',
+    );
+    return 2;
+  }
+  const remote = remoteSnippet(client as Client, endpoint);
+  io.out(remote.code);
+  io.err(remote.where);
+  return 0;
+}
+
+/**
+ * The configuration of a stdio server. An address without any credential starts the setup tool (ADR-0034): a client
+ * that only shows "failed to start" would not say what is missing. Every other mistake still ends the process.
+ */
+export function stdioConfig(env: Io['env']): LoadedConfig {
+  try {
+    return loadConfig(env);
+  } catch (error) {
+    if (!(error instanceof MissingCredentialError)) throw error;
+    // An unknown name in MB_TOOLS stays fatal too.
+    selectTools(error.config);
+    return { kind: 'setup', logLevel: error.config.logLevel };
+  }
+}
 
 /** Exit code, or 'serving' while the stdio server runs. */
 export async function main(argv: readonly string[], io: Io): Promise<number | 'serving'> {
@@ -48,15 +105,8 @@ export async function main(argv: readonly string[], io: Io): Promise<number | 's
       case '-h':
         io.out(USAGE);
         return 0;
-      case 'config': {
-        const [sub, client] = rest;
-        if (sub !== 'snippet' || !(CLIENTS as readonly string[]).includes(client ?? '')) {
-          io.err(`Usage: mirakl-bridge config snippet <${CLIENTS.join('|')}>`);
-          return 2;
-        }
-        io.out(snippet(client as Client));
-        return 0;
-      }
+      case 'config':
+        return configCommand(rest, io);
       case 'keychain': {
         const { runKeychain } = await import('./keychain/command.ts');
         const { Keychain } = await import('./keychain/keychain.ts');
@@ -67,6 +117,10 @@ export async function main(argv: readonly string[], io: Io): Promise<number | 's
         );
       }
       case 'doctor': {
+        if (rest.length > 0) {
+          const { runDoctorChecks } = await import('./checks/command.ts');
+          return await runDoctorChecks(rest, { env: io.env, out: io.out, err: io.err, stdin: io.stdin });
+        }
         const config = loadConfig(io.env);
         if (config.kind === 'setup') {
           io.err(
@@ -81,8 +135,7 @@ export async function main(argv: readonly string[], io: Io): Promise<number | 's
         );
       }
       case 'stdio': {
-        const config = loadConfig(io.env);
-        startStdio(config);
+        startStdio(stdioConfig(io.env));
         return 'serving';
       }
       case 'serve': {
