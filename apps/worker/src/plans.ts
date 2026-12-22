@@ -39,6 +39,13 @@ export const D1_COST = Object.freeze({
   writeExtra: 8,
 });
 
+/**
+ * Subrequests an invocation keeps free for telemetry (ADR-0029): one export per signal (traces, metrics, logs), sent
+ * after the answer. Reserved whether or not telemetry is on, so that turning it on never changes which tools are
+ * served; the presets come out the same with and without it.
+ */
+export const TELEMETRY_SUBREQUESTS = 3;
+
 export interface PlanPreset {
   readonly name: PlanName;
   readonly label: string;
@@ -65,7 +72,7 @@ export function derivedCallBudget(platform: PlanPlatformLimits): number {
     (platform.d1Queries - D1_COST.fixed - D1_COST.firstCallExtra) / D1_COST.perRequestWorst,
   );
   const bySubrequests = Math.floor(
-    (platform.subrequests - D1_COST.fixed - D1_COST.firstCallExtra) / perRequest,
+    (platform.subrequests - D1_COST.fixed - D1_COST.firstCallExtra - TELEMETRY_SUBREQUESTS) / perRequest,
   );
   return Math.max(1, Math.min(byD1, bySubrequests));
 }
@@ -79,7 +86,9 @@ export function derivedCallBudget(platform: PlanPlatformLimits): number {
 export function derivedWriteCostCeiling(platform: PlanPlatformLimits): number {
   const base = D1_COST.fixed + D1_COST.firstCallExtra + D1_COST.writeExtra;
   const byD1 = Math.floor((platform.d1Queries - base) / D1_COST.perRequestWorst);
-  const bySubrequests = Math.floor((platform.subrequests - base) / (D1_COST.perRequestWorst + 1));
+  const bySubrequests = Math.floor(
+    (platform.subrequests - base - TELEMETRY_SUBREQUESTS) / (D1_COST.perRequestWorst + 1),
+  );
   return Math.max(1, Math.min(byD1, bySubrequests));
 }
 

@@ -30,6 +30,7 @@ import {
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import { ConfigError, type LoadedConfig, type ServerConfig } from './config.ts';
+import { exportOnExit, startProcessTelemetry } from './telemetry.ts';
 
 export const SETUP_HINT =
   'Set MB_URL (your Mirakl instance, e.g. https://your-marketplace.mirakl.net) and one credential in the env block of your MCP client: MB_API_KEY for a shop (seller) API key, MB_TOKEN for an operator token, or MB_OAUTH_CLIENT_ID and MB_OAUTH_CLIENT_SECRET for an operator OAuth client. Then restart the server. See docs/guide/configuration.md.';
@@ -144,7 +145,7 @@ export interface StdioHandle {
 
 export function startStdio(
   config: LoadedConfig,
-  options: { fetch?: FetchLike; logger?: Logger } = {},
+  options: { fetch?: FetchLike; logger?: Logger; telemetryFetch?: FetchLike } = {},
 ): StdioHandle {
   const logger = options.logger ?? createLogger({ level: config.logLevel });
   if (config.kind === 'setup') {
@@ -201,9 +202,21 @@ export function startStdio(
     logger,
     ...(writes === undefined ? {} : { writes }),
   });
-  return serveStdio(() =>
+  // Self-monitoring (ADR-0029): off unless MB_OTEL is on.
+  const telemetry =
+    config.telemetry === undefined
+      ? undefined
+      : startProcessTelemetry(config.telemetry, {
+          host: 'stdio',
+          logger,
+          ...(options.telemetryFetch === undefined ? {} : { fetch: options.telemetryFetch }),
+        });
+  if (telemetry !== undefined)
+    logger.info('telemetry is on: exporting OTLP', { signals: config.telemetry?.signals });
+  const handle = serveStdio(() =>
     buildMcpServer({
       tools,
+      ...(telemetry === undefined ? {} : { telemetry: telemetry.observer }),
       hiddenByBudget: hidden,
       ...(budgetReason === undefined ? {} : { budgetReason }),
       toolsAdvice: 'Add the tools with MB_TOOLS and MB_GROUPS, then restart the server.',
@@ -214,4 +227,13 @@ export function startStdio(
       onToolCall: (e) => logger.info('tool call', { ...e }),
     }),
   );
+  if (telemetry === undefined) return handle;
+  const detach = exportOnExit(telemetry);
+  return {
+    async close() {
+      detach();
+      await handle.close();
+      await telemetry.shutdown();
+    },
+  };
 }

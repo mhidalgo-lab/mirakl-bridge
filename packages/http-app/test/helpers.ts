@@ -110,6 +110,7 @@ export async function harness(
     identityFetch?: FetchLike;
     clientMetadataFetch?: FetchLike;
     pages?: AppDeps['pages'];
+    telemetry?: AppDeps['telemetry'];
     apiBase?: string;
   } = {},
 ): Promise<Harness> {
@@ -158,6 +159,7 @@ export async function harness(
       ? {}
       : { clientMetadataFetch: options.clientMetadataFetch }),
     ...(options.pages === undefined ? {} : { pages: options.pages }),
+    ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
   };
   const app = createApp(deps);
   const instance = await storage.instances.create(

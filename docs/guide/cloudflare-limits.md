@@ -23,6 +23,12 @@ need more requests than the budget are not offered; ask `whoami` which ones and 
 ceiling stops the Worker with a message that names the setting. Free also has 100,000 D1 rows written a day; a call
 writes roughly 15 rows, so the allowance is around 6,000 calls a day before D1 refuses writes.
 
+## Telemetry
+
+With `MB_OTEL=true` ([self-monitoring](observability.md)) a call also makes at most 3 subrequests after its answer (one
+per signal). The presets keep room for them whether or not telemetry is on. Encoding them uses CPU time that has not been
+measured on a deployed Worker.
+
 ## Writes
 
 Write tools exist only when every write switch is on ([ADR-0024](../adr/0024-opt-in-writes.md)). A call that runs the

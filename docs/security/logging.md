@@ -21,8 +21,11 @@ See also: [cryptography](cryptography.md), [data protection](data-protection.md)
 | Reverse proxy and load balancer logs | your proxy | your operations team | your policy |
 | Process crash output | Node.js | the host operator | the host's |
 
-There is no telemetry and no outbound logging: nothing is sent anywhere. (OpenTelemetry self-monitoring is a later,
-opt-in phase.)
+By default there is no telemetry and no outbound logging: nothing is sent anywhere. With `MB_OTEL=true` (ADR-0029)
+stdio, `serve` and the Worker send traces, metrics and one log record per failed tool call to the collector the operator
+names; how long it keeps them is that system's policy. They hold tool names, codes, counts and times only, never a value,
+an id, a person, a host or any text, and the process log above is not forwarded. The full list is in the
+[observability guide](../guide/observability.md).
 
 ## 2. The process log
 

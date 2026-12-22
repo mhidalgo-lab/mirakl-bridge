@@ -2,7 +2,16 @@
 // What the host (the `serve` command on Node, the Worker in Phase 3) hands the app. The app keeps no module state:
 // everything a request needs comes from here or from storage (ADR-0005, AGENTS.md rule 3).
 import type { IdentityConfig, Keyring } from '@mirakl-bridge/auth';
-import type { Clock, FetchLike, GatePolicy, GateStore, Limits, Logger, Random } from '@mirakl-bridge/core';
+import type {
+  Clock,
+  FetchLike,
+  GatePolicy,
+  GateStore,
+  Limits,
+  Logger,
+  Random,
+  TelemetrySource,
+} from '@mirakl-bridge/core';
 import type { Storage } from '@mirakl-bridge/storage';
 import type { AuthPages } from './panel/pages.ts';
 
@@ -101,6 +110,8 @@ export interface AppDeps {
   readonly clock: Clock;
   readonly random: Random;
   readonly logger: Logger;
+  /** Self-monitoring (ADR-0029), when the host has it on. Absent: nothing is recorded or sent. */
+  readonly telemetry?: TelemetrySource;
   /** Test only: every upstream request goes to this loopback endpoint (core `isLoopbackEndpoint`; needs testMode). */
   readonly endpointOverride?: string;
   /**

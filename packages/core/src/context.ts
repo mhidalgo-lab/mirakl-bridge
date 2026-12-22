@@ -8,6 +8,7 @@ import type { ToolGrants } from './grants.ts';
 import type { Logger } from './logger.ts';
 import type { ConnectionSet } from './mirakl/connection.ts';
 import type { FetchLike } from './outbound.ts';
+import type { UpstreamRecorder } from './telemetry/types.ts';
 import type { WriteApprovals } from './writes/types.ts';
 
 export interface Clock {
@@ -159,6 +160,8 @@ export interface ToolContext {
    * request.
    */
   readonly writes?: WriteApprovals;
+  /** Set by the MCP layer while the call is observed (ADR-0029): upstream requests are reported to it. */
+  readonly telemetry?: UpstreamRecorder;
   /** What this client can show for an approval, filled by the MCP layer on every call (`whoami` reports it). */
   readonly clientElicitation?: { readonly form: boolean; readonly url: boolean };
 }

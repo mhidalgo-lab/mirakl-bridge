@@ -1,6 +1,6 @@
 # Threat model
 
-Scope: the stdio server (phase 1, threats T1 to T11), the team server `mirakl-bridge serve` (phase 2, [below](#team-server-serve), T12 to T26), the same server on Cloudflare Workers (phase 3, [below](#cloudflare-worker), T27 to T34) the admin panel and sign-in (phase 4, [below](#admin-panel-and-sign-in), T35 to T37) OAuth for MCP clients (phase 5, [below](#oauth-for-mcp-clients), T38 to T48) and opt-in writes (phase 7, [below](#opt-in-writes), T49 to T58).
+Scope: the stdio server (phase 1, threats T1 to T11), the team server `mirakl-bridge serve` (phase 2, [below](#team-server-serve), T12 to T26), the same server on Cloudflare Workers (phase 3, [below](#cloudflare-worker), T27 to T34) the admin panel and sign-in (phase 4, [below](#admin-panel-and-sign-in), T35 to T37) OAuth for MCP clients (phase 5, [below](#oauth-for-mcp-clients), T38 to T48) opt-in writes (phase 7, [below](#opt-in-writes), T49 to T58) and self-monitoring (phase 8, [below](#self-monitoring), T63 and T64).
 
 Inventories behind this model: [cryptography](security/cryptography.md), [logging and audit](security/logging.md), [data protection](security/data-protection.md). The OAuth guide is [guide/oauth.md](guide/oauth.md).
 
@@ -184,3 +184,14 @@ after a proposal approves and charges nothing.
 
 **Not covered in this version:** verification against a real writable instance (P7-09), attachments on replies, price
 or stock imports by file, and any write not listed in ADR-0024.
+
+## Self-monitoring
+
+Phase 8 ([ADR-0029](adr/0029-self-monitoring-opentelemetry.md)) can send traces, metrics and logs to a collector the
+operator names. Off unless `MB_OTEL=true`. **New boundary:** server to collector, a system that may be run by another
+team or a third party and that keeps what it receives. Guide: [observability](guide/observability.md).
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T63 | **Data or secrets leave in telemetry.** Arguments, ids, people, hosts, keys or marketplace text reach the collector and whoever reads it. | Core hands the exporter typed records with no field for a value, URL, id or text; the exporter is the only encoder and builds every attribute from constants, registered tool names, `MB_*` codes and operation codes checked against a fixed shape; no workspace, user, connection or host name; error messages and upstream text are never read; header values are `Secret` and never logged; export errors are logged as a status or `timeout`/`network` only. *Residual:* the collector learns which tools are used, how often and when, and the server's address. | `packages/core/test/telemetry.test.ts` (every tool over the hostile marketplace, allow-list on every exported string), `packages/http-app/test/telemetry.test.ts`, `apps/cli/test/telemetry.test.ts` |
+| T64 | **The export path misused or harmful.** Another program's `OTEL_*` variables switch it on or redirect it; a redirect carries the API key elsewhere; a slow or absent collector delays calls or fills memory. | Only `MB_*` settings are read; `https` only (loopback `http` excepted), no credentials in the URL, redirects not followed; a timeout, bounded queues, series and request size; no retries, failures dropped and counted; a tool call only appends to a queue; on Workers the export runs in `waitUntil` with at most one subrequest per signal, reserved in the plan presets. *Residual:* the operator can name any `https` collector, private addresses included. | `packages/core/test/telemetry.test.ts` (settings, failing, hanging, overflow), `apps/worker/test/telemetry.test.ts` |

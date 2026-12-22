@@ -338,6 +338,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     ];
     const requestId = newRequestId(deps.random);
     const pending: Promise<void>[] = [];
+    const monitoring = deps.telemetry?.scope();
     // Only what this one request can reach is built (one JSON-RPC message per request, batches refused above).
     const scope = requestScopeOf(parsedBody);
     const handler = createMcpHandler(
@@ -378,6 +379,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
             );
           },
           ...(scope === undefined ? {} : { scope }),
+          ...(monitoring === undefined ? {} : { telemetry: monitoring.observer }),
         }),
       {
         onerror: (error) => logger.warn('mcp handler error', { requestId, error }),
@@ -435,13 +437,25 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       signal: c.get('signal'),
       ...(rawBody === undefined ? {} : { body: rawBody }),
     });
-    const res = await capResponse(
-      await handler.fetch(forwarded, parsedBody === undefined ? undefined : { parsedBody }),
-      config.limits.maxResponseBytes,
-      c.get('signal'),
-    );
-    // Every call has finished by now (its answer is read to the end): wait for its audit rows.
-    await Promise.allSettled(pending);
-    return res;
+    try {
+      const res = await capResponse(
+        await handler.fetch(forwarded, parsedBody === undefined ? undefined : { parsedBody }),
+        config.limits.maxResponseBytes,
+        c.get('signal'),
+      );
+      // Every call has finished by now (its answer is read to the end): wait for its audit rows.
+      await Promise.allSettled(pending);
+      return res;
+    } finally {
+      // Telemetry is never waited for: a Worker hands the export to the platform, a process sends it on its timer.
+      const exporting = monitoring?.done();
+      if (exporting !== undefined) {
+        try {
+          c.executionCtx.waitUntil(exporting);
+        } catch {
+          // no execution context: the process keeps running
+        }
+      }
+    }
   };
 }

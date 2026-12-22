@@ -31,6 +31,8 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` (stderr). |
 | `MB_CONFIG` | | Path to a YAML file (below). |
 | `MB_CONNECTION` | | With `MB_CONFIG`: which connection is the default. |
+| `MB_OTEL` | `false` | `true` sends traces, metrics and logs about the server to your OTLP collector. Needs `MB_OTEL_ENDPOINT`. See [self-monitoring](observability.md). |
+| `MB_OTEL_ENDPOINT`, `MB_OTEL_HEADERS`, `MB_OTEL_SIGNALS`, `MB_OTEL_TIMEOUT_MS`, `MB_OTEL_INTERVAL_MS`, `MB_OTEL_SERVICE_NAME` | | Where and how telemetry is sent; only used with `MB_OTEL=true`. |
 
 Set exactly one credential: `MB_API_KEY`, `MB_TOKEN`, or the OAuth pair. `MB_TEST_ENDPOINT` exists for this project's
 tests and only accepts a loopback URL.

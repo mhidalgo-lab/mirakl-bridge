@@ -21,9 +21,13 @@ import {
   MAX_CONCURRENCY,
   makeConnection,
   normaliseApiBase,
+  parseTelemetrySettings,
   ROLES,
   type Role,
   Secret,
+  TELEMETRY_ENV_KEYS,
+  TelemetryConfigError,
+  type TelemetrySettings,
   TOOL_GROUPS,
   type ToolGroup,
 } from '@mirakl-bridge/core';
@@ -64,6 +68,8 @@ export const ENV_KEYS = [
   'MB_LIMITS_TIMEOUT_MS',
   'MB_LOG_LEVEL',
   'MB_TEST_ENDPOINT',
+  // Self-monitoring (ADR-0029).
+  ...TELEMETRY_ENV_KEYS,
 ] as const;
 
 /** Names used by the live suite and the repository scripts, never by the server. */
@@ -80,6 +86,8 @@ export interface ServerConfig {
   readonly concurrency: number;
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
   readonly endpointOverride: string | undefined;
+  /** Self-monitoring (ADR-0029): absent when off. */
+  readonly telemetry?: TelemetrySettings;
   /** Writes (ADR-0024): absent when no connection has them on. */
   readonly writes?: WritesConfig;
 }
@@ -495,6 +503,17 @@ function writesFrom(env: Env, connections: readonly Connection[]): { writes?: Wr
   return connections.some((c) => c.writes === true) ? { writes: { dailyLimit, priceChangePct } } : {};
 }
 
+/** Self-monitoring (ADR-0029): nothing unless MB_OTEL is on. */
+export function telemetryFrom(env: Env): { telemetry?: TelemetrySettings } {
+  try {
+    const telemetry = parseTelemetrySettings(env);
+    return telemetry === undefined ? {} : { telemetry };
+  } catch (error) {
+    if (error instanceof TelemetryConfigError) throw new ConfigError(error.message);
+    throw error;
+  }
+}
+
 // ---- Entry point ---------------------------------------------------------------------------------------------------
 
 export function loadConfig(
@@ -561,6 +580,7 @@ export function loadConfig(
       logLevel,
       endpointOverride,
       ...writesFrom(env, file.connections),
+      ...telemetryFrom(env),
     };
   }
   if (!present(env['MB_URL'])) return { kind: 'setup', logLevel };
@@ -577,5 +597,6 @@ export function loadConfig(
     logLevel,
     endpointOverride,
     ...writesFrom(env, [connection]),
+    ...telemetryFrom(env),
   };
 }

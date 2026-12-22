@@ -285,7 +285,8 @@ Who can be asked what, and what this software can do:
 The team that runs the server decides what is processed and why. It is typically the controller (or a processor for the
 marketplace operator) of the team directory and the audit log; Mirakl and the marketplace operator remain responsible for
 the marketplace data; the assistant provider processes what the assistant sends it. The project's authors operate nothing:
-there is no hosted service and the software sends no telemetry (the Cloudflare Worker variant of Phase 3 will have its own
+there is no hosted service and the software sends the authors nothing; telemetry is off unless an operator turns it on
+towards their own collector (`MB_OTEL`, ADR-0029; it holds no personal data) (the Cloudflare Worker variant of Phase 3 will have its own
 section). Agreements with the assistant provider and with the host are yours to make.
 
 ## 9. Minimisation levers

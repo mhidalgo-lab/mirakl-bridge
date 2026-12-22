@@ -6,7 +6,17 @@
 // boots by itself if none came. A failed boot is remembered with a growing pause, so a broken configuration costs one
 // attempt per pause and not one per request.
 import { KeyError, type Keyring, loadKeyring } from '@mirakl-bridge/auth';
-import { createLogger, type Logger, redact, systemClock, webCryptoRandom } from '@mirakl-bridge/core';
+import {
+  createLogger,
+  createOtlpExporter,
+  type Logger,
+  newTelemetryTally,
+  redact,
+  systemClock,
+  type TelemetrySettings,
+  type TelemetrySource,
+  webCryptoRandom,
+} from '@mirakl-bridge/core';
 import { type AppDeps, createApp } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
 import { type D1DriverOptions, openD1Storage } from '@mirakl-bridge/storage-d1';
@@ -28,6 +38,8 @@ export interface BootOptions {
   readonly fetch?: AppDeps['fetch'];
   /** Fetch that reaches the identity providers; defaults to the platform's `fetch`. */
   readonly identityFetch?: AppDeps['fetch'];
+  /** Fetch that reaches the telemetry collector (ADR-0029); defaults to the platform's `fetch`. */
+  readonly telemetryFetch?: AppDeps['fetch'];
   readonly onUsage?: D1DriverOptions['onUsage'];
   readonly logger?: Logger;
   readonly clock?: AppDeps['clock'];
@@ -42,6 +54,30 @@ export interface BootOptions {
 export function cfConnectingIp(request: Request): string | undefined {
   const v = request.headers.get('cf-connecting-ip');
   return v === null || v.trim() === '' ? undefined : v.trim();
+}
+
+/**
+ * Self-monitoring on Workers (ADR-0029): a new exporter for each request, so nothing recorded outlives its request;
+ * the isolate keeps only counters (what was dropped). Delta temporality, sent with `waitUntil`.
+ */
+function requestTelemetry(
+  settings: TelemetrySettings,
+  host: { fetch: AppDeps['fetch']; clock: AppDeps['clock']; logger: Logger },
+): TelemetrySource {
+  const tally = newTelemetryTally();
+  return {
+    scope() {
+      const exporter = createOtlpExporter({
+        ...host,
+        settings,
+        tally,
+        random: webCryptoRandom,
+        host: 'worker',
+        temporality: 'delta',
+      });
+      return { observer: exporter.observer, done: () => exporter.flush() };
+    },
+  };
 }
 
 /** Boots a runtime from the environment. Throws `WorkerConfigError` (safe to log) or the storage's own error. */
@@ -103,6 +139,15 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     ...(config.endpointOverride === undefined ? {} : { endpointOverride: config.endpointOverride }),
     clientAddress,
     queueAcrossRequests: false,
+    ...(config.telemetry === undefined
+      ? {}
+      : {
+          telemetry: requestTelemetry(config.telemetry, {
+            fetch: options.telemetryFetch ?? platformFetch,
+            clock: options.clock ?? systemClock,
+            logger,
+          }),
+        }),
     // A cancelled invocation may never release its lease: let it expire soon after one upstream request could end.
     // Waiting requests poll D1 every 300 ms (each pass is a few queries) for at most 3 s.
     gate: { leaseTtlMs: config.app.limits.requestTimeoutMs + 15_000, pollMs: 300, maxWaitMs: 3_000 },
