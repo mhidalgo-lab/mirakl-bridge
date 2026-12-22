@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 export { TtlCache } from './cache.ts';
+export {
+  CATALOGUE_INSTRUCTIONS,
+  CATALOGUE_METHODS,
+  catalogueTools,
+  createCatalogueServerFactory,
+} from './catalogue-server.ts';
 export * from './context.ts';
 export * from './errors.ts';
 export {
@@ -42,6 +48,16 @@ export {
 } from './logger.ts';
 export { authorization, forgetToken, TOKEN_EXPIRY_MARGIN_MS, tokenEndpoint } from './mirakl/auth.ts';
 export {
+  type BackofficeLinks,
+  backofficeUrl,
+  LINK_KINDS,
+  type LinkKind,
+  linkTemplateProblem,
+  parseBackofficeLinks,
+  parseRoleBackofficeLinks,
+  type RoleBackofficeLinks,
+} from './mirakl/backoffice.ts';
+export {
   apiBaseFor,
   buildUrl,
   type CallInput,
@@ -49,6 +65,7 @@ export {
   type ClientOptions,
   callMirakl,
   DEFAULT_MAX_ATTEMPTS,
+  encodePathValue,
   type QueryValue,
   sanitizeErrorBody,
   type UpstreamMessage,
@@ -128,6 +145,29 @@ export {
   timedSignal,
 } from './tasks/common.ts';
 export { createMemoryTaskHosting, type MemoryTaskHosting } from './tasks/memory.ts';
+// Self-monitoring (ADR-0029).
+export {
+  BATCH_ITEMS,
+  createOtlpExporter,
+  MAX_EXPORT_BYTES,
+  MAX_QUEUED_LOGS,
+  MAX_QUEUED_SPANS,
+  MAX_SERIES,
+  newTelemetryTally,
+  type OtlpExporter,
+  type OtlpExporterOptions,
+  type TelemetryHostKind,
+  type TelemetryTally,
+} from './telemetry/exporter.ts';
+export {
+  parseTelemetrySettings,
+  TELEMETRY_ENV_KEYS,
+  TELEMETRY_SIGNALS,
+  TelemetryConfigError,
+  type TelemetrySettings,
+  type TelemetrySignal,
+} from './telemetry/settings.ts';
+export type * from './telemetry/types.ts';
 export {
   annotationsFor,
   DEFAULT_GROUPS,

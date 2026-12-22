@@ -25,6 +25,7 @@ import {
   newRequestId,
   requestScopeOf,
   type SharedServices,
+  type TelemetrySource,
   type ToolCallEvent,
   type ToolDefinition,
   ToolRegistry,
@@ -54,6 +55,8 @@ import { toolContext } from './services.ts';
 import { storageWriteApprovals } from './writes.ts';
 
 const WINDOW_MS = 60_000;
+/** How long after a request that was cut off its tool call may still report what it did (ADR-0029). */
+const LATE_RECORD_MS = 5_000;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 /** The caller's own Mirakl key: visible ASCII of the characters keys and tokens use, 512 at most. */
 const PASS_THROUGH_RE = /^[A-Za-z0-9._~+/=:-]{1,512}$/;
@@ -64,6 +67,37 @@ export const PASS_THROUGH_HEADER = 'x-mirakl-authorization';
  * (only read it after that guard).
  */
 export type AppVariables = { signal: AbortSignal; session: PanelSession };
+
+/**
+ * One request's telemetry. A call cut off by the request time limit reports only after it has unwound, which is after
+ * the route is done: `finish` then returns an export that waits for that record, for a bounded time.
+ */
+function requestTelemetry(source: TelemetrySource) {
+  const scope = source.scope();
+  let arrived: () => void = () => undefined;
+  const record = new Promise<void>((resolve) => {
+    arrived = resolve;
+  });
+  return {
+    observer: {
+      toolCall(call: Parameters<typeof scope.observer.toolCall>[0]) {
+        scope.observer.toolCall(call);
+        arrived();
+      },
+    },
+    finish(cutOff: boolean): Promise<void> | undefined {
+      if (!cutOff) return scope.done();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, LATE_RECORD_MS);
+      });
+      return Promise.race([record, late]).then(() => {
+        clearTimeout(timer);
+        return scope.done();
+      });
+    },
+  };
+}
 
 /**
  * What a task's result was computed under. A caller whose role, credential, shop list, data switches or tools changed
@@ -354,6 +388,11 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       return unavailable();
     }
 
+    // Back-office links are a setting of the deployment, by the role of the credential (ADR-0026).
+    const links = config.backofficeLinks?.[access.connection.role];
+    const connection =
+      links === undefined ? access.connection : { ...access.connection, backofficeLinks: links };
+
     // An OAuth2 connection may have to exchange its token first, and the exchange spends one request of the call budget
     // without being part of any tool's declared cost (ADR-0009). Keep one request back so that every tool offered can
     // finish even when the token cache is cold.
@@ -381,6 +420,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     ];
     const requestId = newRequestId(deps.random);
     const pending: Promise<void>[] = [];
+    const monitoring = deps.telemetry === undefined ? undefined : requestTelemetry(deps.telemetry);
     // Only what this one request can reach is built (one JSON-RPC message per request, batches refused above).
     const scope = requestScopeOf(parsedBody);
 
@@ -445,7 +485,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
           toolsAdvice: 'Ask a workspace admin to change the workspace groups or your grant.',
           ...(quota === undefined || quota.allowed ? {} : { callRefusal: { error: quota.error, requestId } }),
           contextFor: () =>
-            toolContext(deps, services, [access.connection], {
+            toolContext(deps, services, [connection], {
               signal: c.get('signal'),
               callerKey: `u:${userId}`,
               ...(quota?.allowed ? { quota: quota.status } : {}),
@@ -479,6 +519,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
             );
           },
           ...(scope === undefined ? {} : { scope }),
+          ...(monitoring === undefined ? {} : { telemetry: monitoring.observer }),
         }),
       {
         onerror: (error) => logger.warn('mcp handler error', { requestId, error }),
@@ -536,18 +577,31 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       signal: c.get('signal'),
       ...(rawBody === undefined ? {} : { body: rawBody }),
     });
-    const res = await capResponse(
-      await handler.fetch(forwarded, parsedBody === undefined ? undefined : { parsedBody }),
-      config.limits.maxResponseBytes,
-      c.get('signal'),
-    );
-    // A call that was counted but never reached its tool (the protocol refused the request) made no upstream request:
-    // give its reservation back. Not after a time-out, when the tool may still be running.
-    // A task keeps its reservation until its work ends.
-    if (quota?.allowed && tasks?.started() !== true && !c.get('signal').aborted)
-      pending.push(quota.release());
-    // Every call has finished by now (its answer is read to the end): wait for its audit rows.
-    await Promise.allSettled(pending);
-    return res;
+    try {
+      const res = await capResponse(
+        await handler.fetch(forwarded, parsedBody === undefined ? undefined : { parsedBody }),
+        config.limits.maxResponseBytes,
+        c.get('signal'),
+      );
+      // A call that was counted but never reached its tool (the protocol refused the request) made no upstream request:
+      // give its reservation back. Not after a time-out, when the tool may still be running.
+      // A task keeps its reservation until its work ends.
+      if (quota?.allowed && tasks?.started() !== true && !c.get('signal').aborted)
+        pending.push(quota.release());
+      // Every call has finished by now (its answer is read to the end): wait for its audit rows.
+      await Promise.allSettled(pending);
+      return res;
+    } finally {
+      // Telemetry is never waited for: a Worker hands the export to the platform, a process sends it on its timer.
+      const calling = scope?.method === 'tools/call' && tools.some((t) => t.name === scope.tool);
+      const exporting = monitoring?.finish(calling && c.get('signal').aborted);
+      if (exporting !== undefined) {
+        try {
+          c.executionCtx.waitUntil(exporting);
+        } catch {
+          // no execution context: the process keeps running
+        }
+      }
+    }
   };
 }

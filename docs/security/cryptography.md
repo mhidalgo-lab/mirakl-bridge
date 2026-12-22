@@ -159,13 +159,16 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
   disable certificate verification and none must be added (Node's `NODE_TLS_REJECT_UNAUTHORIZED=0` in the environment would
   defeat it: do not set it).
 - **Outbound to identity providers and to OAuth clients' metadata hosts.** The server makes exactly four kinds of
-  outbound request: to Mirakl (above), to the Mirakl authentication server, to the identity providers an operator
+  outbound request (a fifth, telemetry, only when turned on: below): to Mirakl (above), to the Mirakl authentication server, to the identity providers an operator
   enabled (sign-in, ADR-0022) and, since Phase 5, to the host named by an OAuth client id that is an `https` address
   (ADR-0023). The last is made only while a signed-in person starts an authorization, only to a host allowed by
   `MB_OAUTH_CLIENT_HOSTS` when that is set, and never follows a redirect; it takes at most 5 s and reads at most 16 KiB
   before parsing, accepts JSON only, and on `serve` refuses private addresses unless `MB_ALLOW_PRIVATE_ADDRESSES`
   (`packages/auth/src/oauth/client-fetch.ts`). It sends no cookie, no token and no information about the person. Nothing
   is fetched on the token endpoint.
+- **Outbound telemetry (off by default).** With `MB_OTEL=true` one more kind of request: a POST to the configured
+  collector, `https` only (plain `http` to loopback only), redirects never followed, the operator's header values as
+  `Secret`, no marketplace data (ADR-0029).
 - **Remote admin CLI.** `MB_ADMIN_URL` must be `https` (loopback `http` allowed), so the admin token never travels in
   clear text across a network (`remoteSettings` in `transport.ts`).
 - **Local database.** No encryption of the SQLite file as a whole: file permissions (mode 0600 on creation, set by

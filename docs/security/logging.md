@@ -21,8 +21,11 @@ See also: [cryptography](cryptography.md), [data protection](data-protection.md)
 | Reverse proxy and load balancer logs | your proxy | your operations team | your policy |
 | Process crash output | Node.js | the host operator | the host's |
 
-There is no telemetry and no outbound logging: nothing is sent anywhere. (OpenTelemetry self-monitoring is a later,
-opt-in phase.)
+By default there is no telemetry and no outbound logging: nothing is sent anywhere. With `MB_OTEL=true` (ADR-0029)
+stdio, `serve` and the Worker send traces, metrics and one log record per failed tool call to the collector the operator
+names; how long it keeps them is that system's policy. They hold tool names, codes, counts and times only, never a value,
+an id, a person, a host or any text, and the process log above is not forwarded. The full list is in the
+[observability guide](../guide/observability.md).
 
 ## 2. The process log
 
@@ -203,6 +206,9 @@ Where an address goes:
 - **The limiter tables**: as part of the key `af:<address>` in `limit_windows` and `limit_backoff`, counting failed
   authentications (see 5).
 - **Not** in the audit log, not in any API response, not in any record.
+
+The public tool catalogue (`MB_PUBLIC_CATALOGUE`, ADR-0032) writes no audit row, no limit row and no request log line;
+it counts client addresses in memory for one minute.
 
 ## 5. Shared-limit tables
 

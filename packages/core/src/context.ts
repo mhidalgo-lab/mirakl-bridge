@@ -9,6 +9,7 @@ import type { Logger } from './logger.ts';
 import type { ConnectionSet } from './mirakl/connection.ts';
 import type { FetchLike } from './outbound.ts';
 import type { CallCache, QueryCache } from './query-cache.ts';
+import type { UpstreamRecorder } from './telemetry/types.ts';
 import type { WriteApprovals } from './writes/types.ts';
 
 export interface Clock {
@@ -179,6 +180,8 @@ export interface ToolContext {
    * request.
    */
   readonly writes?: WriteApprovals;
+  /** Set by the MCP layer while the call is observed (ADR-0029): upstream requests are reported to it. */
+  readonly telemetry?: UpstreamRecorder;
   /**
    * This call's cache state (ADR-0025). The query cache is used only by a call that has one, so that every answer
    * taken from it can be reported: credential probes and the write pipeline have none and always ask Mirakl.
