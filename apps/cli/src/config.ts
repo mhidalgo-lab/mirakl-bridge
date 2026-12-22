@@ -80,6 +80,7 @@ export const ENV_KEYS = [
   'MB_GROUPS',
   'MB_CALL_BUDGET',
   'MB_CONCURRENCY',
+  'MB_CACHE',
   'MB_LIMITS_DEFAULT_ROWS',
   'MB_LIMITS_MAX_ROWS',
   'MB_LIMITS_RESPONSE_BYTES',
@@ -116,6 +117,8 @@ export interface ServerConfig {
   readonly concurrency: number;
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
   readonly endpointOverride: string | undefined;
+  /** `MB_CACHE` (ADR-0025): the query cache. Absent: off. */
+  readonly cache?: boolean;
   /** Writes (ADR-0024): absent when no connection has them on. */
   readonly writes?: WritesConfig;
 }
@@ -641,6 +644,7 @@ export function loadConfig(
       concurrency,
       logLevel,
       endpointOverride,
+      cache: flag('MB_CACHE', env['MB_CACHE']),
       ...writesFrom(env, file.connections),
     };
   }
@@ -671,6 +675,7 @@ export function loadConfig(
     concurrency,
     logLevel,
     endpointOverride,
+    cache: flag('MB_CACHE', env['MB_CACHE']),
     ...writesFrom(env, [connection]),
   };
 }

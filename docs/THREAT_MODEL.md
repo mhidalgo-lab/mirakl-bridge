@@ -199,3 +199,14 @@ after a proposal approves and charges nothing.
 
 **Not covered in this version:** verification against a real writable instance (P7-09), attachments on replies, price
 or stock imports by file, and any write not listed in ADR-0024.
+
+## Query cache
+
+Phase 8 ([ADR-0025](adr/0025-query-cache.md)) adds an opt-in cache (`MB_CACHE`) of reference data, the catalog model and
+the shop list. **New boundary:** marketplace answers outlive the request, and on a Worker with a custom domain some of
+them sit in the Cloudflare location's cache.
+
+| Id | Threat | Mitigations | Tests |
+|---|---|---|---|
+| T68 | **One caller's answer served to another, or served after access was lost.** | The key is a digest over the credential id and secret, role, instance, operation and full URL; entries are JSON text parsed per reader; grant allowlists are applied after the cache, as to a fresh answer; no in-flight read is shared between calls. Token, user and grant are checked before any tool; a 401 or 403 from Mirakl drops the cache (a 401 also the resolved shop names); probes, `whoami` and writes never read it; lifetimes of 2 to 10 minutes; every result says it used the cache and how old the data is. *Residual:* a key revoked or narrowed in Mirakl is answered from the cache until the entry expires; a 401 seen by one isolate does not reach others. | `packages/core/test/query-cache.test.ts`, `packages/http-app/test/query-cache.test.ts` |
+| T69 | **Cached data read from where it is kept, personal data kept, or the cache used to exhaust memory or subrequests.** | Only declared operations are stored, and only whole answers; only those without personal data are shared, never for a pass-through caller; S20 is memory only and stripped to the fields tools read (no bank, billing or contact details); the Cache API entries are in a named cache apart from the one serving visitors, under a digest, on a path with no route; 200 entries, 8 MiB, 1 MiB per entry; a fixed number of Cache API calls per tool call. *Residual:* whoever can deploy code to the Cloudflare account can read the cache, as they can the database and secrets. | `packages/core/test/query-cache.test.ts`, `apps/worker/test/query-cache.test.ts` |

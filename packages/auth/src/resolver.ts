@@ -214,7 +214,7 @@ export async function resolveAccess(
       ...(writes ? { writes: true } : {}),
       ...(grant.shopIds === undefined ? {} : { shopAllowlist: grant.shopIds }),
     });
-    connection = { ...made, credentialId };
+    connection = { ...made, credentialId, ...(passThrough ? { passThrough: true } : {}) };
   } catch {
     // makeConnection's message lists field problems only, but a stored value could still be odd: say nothing of it.
     throw new ResolveError('invalid-connection', 'The workspace does not describe a valid connection.');
