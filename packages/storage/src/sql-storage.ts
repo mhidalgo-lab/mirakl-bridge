@@ -37,6 +37,7 @@ import {
   type AccessRow,
   type AccountWorkspace,
   type AuditRecord,
+  type ConfigChanges,
   type CredentialRecord,
   type CredentialValidation,
   type GrantRecord,
@@ -1196,9 +1197,105 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
 
   // -------------------------------------------------------------------------------------------------------------
   // A configuration import (ADR-0031): every change and every audit row in ONE batch.
+
+  /**
+   * A statement that does nothing while `holds` is true and otherwise breaks the NOT NULL of `settings.key`, which
+   * rolls the whole batch back (there is no interactive transaction to read and decide in).
+   */
+  const mustHold = (holds: Guard): SqlStatement => ({
+    sql: `INSERT INTO settings (key, value) SELECT NULL, '' WHERE NOT (${holds.sql})`,
+    params: holds.params,
+  });
+  /** The row of `table` is still there with these values. `json()` compares JSON columns by content. */
+  const stillIs = (
+    table: string,
+    rowId: string,
+    values: ReadonlyArray<readonly [column: string, value: SqlValue, json?: 'json']>,
+  ): Guard => ({
+    sql: `EXISTS (SELECT 1 FROM ${table} WHERE id = ? AND ${values
+      .map(([c, , json]) => (json ? `json(${c}) IS json(?)` : `${c} IS ?`))
+      .join(' AND ')})`,
+    params: [rowId, ...values.map(([, v]) => v)],
+  });
+  const json = (v: unknown): string | null => (v === undefined ? null : JSON.stringify(v));
+
+  function expectations(e: ConfigChanges['expect']): SqlStatement[] {
+    return [
+      ...e.instances.map((i) =>
+        mustHold(
+          stillIs('instances', i.id, [
+            ['name', i.name],
+            ['api_base', i.apiBase],
+            ['token_url', i.tokenUrl ?? null],
+          ]),
+        ),
+      ),
+      ...e.credentials.map((c) =>
+        mustHold(
+          and(
+            stillIs('credentials', c.id, [
+              ['instance_id', c.instanceId],
+              ['name', c.name],
+              ['role', c.role],
+              ['auth_kind', c.authKind],
+              ['client_id', c.clientId ?? null],
+              ['shop_id', c.shopId ?? null],
+              ['user_id', c.userId ?? null],
+            ]),
+            sealedIs(c.id, c.sealed),
+          ) as Guard,
+        ),
+      ),
+      ...e.workspaces.map((w) =>
+        mustHold(
+          stillIs('workspaces', w.id, [
+            ['slug', w.slug],
+            ['name', w.name],
+            ['mode', w.mode],
+            ['instance_id', w.instanceId],
+            ['credential_id', w.credentialId ?? null],
+            ['role', w.role],
+            ['"groups"', json(w.groups), 'json'],
+            ['customer_data', bit(w.customerData)],
+            ['accounting', bit(w.accounting)],
+            ['locale', w.locale ?? null],
+            ['writes', bit(w.writes)],
+            ['writes_experimental', bit(w.writesExperimental)],
+            ['approval_policy', w.approvalPolicy],
+            ['quotas', json(w.quotas), 'json'],
+          ]),
+        ),
+      ),
+      ...e.grants.map((g) =>
+        mustHold(
+          stillIs('grants', g.id, [
+            ['workspace_id', g.workspaceId],
+            ['user_id', g.userId],
+            ['"groups"', json(g.groups), 'json'],
+            ['customer_data', bit(g.customerData)],
+            ['accounting', bit(g.accounting)],
+            ['writes', bit(g.writes)],
+            ['shop_ids', json(g.shopIds), 'json'],
+            ['quotas', json(g.quotas), 'json'],
+          ]),
+        ),
+      ),
+      ...e.users.map((u) => mustHold(stillIs('users', u.id, [['email', u.email]]))),
+    ];
+  }
+
   const config: Storage['config'] = {
     async apply(c, now) {
+      const listed = (records: ReadonlyArray<{ id: string }>, updates: ReadonlyArray<{ id: string }>) =>
+        updates.every((u) => records.some((r) => r.id === u.id));
+      need(
+        listed(c.expect.credentials, c.secrets) &&
+          listed(c.expect.workspaces, c.workspaceUpdates) &&
+          listed(c.expect.grants, c.grantUpdates),
+        'config.expect',
+      );
       const statements: SqlStatement[] = [
+        ...expectations(c.expect),
         ...c.audit.map((a) => auditStatement(a, undefined)),
         ...c.instances.map((i) => instanceInsert(i.id, i, now)),
         ...c.credentials.map((i) => credentialInsert(i, now)),
@@ -1217,6 +1314,8 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       try {
         if (statements.length > 0) await driver.batch(statements);
       } catch (e) {
+        if (e instanceof Error && e.message.includes('NOT NULL constraint failed: settings.key'))
+          throw new StorageError('conflict', 'a record changed or was removed since it was read');
         throw mapDbError(e, 'create');
       }
     },

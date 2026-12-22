@@ -3,7 +3,7 @@
 // Never tokens, sessions, identities, OAuth clients, audit, pending writes, counters or anyone's personal key. Secrets
 // go in only when a passphrase is given, each sealed under it; the plaintext lives only between the two sealings.
 import { credentialAad, fileMac, newFileKeys, passphraseProblem, seal, unseal } from '@mirakl-bridge/auth';
-import type { Page, PageRequest } from '@mirakl-bridge/storage';
+import { type Page, type PageRequest, QUOTA_FIELDS } from '@mirakl-bridge/storage';
 import type { AppDeps } from '../deps.ts';
 import {
   CONFIG_FILE_FORMAT,
@@ -50,6 +50,12 @@ export async function listEvery<T>(
   return out;
 }
 
+/** All four figures, `unset` naming what an absent one means. */
+const everyQuota = (quotas: object | undefined, unset: 'unlimited' | 'workspace') =>
+  Object.fromEntries(
+    QUOTA_FIELDS.map((f) => [f, (quotas as Record<string, unknown> | undefined)?.[f] ?? unset]),
+  );
+
 function sortByName(list: unknown, key: (record: Record<string, unknown>) => unknown[]): void {
   const text = (r: unknown): string => key(r as Record<string, unknown>).join(' ');
   (list as unknown[]).sort((a, b) => (text(a) < text(b) ? -1 : text(a) > text(b) ? 1 : 0));
@@ -89,6 +95,7 @@ export async function exportConfig(deps: AppDeps, passphrase?: string): Promise<
   const instanceById = new Map(instances.map((i) => [i.id, i]));
   const credentialById = new Map(credentials.map((c) => [c.id, c]));
   const slugById = new Map(workspaces.map((w) => [w.id, w.slug]));
+  const roleById = new Map(workspaces.map((w) => [w.id, w.role]));
   const keys = passphrase === undefined ? undefined : await newFileKeys(passphrase, random);
   // Audited before anything leaves: no row, no file.
   await storage.audit.append({
@@ -158,7 +165,7 @@ export async function exportConfig(deps: AppDeps, passphrase?: string): Promise<
           writesExperimental: w.writesExperimental,
           approvalPolicy: w.approvalPolicy,
           ...(w.locale === undefined ? {} : { locale: w.locale }),
-          ...(w.quotas === undefined ? {} : { quotas: w.quotas }),
+          quotas: everyQuota(w.quotas, 'unlimited'),
         },
       ];
     }),
@@ -174,8 +181,8 @@ export async function exportConfig(deps: AppDeps, passphrase?: string): Promise<
           customerData: g.customerData,
           accounting: g.accounting,
           writes: g.writes,
-          ...(g.shopIds === undefined ? {} : { shopIds: g.shopIds }),
-          ...(g.quotas === undefined ? {} : { quotas: g.quotas }),
+          ...(roleById.get(g.workspaceId) === 'operator' ? { shopIds: g.shopIds ?? 'all' } : {}),
+          quotas: everyQuota(g.quotas, 'workspace'),
         },
       ];
     }),

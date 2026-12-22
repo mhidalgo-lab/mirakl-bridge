@@ -40,7 +40,8 @@ Setup (local only):
                                                         and write the SQL for "wrangler d1 execute --file"
   config export --out FILE [--include-secrets (--passphrase-stdin | --passphrase-env NAME)] [--force]
                                                         Write instances, credentials, workspaces and grants to a file
-  config import --in FILE [--apply] [--update] [--allow-switches] [--passphrase-stdin | --passphrase-env NAME]
+  config import --in FILE [--apply] [--update] [--allow-switches] [--allow-wider-access]
+                [--passphrase-stdin | --passphrase-env NAME]
                                                         Merge such a file into this database (a dry run without --apply)
   key generate [--version N]                            Print a new MB_MASTER_KEY value
   key rotate                                            Re-wrap stored secrets under MB_MASTER_KEY (old keys in MB_MASTER_KEY_PREVIOUS)

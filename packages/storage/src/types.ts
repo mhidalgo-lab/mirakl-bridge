@@ -237,6 +237,18 @@ export interface ConfigChanges {
     readonly patch: Parameters<Storage['grants']['update']>[1];
   }>;
   readonly audit: readonly NewAuditRecord[];
+  /**
+   * Every existing record the changes were planned against, as it was read. The batch fails as a whole (`conflict`)
+   * when one of them is gone or differs; every record the changes update must be listed.
+   */
+  readonly expect: {
+    readonly instances: readonly InstanceRecord[];
+    readonly credentials: readonly CredentialRecord[];
+    readonly workspaces: readonly WorkspaceRecord[];
+    readonly grants: readonly GrantRecord[];
+    /** The people new grants are for: still under this email. */
+    readonly users: ReadonlyArray<{ readonly id: string; readonly email: string }>;
+  };
 }
 
 /** A browser session of the panel. Only the SHA-256 of the cookie's secret is stored. */
@@ -996,7 +1008,10 @@ export interface Storage {
   };
   /** Configuration import (ADR-0031). */
   readonly config: {
-    /** ONE batch: every statement or none. A name taken or a record gone meanwhile fails it (`StorageError`). */
+    /**
+     * ONE batch: every statement or none. A name taken, or a record of `expect` gone or changed meanwhile, fails it
+     * (`StorageError('conflict')`).
+     */
     apply(changes: ConfigChanges, now: number): Promise<void>;
   };
   readonly tokens: {

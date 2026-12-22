@@ -10,6 +10,7 @@
 // Both files are sensitive (token hashes, sealed secrets, emails, audit): they are created with mode 0600, never
 // overwritten without --force, and never printed. Plaintext secrets are never produced: a data key passes through memory
 // from one wrapping to the other and nothing is decrypted. The SQL refuses a stale export (see storage/transfer.ts).
+import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
@@ -17,10 +18,14 @@ import {
   fstatSync,
   openSync,
   readFileSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   credentialAad,
   KeyError,
@@ -53,26 +58,81 @@ export interface MigrateIo {
 
 const MAX_FILE_BYTES = 1024 * 1024 * 1024;
 
-/** Writes a new private file; an existing one is replaced only with --force. */
+/** The real path of a file that may not exist yet: the real folder and the name. */
+function located(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    try {
+      return join(realpathSync(dirname(path)), basename(path));
+    } catch {
+      return resolve(path);
+    }
+  }
+}
+
+const identity = (path: string): string | undefined => {
+  try {
+    const info = statSync(path, { bigint: true });
+    return `${info.dev}:${info.ino}`;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Where a symlink points, even when nothing is there yet. */
+function linkTarget(path: string): string | undefined {
+  try {
+    return located(resolve(dirname(path), readlinkSync(path)));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Refuses an output file that is the database or one of the files SQLite keeps beside it, by name or through a symlink
+ * or a hard link: writing there would destroy the server's data.
+ */
+export function refuseDatabaseFile(path: string, database: string | undefined): void {
+  if (!present(database)) return;
+  const names = [resolve(database), located(database)].flatMap((db) =>
+    ['', '-wal', '-shm', '-journal'].map((suffix) => `${db}${suffix}`),
+  );
+  const same = identity(path);
+  const link = linkTarget(path);
+  const here = [resolve(path), located(path), ...(link === undefined ? [] : [link])];
+  if (names.some((n) => here.includes(n) || (same !== undefined && identity(n) === same)))
+    throw new UsageError(`${path} is the database (MB_DATABASE) or one of its files. Choose another name.`);
+}
+
+/**
+ * Writes a new private file; an existing one is replaced only with --force, by renaming a complete temporary file of
+ * the same folder over it, so the old content stays until the new one is whole.
+ */
 export function writePrivate(
   path: string,
   content: string,
   force: boolean,
   warn: (text: string) => void,
+  database: string | undefined,
 ): void {
-  // A replaced file must not keep the old file's mode: remove it, then create the new one exclusively with 0600.
-  if (force) rmSync(path, { force: true });
+  refuseDatabaseFile(path, database);
+  const target = force ? `${path}.${randomBytes(6).toString('hex')}.tmp` : path;
   try {
-    writeFileSync(path, content, { mode: 0o600, flag: 'wx' });
+    writeFileSync(target, content, { mode: 0o600, flag: 'wx' });
+    // The mode asked for is narrowed by the umask only; set it exactly.
+    if (process.platform !== 'win32') chmodSync(target, 0o600);
+    if (force) renameSync(target, path);
   } catch (error) {
+    if (force) rmSync(target, { force: true });
     if ((error as NodeJS.ErrnoException).code === 'EEXIST')
       throw new UsageError(`${path} already exists. Choose another name or pass --force to replace it.`);
     throw new UsageError(
       `${path} could not be written (${(error as NodeJS.ErrnoException).code ?? 'error'}).`,
     );
   }
-  if (process.platform !== 'win32') chmodSync(path, 0o600);
-  else warn('On Windows the file mode is not enforced: restrict the file to your account yourself.');
+  if (process.platform === 'win32')
+    warn('On Windows the file mode is not enforced: restrict the file to your account yourself.');
 }
 
 function countsLine(bundle: ExportBundle): string {
@@ -98,6 +158,7 @@ export async function exportCommand(io: MigrateIo, args: readonly string[]): Pro
     throw new ConfigError('MB_DATABASE is not set. Set it to the SQLite file of the server to export.');
   if (!existsSync(dbPath) || !statSync(dbPath).isFile())
     throw new ConfigError('MB_DATABASE does not point at an existing file.');
+  refuseDatabaseFile(out, dbPath);
   if (existsSync(out) && flags['force'] !== true)
     throw new UsageError(`${out} already exists. Choose another name or pass --force to replace it.`);
   const driver = openSqliteDriver(dbPath);
@@ -113,7 +174,7 @@ export async function exportCommand(io: MigrateIo, args: readonly string[]): Pro
   } finally {
     await driver.close();
   }
-  writePrivate(out, JSON.stringify(bundle), flags['force'] === true, io.err);
+  writePrivate(out, JSON.stringify(bundle), flags['force'] === true, io.err, dbPath);
   io.out(`Exported ${countsLine(bundle)} to ${out} (mode 0600).`);
   io.err(
     'The file holds sealed secrets, token hashes, emails and the audit trail: keep it private and delete it after the import. It is only valid while this database is unchanged: keep the server stopped until the Worker works, and export again if anything was written meanwhile.',
@@ -266,7 +327,7 @@ export async function importSqlCommand(io: MigrateIo, args: readonly string[]): 
     if (error instanceof TransferError) throw new ConfigError(error.message);
     throw error;
   }
-  writePrivate(outFile, sql, flags['force'] === true, io.err);
+  writePrivate(outFile, sql, flags['force'] === true, io.err, io.env['MB_DATABASE']);
   io.out(
     `Wrote ${outFile} (mode 0600) with ${countsLine(moved)}; ${rows.length} secret(s) re-wrapped under the target key.`,
   );

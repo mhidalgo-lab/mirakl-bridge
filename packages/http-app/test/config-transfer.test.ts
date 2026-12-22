@@ -2,7 +2,14 @@
 // Configuration files (P8-05, ADR-0031): round trip between two servers, what is refused (wrong passphrase, any change
 // to a protected file, hostile parameters and content), conflicts, the switches, and all-or-nothing. No plaintext
 // secret in any file or result.
-import { CONFIG_KDF_MAX_ITERATIONS, credentialAad, unseal } from '@mirakl-bridge/auth';
+import {
+  CONFIG_KDF_MAX_ITERATIONS,
+  credentialAad,
+  fileMac,
+  openFileKeys,
+  seal,
+  unseal,
+} from '@mirakl-bridge/auth';
 import type { Storage } from '@mirakl-bridge/storage';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FAKE_OPERATOR_KEY } from '../../core/test/harness/index.ts';
@@ -197,9 +204,11 @@ describe('conflicts', () => {
     expect((await h.storage.workspaces.bySlug('harbor'))?.name).toBe('Renamed here');
 
     await expect(run(h, withSecrets, { apply: true, update: true })).rejects.toThrow(/switch/);
+    // It also takes away a quota set here, which is wider access.
+    await expect(apply(h, withSecrets, { update: true })).rejects.toThrow(/--allow-wider-access/);
     expect((await h.storage.workspaces.bySlug('harbor'))?.name).toBe('Renamed here');
 
-    await apply(h, withSecrets, { update: true });
+    await apply(h, withSecrets, { update: true, allowWiderAccess: true });
     const w = await h.storage.workspaces.bySlug('harbor');
     expect(w).toMatchObject({ name: 'Harbor Lane', customerData: true });
     expect(w?.quotas).toEqual({ callsPerDay: 100 });
@@ -220,13 +229,7 @@ describe('conflicts', () => {
     const h = await target();
     await apply(h, withSecrets);
     const [c] = (await h.storage.credentials.list()).items;
-    const other = JSON.parse(withSecrets);
-    expect(other.credentials).toHaveLength(1);
-    const srcTwo = await source();
-    const [theirs] = (await srcTwo.storage.credentials.list()).items;
-    await ok(srcTwo, 'PUT', `/credentials/${theirs?.id}/secret`, { secret: FAKE_OPERATOR_KEY });
     // Change the key on the target, directly in storage.
-    const { seal } = await import('@mirakl-bridge/auth');
     await h.storage.credentials.updateSealed(
       c?.id as string,
       await seal(h.deps.keyring, 'another-key-0001', credentialAad(c as NonNullable<typeof c>)),
@@ -353,7 +356,11 @@ describe('refused files', () => {
       [(d) => (d['evil-key-zzz'] = 1), /unknown fields/],
       [(d) => (d.instances[0]['evil-key-zzz'] = 1), /instances\[0\]: has unknown fields/],
       [(d) => (d.instances[0].name = 'Evil\u001b[2J'), /instances\[0\]\.name/],
-      [(d) => (d.grants[0].email = 'a\u001b@b.example'), /control characters/],
+      [(d) => delete d.grants.find((g: Doc) => g.workspace === 'harbor').shopIds, /shopIds/],
+      [(d) => delete d.grants[0].quotas, /quotas/],
+      [(d) => delete d.grants[0].quotas.callsPerDay, /quotas/],
+      [(d) => delete d.workspaces[0].quotas, /quotas/],
+      [(d) => delete d.workspaces[0].quotas.upstreamPerMonth, /quotas/],
       [(d) => (d.workspaces[0].groups = ['writes']), /tool groups/],
       [(d) => (d.workspaces[0].instance = 'nowhere'), /names no instance/],
       [(d) => (d.workspaces[0].credential = 'nobody'), /names no credential/],
@@ -391,5 +398,269 @@ describe('atomicity', () => {
     const actions = (await h.storage.audit.list({ limit: 100 })).items.map((a) => a.action);
     expect(actions).not.toContain('config.import');
     expect(actions).not.toContain('instance.create');
+  });
+});
+
+/** A server that already holds the configuration, and the unprotected file edited by `change`. */
+async function imported(): Promise<Harness> {
+  const h = await target();
+  await apply(h, withSecrets);
+  return h;
+}
+const edited = (change: (d: Doc) => void): string => {
+  const d = JSON.parse(plain);
+  change(d);
+  return JSON.stringify(d);
+};
+const harbor = (d: Doc) => d.workspaces.find((w: Doc) => w.slug === 'harbor');
+const graces = (d: Doc) => d.grants.find((g: Doc) => g.email === GRACE);
+const dry = (h: Harness, text: string, more: Parameters<typeof importConfig>[2] = {}) =>
+  importConfig(h.deps, text, more);
+const state = async (h: Harness) =>
+  JSON.stringify([(await h.storage.workspaces.list()).items, (await h.storage.grants.list()).items]);
+
+describe('what a dry run shows', () => {
+  it('lists every value of a new record', async () => {
+    const plan = await run(await target(), withSecrets);
+    const values = (name: string, kind: string) =>
+      plan.items.find((i) => i.name === name && i.kind === kind)?.values;
+    expect(values('harbor', 'instance')).toEqual({ apiBase: `${URL_A}/api`, tokenUrl: 'default' });
+    expect(values('harbor', 'workspace')).toMatchObject({
+      mode: 'stored',
+      instance: 'harbor',
+      apiBase: `${URL_A}/api`,
+      credential: 'operator',
+      groups: ['core'],
+      customerData: true,
+      quotas: { callsPerDay: 100, callsPerMonth: 'unlimited' },
+    });
+    expect(values('own-keys', 'workspace')).toMatchObject({ mode: 'personal', apiBase: `${URL_A}/api` });
+    expect(values(`${GRACE} on harbor`, 'grant')).toMatchObject({
+      groups: ['core'],
+      shops: [3, 7],
+      quotas: { callsPerDay: 'unlimited', callsPerMonth: 'workspace' },
+    });
+  });
+
+  it('shows what an update changes, from and to', async () => {
+    const h = await imported();
+    const plan = await dry(
+      h,
+      edited((d) => (graces(d).shopIds = 'all')),
+      { update: true },
+    );
+    expect(plan.items.find((i) => i.action === 'update')?.changes).toEqual([
+      { field: 'shopIds', from: [3, 7], to: 'all' },
+    ]);
+  });
+});
+
+describe('wider access', () => {
+  const cases: Array<[string, (d: Doc) => void, RegExp]> = [
+    ['more grant groups', (d) => graces(d).groups.push('orders'), /grant .*more groups \(orders\)/],
+    ['one more shop', (d) => graces(d).shopIds.push(9), /grant .*more shops \(3, 7, 9\)/],
+    ['all shops', (d) => (graces(d).shopIds = 'all'), /grant .*more shops \(all\)/],
+    ['a lifted grant quota', (d) => (graces(d).quotas.upstreamPerDay = 'unlimited'), /grant .*quota/],
+    ['more workspace groups', (d) => harbor(d).groups.push('orders'), /workspace harbor: more groups/],
+    ['a higher workspace quota', (d) => (harbor(d).quotas.callsPerDay = 101), /workspace harbor: quota/],
+    [
+      'a removed workspace quota',
+      (d) => (harbor(d).quotas.callsPerDay = 'unlimited'),
+      /workspace harbor: quota/,
+    ],
+  ];
+  it.each(cases)('%s needs its own flag', async (_name, change, pattern) => {
+    const h = await imported();
+    const [g] = (await h.storage.grants.list()).items;
+    await h.storage.grants.update(g?.id as string, { quotas: { upstreamPerDay: 50 } });
+    const file = edited((d) => {
+      graces(d).quotas.upstreamPerDay = 50;
+      change(d);
+    });
+    const before = await state(h);
+    const plan = await dry(h, file, { update: true });
+    expect(plan.wider.join('\n')).toMatch(pattern);
+    await expect(dry(h, file, { update: true, apply: true, allowSwitches: true })).rejects.toThrow(
+      /--allow-wider-access/,
+    );
+    expect(await state(h)).toBe(before);
+    await dry(h, file, { update: true, apply: true, allowWiderAccess: true });
+    expect(await state(h)).not.toBe(before);
+  });
+
+  it('is not needed to narrow', async () => {
+    const h = await imported();
+    const file = edited((d) => {
+      graces(d).shopIds = [3];
+      graces(d).groups = [];
+      graces(d).quotas.callsPerDay = 1;
+      harbor(d).quotas.callsPerDay = 10;
+    });
+    const plan = await dry(h, file, { update: true, apply: true });
+    expect(plan.wider).toEqual([]);
+    expect(plan.applied).toBe(true);
+  });
+
+  it('covers a new workspace on a credential of this server, and new grants to it or for all shops', async () => {
+    const h = await imported();
+    await ok(h, 'POST', '/users', { name: 'Linus', email: LINUS });
+    const file = edited((d) => {
+      d.workspaces.push({ ...harbor(d), slug: 'second', customerData: false });
+      d.grants.push({ ...graces(d), workspace: 'second', shopIds: 'all' });
+      d.grants.push({ ...graces(d), email: LINUS });
+    });
+    const plan = await dry(h, file);
+    expect(plan.wider).toEqual([
+      'workspace second: new, on the credential harbor/operator of this server',
+      `grant ${GRACE} on second: new, for all shops`,
+      `grant ${LINUS} on harbor: new, on a workspace with a credential of this server`,
+    ]);
+    await expect(dry(h, file, { apply: true })).rejects.toThrow(/workspace second/);
+    expect(await h.storage.workspaces.bySlug('second')).toBeUndefined();
+    await dry(h, file, { apply: true, allowWiderAccess: true });
+    expect(await h.storage.workspaces.bySlug('second')).toBeDefined();
+  });
+});
+
+describe('a credential that differs here', () => {
+  it.each([
+    ['shopId', (c: Doc) => (c.shopId = 5)],
+    ['authKind', (c: Doc) => (c.authKind = 'api-key')],
+  ])('by %s: nothing of the file is put on it', async (field, change) => {
+    const h = await imported();
+    const file = edited((d) => {
+      change(d.credentials[0]);
+      d.workspaces.push({ ...harbor(d), slug: 'second' });
+      d.grants.push({ ...graces(d), workspace: 'second' });
+    });
+    const plan = await dry(h, file, { apply: true, allowSwitches: true, allowWiderAccess: true });
+    expect(item(plan, 'harbor/operator')).toMatchObject({ action: 'skip', fields: [field] });
+    expect(item(plan, 'second')).toMatchObject({ action: 'skip' });
+    expect(item(plan, `${GRACE} on second`)).toMatchObject({ action: 'skip' });
+    expect(await h.storage.workspaces.bySlug('second')).toBeUndefined();
+  });
+});
+
+describe('a record that changes between the plan and the write', () => {
+  const meanwhile: Array<[string, (h: Harness) => Promise<unknown>]> = [
+    [
+      'a removed grant',
+      async (h) => {
+        const [g] = (await h.storage.grants.list()).items;
+        await h.storage.grants.delete(g?.id as string, h.clock.t);
+      },
+    ],
+    [
+      'an edited workspace',
+      async (h) => {
+        const w = await h.storage.workspaces.bySlug('harbor');
+        await h.storage.workspaces.update(w?.id as string, { groups: [] });
+      },
+    ],
+    [
+      'a rotated key',
+      async (h) => {
+        const [c] = (await h.storage.credentials.list()).items;
+        if (c === undefined) throw new Error('no credential');
+        await h.storage.credentials.updateSealed(
+          c.id,
+          await seal(h.deps.keyring, 'rotated-key-00001', credentialAad(c)),
+        );
+      },
+    ],
+  ];
+  it.each(meanwhile)('%s fails the whole import', async (_name, change) => {
+    const h = await imported();
+    const [c] = (await h.storage.credentials.list()).items;
+    if (c === undefined) throw new Error('no credential');
+    // The target holds an older key, so the file's secret and grant both make updates.
+    await h.storage.credentials.updateSealed(
+      c.id,
+      await seal(h.deps.keyring, 'older-key-0000001', credentialAad(c)),
+    );
+    const [g] = (await h.storage.grants.list()).items;
+    await h.storage.grants.update(g?.id as string, { groups: [] });
+    const rows = async () => (await h.storage.audit.list({ limit: 100 })).items.length;
+    let audited = 0;
+    let after = '';
+    const snapshot = async () => JSON.stringify([await state(h), (await h.storage.credentials.list()).items]);
+    const storage: Storage = {
+      ...h.storage,
+      config: {
+        apply: async (changes, now) => {
+          await change(h);
+          audited = await rows();
+          after = await snapshot();
+          await h.storage.config.apply(changes, now);
+        },
+      },
+    };
+    await expect(
+      importConfig({ ...h.deps, storage }, withSecrets, {
+        passphrase: PASS,
+        apply: true,
+        update: true,
+        allowWiderAccess: true,
+      }),
+    ).rejects.toThrow(/changed or was removed/);
+    expect(await snapshot()).toBe(after);
+    expect(await rows()).toBe(audited);
+  });
+});
+
+describe('grant switches', () => {
+  for (const name of ['customerData', 'accounting', 'writes'] as const) {
+    it(`${name} needs the flag on a new grant and on an update`, async () => {
+      const h = await imported();
+      const on = edited((d) => (graces(d)[name] = true));
+      await expect(dry(h, on, { update: true, apply: true })).rejects.toThrow(/--allow-switches/);
+      expect((await dry(h, on, { update: true })).switches).toEqual([`grant ${GRACE} on harbor: ${name} on`]);
+      const [g] = (await h.storage.grants.list()).items;
+      await h.storage.grants.delete(g?.id as string, h.clock.t);
+      expect((await dry(h, on)).switches).toEqual([`grant ${GRACE} on harbor: ${name} on`]);
+      await expect(dry(h, on, { apply: true, allowWiderAccess: true })).rejects.toThrow(/--allow-switches/);
+      expect((await h.storage.grants.list()).items).toEqual([]);
+    });
+  }
+});
+
+describe('a secret moved inside a re-authenticated file', () => {
+  async function resigned(change: (d: Doc) => void): Promise<string> {
+    const d = JSON.parse(withSecrets);
+    change(d);
+    d.mac = await fileMac(await openFileKeys(PASS, d.protection), d);
+    return JSON.stringify(d);
+  }
+  it.each([
+    [
+      'to another credential',
+      (d: Doc) => {
+        d.credentials[0].name = 'another';
+        harbor(d).credential = 'another';
+      },
+    ],
+    ['to another address', (d: Doc) => (d.instances[0].apiBase = 'https://elsewhere.mirakl.net/api')],
+    ['to another token URL', (d: Doc) => (d.instances[0].tokenUrl = 'https://auth.mirakl.net/oauth/token')],
+    ['to another shop', (d: Doc) => (d.credentials[0].shopId = 5)],
+  ])('%s is refused', async (_name, change) => {
+    const h = await target();
+    await expect(run(h, await resigned(change), { apply: true, allowSwitches: true })).rejects.toThrow(
+      /does not belong/,
+    );
+    expect(await counts(h.storage)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('names the admin API accepts', () => {
+  it('export and import unchanged', async () => {
+    const h = await source();
+    const name = 'Harbor \u202elane\u0085';
+    const w = await h.storage.workspaces.bySlug('harbor');
+    await ok(h, 'PATCH', `/workspaces/${w?.id}`, { name });
+    const file = (await exportConfig(h.deps)).text;
+    const t = await target();
+    await dry(t, file, { apply: true, allowSwitches: true });
+    expect(await t.storage.workspaces.bySlug('own-keys')).toBeDefined();
+    expect(JSON.parse(file).workspaces[0].name).toBe(name);
   });
 });

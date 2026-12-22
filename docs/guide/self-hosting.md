@@ -665,10 +665,15 @@ mirakl-bridge admin config import --in config.json --passphrase-stdin --apply   
 - **People are not created.** A grant for an email the target does not have is skipped and listed: add the person, then
   import again.
 - **Without secrets**, a credential the target lacks is skipped with its stored workspaces: add it with
-  `admin credential add`, then import again.
-- **Switches** (writes, customer data, accounting, client approval) that the file would turn on are listed by the dry run,
-  and applied only with `--allow-switches`.
-- **All or nothing**, and audited. Imported keys are not tried against their instance: run `admin credential validate`.
+  `admin credential add`, then import again (with `--allow-wider-access`, as those workspaces then use a key the server
+  has).
+- **The dry run shows everything:** each new record with its values, and old and new for each change. Read it.
+- **Switches** (writes, customer data, accounting, client approval) that the file would turn on are listed, and applied
+  only with `--allow-switches`.
+- **Wider access** is listed too and applied only with `--allow-wider-access`: more groups or shops, a higher or removed
+  quota, a new workspace on a key this server already has, and a new grant for all shops or on an existing workspace with
+  a stored key. So adding the missing person and importing again usually needs this flag.
+- **All or nothing**, and audited. If a record changes while the import runs, nothing is applied: run it again. Imported keys are not tried against their instance: run `admin credential validate`.
 - A file without a passphrase is not authenticated. Treat every configuration file as sensitive, and read the dry run of
   a file you did not write yourself.
 

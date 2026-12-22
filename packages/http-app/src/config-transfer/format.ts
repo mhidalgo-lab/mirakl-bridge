@@ -2,6 +2,7 @@
 // The configuration file (ADR-0031): strict shape, hard caps and cross-references. Records refer to each other by name
 // (instance name, credential name, workspace slug, a person's email), never by id, so a file fits any deployment.
 // The field rules are the admin API's own. Messages name the place in the file and never a value of it.
+import { MAX_QUOTA } from '@mirakl-bridge/storage';
 import { z } from 'zod';
 import { CredentialCreate, email, GrantCreate, InstanceCreate, WorkspaceCreate } from '../admin/schemas.ts';
 
@@ -14,11 +15,6 @@ export const CONFIG_FILE_MAX = Object.freeze({
   workspaces: 500,
   grants: 5000,
 });
-
-// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point
-const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
-const printable = <S extends z.ZodType<string>>(schema: S) =>
-  schema.refine((s) => !CONTROLS.test(s), { message: 'must not contain control characters' });
 
 const base64url = (max: number) =>
   z
@@ -33,6 +29,16 @@ const sealed = z.strictObject({
   ct: base64url(4000 * 4),
 });
 
+const quota = z.number().int().min(1).max(MAX_QUOTA);
+/** Every figure is written: a file that leaves one out is refused, never read as "no limit". */
+const allQuotas = <S extends z.ZodType>(value: S) =>
+  z.strictObject({
+    callsPerDay: value,
+    callsPerMonth: value,
+    upstreamPerDay: value,
+    upstreamPerMonth: value,
+  });
+
 const instanceName = InstanceCreate.shape.name;
 const credentialName = CredentialCreate.shape.name;
 const slug = WorkspaceCreate.shape.slug;
@@ -40,8 +46,8 @@ const role = z.enum(['operator', 'seller']);
 
 const instance = z.strictObject({
   name: instanceName,
-  apiBase: printable(z.string().min(1).max(300)),
-  tokenUrl: printable(z.string().min(1).max(300)).optional(),
+  apiBase: InstanceCreate.shape.apiBase,
+  tokenUrl: InstanceCreate.shape.tokenUrl,
 });
 
 const credential = z
@@ -50,7 +56,7 @@ const credential = z
     name: credentialName,
     role,
     authKind: z.enum(['api-key', 'bearer', 'oauth2']),
-    clientId: printable(z.string().min(1).max(200)).optional(),
+    clientId: CredentialCreate.shape.clientId,
     shopId: CredentialCreate.shape.shopId,
     secret: sealed.optional(),
   })
@@ -60,7 +66,7 @@ const credential = z
 
 const workspace = z.strictObject({
   slug,
-  name: printable(WorkspaceCreate.shape.name),
+  name: WorkspaceCreate.shape.name,
   mode: z.enum(['stored', 'pass-through', 'personal']),
   instance: instanceName,
   credential: credentialName.optional(),
@@ -72,18 +78,20 @@ const workspace = z.strictObject({
   writesExperimental: z.boolean(),
   approvalPolicy: z.enum(['panel', 'client']),
   locale: WorkspaceCreate.shape.locale,
-  quotas: WorkspaceCreate.shape.quotas,
+  quotas: allQuotas(z.union([quota, z.literal('unlimited')])),
 });
 
 const grant = z.strictObject({
   workspace: slug,
-  email: printable(email),
+  email,
   groups: GrantCreate.shape.groups,
   customerData: z.boolean(),
   accounting: z.boolean(),
   writes: z.boolean(),
-  shopIds: GrantCreate.shape.shopIds,
-  quotas: GrantCreate.shape.quotas,
+  /** Operator workspaces: `all` or the list, always written; nothing left out means every shop. */
+  shopIds: z.union([z.literal('all'), GrantCreate.shape.shopIds.unwrap()]).optional(),
+  /** `workspace`: the grant follows the workspace's figure. */
+  quotas: allQuotas(z.union([quota, z.literal('unlimited'), z.literal('workspace')])),
 });
 
 const document = z.strictObject({
@@ -198,8 +206,8 @@ export function parseConfigDocument(value: unknown): ConfigDocument {
   doc.grants.forEach((g, n) => {
     const w = workspaces.get(g.workspace);
     if (w === undefined) bad(`grants[${n}].workspace`, 'names no workspace of the file');
-    else if (g.shopIds !== undefined && w.role !== 'operator')
-      bad(`grants[${n}].shopIds`, 'a shop allowlist only applies to operator workspaces');
+    else if ((g.shopIds !== undefined) !== (w.role === 'operator'))
+      bad(`grants[${n}].shopIds`, 'belongs to operator workspaces, which always state it ("all" or a list)');
   });
   return doc;
 }

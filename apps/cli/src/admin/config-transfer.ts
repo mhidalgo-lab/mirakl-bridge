@@ -17,8 +17,7 @@ import { adminLogger, openRuntime, type Runtime } from '../serve/boot.ts';
 import { parseServeEnv } from '../serve/env.ts';
 import { type Parsed, parseFlags, UsageError } from './args.ts';
 import type { AdminIo } from './index.ts';
-import { writePrivate } from './migrate.ts';
-import { table } from './output.ts';
+import { refuseDatabaseFile, writePrivate } from './migrate.ts';
 import { readSecret } from './secret.ts';
 import { chooseTarget } from './transport.ts';
 
@@ -56,7 +55,8 @@ async function withRuntime<T>(io: AdminIo, run: (runtime: Runtime) => Promise<T>
   try {
     return await run(runtime);
   } catch (error) {
-    if (error instanceof ConfigFileError) throw new ConfigError(error.message);
+    if (error instanceof ConfigFileError)
+      throw new ConfigError(error.message.split('\n').map(terminalSafe).join('\n'));
     if (error instanceof StorageError)
       throw new ConfigError(
         'The database refused the import (it may have changed meanwhile), so nothing was changed. Run it again.',
@@ -86,6 +86,7 @@ async function exportFile(io: AdminIo, args: readonly string[]): Promise<number>
         ? '--include-secrets needs a passphrase: add --passphrase-stdin or --passphrase-env NAME.'
         : 'A passphrase is only used with --include-secrets.',
     );
+  refuseDatabaseFile(out, io.env['MB_DATABASE']);
   if (existsSync(out) && !force)
     throw new UsageError(`${out} already exists. Choose another name or pass --force to replace it.`);
   let phrase: string | undefined;
@@ -99,7 +100,7 @@ async function exportFile(io: AdminIo, args: readonly string[]): Promise<number>
   }
   return withRuntime(io, async (runtime) => {
     const result = await exportConfig(runtime.deps, phrase);
-    writePrivate(out, result.text, force, io.err);
+    writePrivate(out, result.text, force, io.err, io.env['MB_DATABASE']);
     const counts = Object.entries(result.counts)
       .map(([k, n]) => `${n} ${k}`)
       .join(', ');
@@ -134,19 +135,42 @@ function readCapped(path: string): string {
   }
 }
 
-function show(io: AdminIo, plan: ImportPlan, json: boolean): void {
-  if (json) {
-    io.out(JSON.stringify(plan, null, 2));
-    return;
-  }
-  io.out(
-    table(
-      ['kind', 'name', 'action', 'fields', 'reason'],
-      plan.items.map((i) => ({ ...i })),
+/**
+ * Text of a file or of the database, safe for a terminal: control, format (bidi, zero width) and line-separator
+ * characters are written as `\uXXXX`. Applied to JSON output too, where the escape means the same character.
+ */
+export const terminalSafe = (text: string): string =>
+  text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) =>
+    Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, '0')}`).join(
+      '',
     ),
   );
-  if (plan.switches.length > 0)
-    io.out(`Switches this file turns on:\n${plan.switches.map((s) => `  ${s}`).join('\n')}`);
+
+/** One value on one line: strings quoted, so a space or an empty text is seen for what it is. */
+const value = (v: unknown): string => terminalSafe(JSON.stringify(v) ?? 'none');
+
+function details(item: ImportPlan['items'][number]): string[] {
+  return [
+    ...Object.entries(item.values ?? {}).map(([k, v]) => `    ${k}: ${value(v)}`),
+    ...(item.changes ?? []).map((c) => `    ${c.field}: ${value(c.from)} -> ${value(c.to)}`),
+  ];
+}
+
+function show(io: AdminIo, plan: ImportPlan, json: boolean): void {
+  if (json) {
+    // Line breaks of the layout stay; those inside strings are already escaped by JSON.
+    io.out(JSON.stringify(plan, null, 2).split('\n').map(terminalSafe).join('\n'));
+    return;
+  }
+  for (const item of plan.items) {
+    const reason = item.reason === undefined ? '' : `  (${item.reason})`;
+    io.out([terminalSafe(`${item.action} ${item.kind} ${item.name}${reason}`), ...details(item)].join('\n'));
+  }
+  const section = (title: string, lines: readonly string[]): void => {
+    if (lines.length > 0) io.out([title, ...lines.map((l) => `  ${terminalSafe(l)}`)].join('\n'));
+  };
+  section('Switches this file turns on (--allow-switches):', plan.switches);
+  section('Wider access this file gives (--allow-wider-access):', plan.wider);
 }
 
 async function importFile(io: AdminIo, args: readonly string[]): Promise<number> {
@@ -155,6 +179,7 @@ async function importFile(io: AdminIo, args: readonly string[]): Promise<number>
     apply: 'boolean',
     update: 'boolean',
     'allow-switches': 'boolean',
+    'allow-wider-access': 'boolean',
     ...PASSPHRASE_FLAGS,
   });
   check(io, p, 'config import');
@@ -169,6 +194,7 @@ async function importFile(io: AdminIo, args: readonly string[]): Promise<number>
       apply,
       update: p.flags['update'] === true,
       allowSwitches: p.flags['allowSwitches'] === true,
+      allowWiderAccess: p.flags['allowWiderAccess'] === true,
     });
     show(io, plan, p.flags['json'] === true);
     if (!plan.authenticated)
