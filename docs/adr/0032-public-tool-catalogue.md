@@ -40,8 +40,10 @@ catalogue.
 
 ## Consequences
 
-- The name `mirakl-bridge`, the release version (`serverInfo`, which the protocol requires) and the tool list are
-  visible to anyone who can reach the server. A deployment that must not be identified keeps the setting off.
+- The name `mirakl-bridge` and the tool list are visible to anyone who can reach the server. The protocol requires a
+  version in `serverInfo`; the catalogue sends the fixed word `catalogue`, because the release would tell strangers
+  which fixes are missing. The tool list can still hint at it. A deployment that must not be identified keeps the
+  setting off.
 - The in-memory limits are per process or isolate and are approximate; a public address also wants the edge or proxy
   limit the guides describe.
 - A tool added to a default group appears in the catalogue without further work.

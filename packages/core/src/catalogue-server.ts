@@ -33,6 +33,9 @@ export function catalogueTools(): readonly ToolDefinition[] {
   return Object.freeze(CORE_TOOLS.filter((t) => t.kind === 'read' && DEFAULT_GROUPS.includes(t.group)));
 }
 
+/** The protocol requires a version. The release is not told to anonymous callers: it says which fixes are missing. */
+export const CATALOGUE_VERSION = 'catalogue';
+
 const HOUR_MS = 3_600_000;
 const CACHE_HINT = Object.freeze({ ttlMs: HOUR_MS, cacheScope: 'public' as const });
 
@@ -88,7 +91,7 @@ export function createCatalogueServerFactory(): () => Server {
     lists ??= buildLists();
     const { tools, prompts, resources } = lists;
     const server = new Server(
-      { name: DEFAULT_SERVER_INFO.name, version: DEFAULT_SERVER_INFO.version },
+      { name: DEFAULT_SERVER_INFO.name, version: CATALOGUE_VERSION },
       {
         capabilities: {
           tools: { listChanged: false },

@@ -2,7 +2,13 @@
 // The public tool catalogue (ADR-0032, T70, T71): no credential in, no call out, no storage, nothing about the
 // deployment.
 
-import { CORE_TOOLS, catalogueTools, DEFAULT_GROUPS, ToolRegistry } from '@mirakl-bridge/core';
+import {
+  CORE_TOOLS,
+  catalogueTools,
+  DEFAULT_GROUPS,
+  DEFAULT_SERVER_INFO,
+  ToolRegistry,
+} from '@mirakl-bridge/core';
 import { openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
@@ -54,6 +60,17 @@ function counted<T extends object>(target: T, calls: string[], path: string): T 
     },
   });
 }
+
+describe('the public catalogue and the release', () => {
+  it.each(['legacy', 'modern'] as const)('does not tell the release version (%s)', async (era) => {
+    const h = await on();
+    const client = await connect(h, era);
+    expect(client.getServerVersion()).toMatchObject({ name: 'mirakl-bridge', version: 'catalogue' });
+    const lists = [await client.listTools(), await client.listPrompts(), await client.listResources()];
+    expect(JSON.stringify(lists)).not.toContain(DEFAULT_SERVER_INFO.version);
+    await client.close();
+  });
+});
 
 describe('the public catalogue, off by default', () => {
   it('answers exactly like an unknown path', async () => {
