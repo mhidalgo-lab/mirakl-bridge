@@ -37,17 +37,19 @@ and a key reveals nothing. Callers of one stored credential share entries: it is
 grant's shop allowlist and data switches are applied to it afterwards, as to a fresh one.
 
 **Losing access.** Tokens, grants and users are checked on every request before any tool runs. An HTTP 401 from Mirakl
-drops everything cached for the credential; a 403 drops that operation's answers. `whoami`'s connection check, the
+drops everything cached for the credential, the resolved shop names included; a 403 drops that operation's answers (a
+403 to the shop list also the names). A process or isolate drops only what it holds itself. `whoami`'s connection check, the
 credential probe and the whole write pipeline (planning, checks, read-back) always ask Mirakl. What cannot be noticed
 without asking, a key revoked in Mirakl, is served until the entry expires (10 minutes at most).
 
-**Only complete answers** are stored: HTTP 200 with a JSON object. Never errors, empty bodies or anything in flight
-(L-201). Identical reads inside one tool call are made once; calls never wait on each other.
+**Only complete answers** are stored: HTTP 200 with a JSON object that holds the operation's list. Never errors, empty
+or unexpected bodies, or anything in flight (L-201). Identical reads inside one tool call are made once; calls never wait on each other.
 
 **Bounds.** In memory: 200 entries and 8 MiB per process (per isolate), 1 MiB per entry, least recently used first out.
 Entries are JSON text, so every reader parses its own copy.
 
-**Shared tier (Workers).** The Cache API: no new binding, no D1 query (ADR-0020), no cost. Entries go to a named cache
+**Shared tier (Workers).** Not used for pass-through connections: what a caller's own key obtained stays in the
+process. The Cache API: no new binding, no D1 query (ADR-0020), no cost. Entries go to a named cache
 (`mirakl-bridge-query-v1`), apart from the one that serves visitors, under `<MB_PUBLIC_URL>/_mb/query-cache/<digest>`;
 the server has no such route. It is local to one Cloudflare location and **does nothing on a `workers.dev` address**,
 where the cache is per isolate only. Each Cache API call is a subrequest, so one tool call makes at most 3 on the Free
@@ -64,8 +66,8 @@ lifetimes are short; `whoami` checks the credential fresh; turning the cache off
 
 - A cache hit spends no call budget and does not pass the limiter or the upstream gate (nor exchange an OAuth token).
   Declared costs stay the worst case. Per-person and per-device request limits still apply.
-- With the cache on, a change made in the marketplace shows after up to the lifetime above; a shop name resolved from
-  the existing name list can be up to 12 minutes old.
+- With the cache on, a change made in the marketplace shows after up to the lifetime above. The shop name list used to
+  resolve `shop_name` is never older than 10 minutes, counted from when Mirakl gave its oldest page.
 - `meta.cache` and the note are new output, present only with the cache on. Core gains `ToolContext.cacheUse`,
   `SharedServices.queryCache` and `AppDeps.sharedCache`.
 - CPU on the Free plan (serialising an answer on a miss, parsing it on a hit, hashing the key) is not measured.

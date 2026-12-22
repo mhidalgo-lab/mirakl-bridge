@@ -90,12 +90,12 @@ describe('what may be cached', () => {
 
   it('refuses a cache declaration on a write, a text answer or a lifetime over 10 minutes', () => {
     const op = { code: 'ZZ99', path: '/x', roles: ['operator' as const], params: {} };
-    const policy = { ttlMs: 1_000, shared: false };
+    const policy = { ttlMs: 1_000, shared: false, list: 'x' };
     expect(() => defineOperation({ ...op, method: 'GET', response: 'text', cache: policy })).toThrow(
       /cached/,
     );
     expect(() =>
-      defineOperation({ ...op, method: 'GET', cache: { ttlMs: 11 * 60_000, shared: false } }),
+      defineOperation({ ...op, method: 'GET', cache: { ttlMs: 11 * 60_000, shared: false, list: 'x' } }),
     ).toThrow(/lifetime/);
   });
 
@@ -314,6 +314,65 @@ describe('isolation', () => {
     expect(h.cache.size).toBe(0);
   });
 
+  it('never stores an answer without the list it should hold, shop lists included', async () => {
+    for (const text of ['', '{}', '[]', '{"message":"later"}', '{"shops":null,"reasons":"x"}']) {
+      let requests = 0;
+      const h = host({
+        fetch: async () => {
+          requests++;
+          return new Response(text, { status: 200, headers: { 'content-type': 'application/json' } });
+        },
+      });
+      for (const op of [operations.SHOPS, operations.REASONS]) {
+        const first = await callMirakl(h.call(), operatorConnection(), op);
+        expect(first.data, text).toEqual(text === '' ? null : JSON.parse(text));
+        await callMirakl(h.call(), operatorConnection(), op);
+      }
+      expect([requests, h.cache.size], text).toEqual([4, 0]);
+    }
+  });
+
+  it('drops the shop names resolved with a refused credential', async () => {
+    for (const status of [401, 403]) {
+      let refuse = false;
+      const fake = new FakeMirakl();
+      const h = host({
+        fetch: async (url, init) => (refuse ? new Response('', { status }) : fake.fetch(url, init)),
+      });
+      const name = (SHOPS[0] as { shop_name: string }).shop_name;
+      await run('get_shop', { shop_name: name }, h.call());
+      const { metadataCache } = h.call().services;
+      const keys = ['shop-names|connection:default', 'shop-names|connection:default|granted'];
+      metadataCache.set(keys[1] as string, { shops: [], truncated: false });
+      metadataCache.set('shop-names|connection:default-two', { shops: [], truncated: false });
+      expect(metadataCache.get(keys[0] as string)).toBeDefined();
+      refuse = true;
+      await expect(
+        callMirakl(h.call(), operatorConnection(), operations.SHOPS, { query: { max: 1 } }),
+      ).rejects.toBeDefined();
+      for (const key of keys) expect(metadataCache.get(key), `${status} ${key}`).toBeUndefined();
+      expect(metadataCache.get('shop-names|connection:default-two')).toBeDefined();
+    }
+  });
+
+  it('keeps a shop name list no longer than 10 minutes after Mirakl gave its oldest page', async () => {
+    const h = host();
+    const clockedCache = new TtlCache<unknown>({ max: 10, ttlMs: 10 * 60_000, clock: h.clock });
+    const call = () => {
+      const ctx = h.call();
+      return { ...ctx, services: { ...ctx.services, metadataCache: clockedCache } };
+    };
+    const name = (SHOPS[0] as { shop_name: string }).shop_name;
+    await run('list_shops', {}, call());
+    await callMirakl(call(), operatorConnection(), operations.SHOPS, {
+      query: { paginate: true, max: 100, offset: 0 },
+    });
+    h.clock.advance(90_000);
+    await run('get_shop', { shop_name: name }, call());
+    h.clock.advance(10 * 60_000 - 90_000);
+    expect(clockedCache.get('shop-names|connection:default')).toBeUndefined();
+  });
+
   it('keeps no bank, billing or contact details of a shop', async () => {
     const { call } = host();
     const read = () => callMirakl(call(), operatorConnection(), operations.SHOPS);
@@ -389,6 +448,17 @@ describe('the shared tier', () => {
     b.clock.advance(5 * 60_000);
     await run('list_hierarchies', {}, b.call());
     expect(b.fake.apiRequests).toHaveLength(1);
+  });
+
+  it('is not used by a pass-through connection', async () => {
+    const { store, tier } = memoryTier();
+    const h = host({ shared: tier });
+    const own = { ...operatorConnection(), passThrough: true };
+    const read = () => callMirakl(h.call(), own, operations.HIERARCHIES);
+    await read();
+    await read();
+    expect(store.size).toBe(0);
+    expect(h.fake.apiRequests).toHaveLength(1);
   });
 
   it('never holds shops, stays within the calls a tool call may make, and may fail', async () => {

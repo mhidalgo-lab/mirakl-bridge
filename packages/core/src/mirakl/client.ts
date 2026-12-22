@@ -16,7 +16,7 @@ import {
 } from '../http/read.ts';
 import type { Logger } from '../logger.ts';
 import { noRedirects } from '../outbound.ts';
-import { noteCacheHit } from '../query-cache.ts';
+import { noteCacheHit, shopNamesKey } from '../query-cache.ts';
 import { redact } from '../redact.ts';
 import { USER_AGENT, VERSION } from '../version.ts';
 import { authorization, credentialDigest, forgetToken } from './auth.ts';
@@ -59,7 +59,13 @@ export interface CallResult<T> {
   readonly attempts: number;
   /** For `text` operations: the response content type (lower case, without parameters). */
   readonly contentType?: string;
+  /** For an answer taken from the query cache: when Mirakl gave it, epoch ms. */
+  readonly cachedAt?: number;
 }
+
+/** Whether an answer is the whole one the operation's cache declaration expects: an object holding its list. */
+const holdsList = (data: unknown, list: string): boolean =>
+  data !== null && typeof data === 'object' && Array.isArray((data as Record<string, unknown>)[list]);
 
 interface SentResult<T> extends CallResult<T> {
   /** HTTP status of the answer. */
@@ -233,6 +239,14 @@ function encodeBody(
   return { body: form };
 }
 
+/** A refused credential (401), or a refused shop list (403), also drops the shop names resolved with it. */
+function forgetShopNames(ctx: ToolContext, conn: Connection, op: Operation, code: ErrorCode): void {
+  if (code !== ErrorCode.UpstreamAuth && !(code === ErrorCode.UpstreamForbidden && op.code === 'S20')) return;
+  const base = shopNamesKey(conn.credentialId);
+  ctx.services.metadataCache.delete(base);
+  ctx.services.metadataCache.deletePrefix(`${base}|`);
+}
+
 /**
  * One operation for one connection: from the query cache when the operation allows it and the host has one (ADR-0025),
  * from Mirakl otherwise. A cached answer spends no budget and does not touch the limiter or the gate.
@@ -265,6 +279,7 @@ export async function callMirakl<T = unknown>(
       return await sendMirakl<T>(ctx, conn, op, url, encoded, options);
     } catch (error) {
       // Access was lost: what was cached under it goes, all of it (401) or this operation's answers (403).
+      if (isMbError(error)) forgetShopNames(ctx, conn, op, error.code);
       if (isMbError(error) && error.code === ErrorCode.UpstreamAuth) cache?.revoke(conn.credentialId);
       if (isMbError(error) && error.code === ErrorCode.UpstreamForbidden)
         cache?.revoke(conn.credentialId, op.code);
@@ -276,6 +291,8 @@ export async function callMirakl<T = unknown>(
     return result;
   }
   throwIfStopped(ctx.signal);
+  // A pass-through caller's answers stay in this process: nothing obtained with their own key is put anywhere else.
+  const mayShare = conn.passThrough === true ? { ...policy, shared: false } : policy;
   const key = {
     credentialId: conn.credentialId,
     operationCode: op.code,
@@ -285,25 +302,27 @@ export async function callMirakl<T = unknown>(
   const running = call.inflight.get(key.digest) as Promise<string> | undefined;
   if (running !== undefined) return { data: JSON.parse(await running) as T, attempts: 0 };
   let attempts = 0;
+  let cachedAt: number | undefined;
   const load = async (): Promise<string> => {
-    const hit = await cache.get(key, policy, call);
+    const hit = await cache.get(key, mayShare, call);
     if (hit !== undefined) {
       noteCacheHit(call, hit.storedAt);
+      cachedAt = hit.storedAt;
       return hit.json;
     }
     const sent = await send();
     attempts = sent.attempts;
-    const kept = policy.keep === undefined ? sent.data : policy.keep(sent.data);
-    const json = JSON.stringify(kept);
-    // Only a whole answer is kept: not an empty or partial one.
-    if (sent.status === 200 && kept !== null && typeof kept === 'object')
-      await cache.set(key, json, policy, call);
+    // Only a whole answer is kept: not an empty, partial or unexpected one, which goes on as it came.
+    if (sent.status !== 200 || !holdsList(sent.data, policy.list)) return JSON.stringify(sent.data);
+    const json = JSON.stringify(policy.keep === undefined ? sent.data : policy.keep(sent.data));
+    await cache.set(key, json, mayShare, call);
     return json;
   };
   const loading = load();
   call.inflight.set(key.digest, loading);
   try {
-    return { data: JSON.parse(await loading) as T, attempts };
+    const data = JSON.parse(await loading) as T;
+    return { data, attempts, ...(cachedAt === undefined ? {} : { cachedAt }) };
   } finally {
     call.inflight.delete(key.digest);
   }

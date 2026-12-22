@@ -58,6 +58,9 @@ export function createCallCache(): CallCache {
   return { hits: 0, oldestStoredAt: undefined, sharedCalls: 0, inflight: new Map() };
 }
 
+/** Where the shop names resolved with a credential are kept in the metadata cache (resolve-shop.ts). */
+export const shopNamesKey = (credentialId: string): string => `shop-names|${credentialId}`;
+
 /** Records that part of this call's answer is data read at `storedAt`. */
 export function noteCacheHit(call: CallCache, storedAt: number): void {
   call.hits += 1;

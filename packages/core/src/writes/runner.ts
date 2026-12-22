@@ -3,7 +3,7 @@
 // approves, in the client or on the panel) → plan again → claim → send once → outcome → optional read-back. Every step
 // that can refuse does so before anything is sent; an approval is bound to one caller, one fingerprint and one attempt.
 import { type InputRequiredResult, inputRequired } from '@modelcontextprotocol/server';
-import type { ToolContext } from '../context.ts';
+import { freezeContext, type ToolContext } from '../context.ts';
 import { ErrorCode, isMbError, MbError } from '../errors.ts';
 import { callMirakl } from '../mirakl/client.ts';
 import { isWriteOperation } from '../mirakl/operations.ts';
@@ -96,7 +96,8 @@ export async function runWrite(
   round: WriteRound,
 ): Promise<ToolOutput | InputRequiredResult> {
   // A write is planned, checked and read back on what Mirakl says now, never on a cached answer (ADR-0025).
-  const { cacheUse: _cacheUse, ...ctx } = callContext;
+  const { cacheUse: _cacheUse, ...uncached } = callContext;
+  const ctx = freezeContext(uncached);
   const spec = def.write;
   if (spec === undefined) throw new Error(`${def.name} is not a write tool.`);
   const approvals = ctx.writes;

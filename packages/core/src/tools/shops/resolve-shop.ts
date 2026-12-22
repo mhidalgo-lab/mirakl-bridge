@@ -11,7 +11,7 @@ import { arr, num, obj, str } from '../../mirakl/normalize.ts';
 import { SHOPS } from '../../mirakl/operations.ts';
 import { shapeResult } from '../../output/result.ts';
 import { bindingHash } from '../../paging.ts';
-import { noteCacheHit } from '../../query-cache.ts';
+import { noteCacheHit, shopNamesKey } from '../../query-cache.ts';
 import type { ToolOutput } from '../../tool.ts';
 import { MAX_FILTER_SHOPS, mayRead, narrowShops, narrowSingleShop, shopAllowlist, where } from '../common.ts';
 
@@ -97,14 +97,18 @@ function allowlistToRead(conn: Connection): number[] | undefined {
  * are read by id, so the list holds only the granted shops). Argument completion reads the same keys.
  */
 export function shopNamesCacheKeys(conn: Connection): readonly string[] {
-  const base = `shop-names|${conn.credentialId}`;
+  const base = shopNamesKey(conn.credentialId);
   const ids = allowlistToRead(conn);
   return ids === undefined ? [base] : [`${base}|${bindingHash(ids)}`, base];
 }
 
-/** When the oldest answer of a list just read was given by Mirakl: now, unless the query cache held part of it. */
-const readAt = (ctx: ToolContext): number =>
-  Math.min(ctx.clock.now(), ctx.cacheUse?.oldestStoredAt ?? Number.POSITIVE_INFINITY);
+/** A shop name list is never older than this, counted from when Mirakl gave its oldest page. */
+const NAMES_MAX_AGE_MS = 10 * 60_000;
+
+function keepNames(ctx: ToolContext, key: string, list: ShopList & { readonly readAt: number }): ShopList {
+  ctx.services.metadataCache.set(key, list, NAMES_MAX_AGE_MS - (ctx.clock.now() - list.readAt));
+  return list;
+}
 
 async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> {
   const ids = allowlistToRead(conn);
@@ -116,7 +120,7 @@ async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> 
   }
   if (ids !== undefined) {
     // A short allowlist is read by id (one request), not searched for in the head of the whole marketplace.
-    const { data } = await callMirakl(ctx, conn, SHOPS, {
+    const { data, cachedAt } = await callMirakl(ctx, conn, SHOPS, {
       query: { shop_ids: ids, paginate: true, max: PAGE_SIZE, offset: 0 },
     });
     const shops: ShopName[] = [];
@@ -125,16 +129,16 @@ async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> 
       const name = str(obj(r)['shop_name']);
       if (id !== undefined && name !== undefined) shops.push({ shop_id: id, shop_name: name });
     }
-    const list: ShopList = { shops, truncated: false, readAt: readAt(ctx) };
-    ctx.services.metadataCache.set(key, list);
-    return list;
+    return keepNames(ctx, key, { shops, truncated: false, readAt: cachedAt ?? ctx.clock.now() });
   }
   const shops: ShopName[] = [];
   let truncated = false;
+  let readAt = ctx.clock.now();
   for (let page = 0; page < SHOP_PAGE_CAP; page++) {
-    const { data } = await callMirakl(ctx, conn, SHOPS, {
+    const { data, cachedAt } = await callMirakl(ctx, conn, SHOPS, {
       query: { paginate: true, max: PAGE_SIZE, offset: page * PAGE_SIZE },
     });
+    readAt = Math.min(readAt, cachedAt ?? readAt);
     const body = obj(data);
     const rows = arr(body['shops']);
     for (const r of rows) {
@@ -147,9 +151,7 @@ async function readShops(ctx: ToolContext, conn: Connection): Promise<ShopList> 
     if (rows.length === 0 || done) break;
     if (page === SHOP_PAGE_CAP - 1) truncated = true;
   }
-  const list: ShopList = { shops, truncated, readAt: readAt(ctx) };
-  ctx.services.metadataCache.set(key, list);
-  return list;
+  return keepNames(ctx, key, { shops, truncated, readAt });
 }
 
 export type ShopFilter =

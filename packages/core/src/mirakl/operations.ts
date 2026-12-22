@@ -45,6 +45,8 @@ export interface Operation {
 export interface CachePolicy {
   /** How long an answer is used, at most `MAX_CACHE_TTL_MS`. */
   readonly ttlMs: number;
+  /** The array a whole answer holds. An answer without it (empty, or another shape) is passed on and not kept. */
+  readonly list: string;
   /** It may also be kept in a store shared between processes (Workers). Only for answers without personal data. */
   readonly shared: boolean;
   /** What of the answer is kept and returned: drops fields no tool reads, such as contact or bank details. */
@@ -130,9 +132,9 @@ const LOCALE: ParamSpec = { type: 'string' };
 
 // Cache lifetimes (ADR-0025).
 /** Platform codes (reasons, carriers, states …). */
-const REFERENCE: CachePolicy = { ttlMs: 10 * 60_000, shared: true };
+const reference = (list: string): CachePolicy => ({ ttlMs: 10 * 60_000, shared: true, list });
 /** The catalog model: an operator may be changing it while a seller's rejected file is being looked at. */
-const CATALOG: CachePolicy = { ttlMs: 5 * 60_000, shared: true };
+const catalog = (list: string): CachePolicy => ({ ttlMs: 5 * 60_000, shared: true, list });
 
 /** The shop fields any tool reads (`shopRow`, `shopDetails`, name resolution, reports). */
 const SHOP_FIELDS = [
@@ -199,7 +201,7 @@ export const LOCALES: Operation = defineOperation({
   path: '/locales',
   roles: BOTH,
   params: {},
-  cache: REFERENCE,
+  cache: reference('locales'),
 });
 export const SHIPPING_TYPES: Operation = defineOperation({
   code: 'SH12',
@@ -207,7 +209,7 @@ export const SHIPPING_TYPES: Operation = defineOperation({
   path: '/shipping/types',
   roles: BOTH,
   params: { locale: LOCALE, shop_id: SHOP_ID },
-  cache: REFERENCE,
+  cache: reference('shipping_types'),
 });
 export const CARRIERS: Operation = defineOperation({
   code: 'SH21',
@@ -215,7 +217,7 @@ export const CARRIERS: Operation = defineOperation({
   path: '/shipping/carriers',
   roles: BOTH,
   params: { shop_id: SHOP_ID },
-  cache: REFERENCE,
+  cache: reference('carriers'),
 });
 export const REASONS: Operation = defineOperation({
   code: 'RE01',
@@ -223,7 +225,7 @@ export const REASONS: Operation = defineOperation({
   path: '/reasons',
   roles: BOTH,
   params: { locale: LOCALE, shop_id: SHOP_ID },
-  cache: REFERENCE,
+  cache: reference('reasons'),
 });
 export const OFFER_STATES: Operation = defineOperation({
   code: 'OF61',
@@ -231,7 +233,7 @@ export const OFFER_STATES: Operation = defineOperation({
   path: '/offers/states',
   roles: BOTH,
   params: { locale: LOCALE, shop_id: SHOP_ID },
-  cache: REFERENCE,
+  cache: reference('offer_states'),
 });
 export const CHANNELS: Operation = defineOperation({
   code: 'CH11',
@@ -239,7 +241,7 @@ export const CHANNELS: Operation = defineOperation({
   path: '/channels',
   roles: BOTH,
   params: { locale: LOCALE, shop_id: SHOP_ID },
-  cache: REFERENCE,
+  cache: reference('channels'),
 });
 export const ADDITIONAL_FIELDS: Operation = defineOperation({
   code: 'AF01',
@@ -247,7 +249,7 @@ export const ADDITIONAL_FIELDS: Operation = defineOperation({
   path: '/additional_fields',
   roles: BOTH,
   params: { entities: { type: 'csv' }, locale: LOCALE, shop_id: SHOP_ID },
-  cache: REFERENCE,
+  cache: reference('additional_fields'),
 });
 
 // ---- Shops ---------------------------------------------------------------------------------------------------------
@@ -266,7 +268,7 @@ export const SHOPS: Operation = defineOperation({
     offset: { type: 'int' },
   },
   // Memory only: shop data is about businesses and people.
-  cache: { ttlMs: 2 * 60_000, shared: false, keep: keepShopFields },
+  cache: { ttlMs: 2 * 60_000, shared: false, list: 'shops', keep: keepShopFields },
 });
 
 // ---- Orders --------------------------------------------------------------------------------------------------------
@@ -352,7 +354,7 @@ export const HIERARCHIES: Operation = defineOperation({
   path: '/hierarchies',
   roles: BOTH,
   params: { hierarchy: { type: 'string' }, max_level: { type: 'int' }, locale: LOCALE, shop_id: SHOP_ID },
-  cache: CATALOG,
+  cache: catalog('hierarchies'),
 });
 
 export const ATTRIBUTES: Operation = defineOperation({
@@ -361,7 +363,7 @@ export const ATTRIBUTES: Operation = defineOperation({
   path: '/products/attributes',
   roles: BOTH,
   params: { hierarchy: { type: 'string' }, max_level: { type: 'int' }, locale: LOCALE, shop_id: SHOP_ID },
-  cache: CATALOG,
+  cache: catalog('attributes'),
 });
 
 export const VALUE_LISTS: Operation = defineOperation({
@@ -370,7 +372,7 @@ export const VALUE_LISTS: Operation = defineOperation({
   path: '/values_lists',
   roles: BOTH,
   params: { code: { type: 'string' }, locale: LOCALE, shop_id: SHOP_ID },
-  cache: CATALOG,
+  cache: catalog('values_lists'),
 });
 
 // ---- Imports -------------------------------------------------------------------------------------------------------
