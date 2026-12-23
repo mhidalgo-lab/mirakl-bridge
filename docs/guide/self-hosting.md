@@ -485,7 +485,7 @@ network. `MB_PUBLIC_URL` is the https address people use; it must be an origin w
 - **Origin check.** A request with an `Origin` header that is not the public origin is refused with 403
   `MB_ORIGIN_REFUSED`. Assistants and scripts send none; browsers do.
 - **Security headers.** `Strict-Transport-Security` (one year, subdomains included) is sent when `MB_PUBLIC_URL` is
-  https. `nosniff`, `no-referrer`, `Cache-Control: no-store` and, outside the MCP route, a restrictive
+  https. `nosniff`, `no-referrer`, `Cache-Control: no-store` and a restrictive
   `Content-Security-Policy` go on every response. The panel's pages send their own stricter set (a policy without inline
   script or style, `Referrer-Policy: same-origin`, a Permissions-Policy).
 

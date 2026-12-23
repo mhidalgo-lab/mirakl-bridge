@@ -20,8 +20,6 @@ import { createSharedServices } from './services.ts';
 
 class RequestTimeout extends Error {}
 
-const MCP_PATH = /^\/w\/[^/]+\/mcp$/;
-
 export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
   const pub = parsePublicUrl(deps.config.publicUrl);
   if (
@@ -38,8 +36,7 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
   app.use('*', async (c, next) => {
     await next();
     const path = new URL(c.req.url).pathname;
-    const mcp = MCP_PATH.test(path) || (publicCatalogue && path === CATALOGUE_PATH);
-    c.res = withSecurityHeaders(c.res, pub, mcp, path.startsWith('/assets/'));
+    c.res = withSecurityHeaders(c.res, pub, path.startsWith('/assets/'));
   });
 
   // DNS-rebinding defence (L-205). /healthz is exempt: it reveals nothing and orchestrators call it by address.

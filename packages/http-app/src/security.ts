@@ -52,10 +52,10 @@ const CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-a
 
 /**
  * Sets the headers every response carries, on the response itself (Hono would merge the old headers back over a
- * replacement). HSTS only when the public URL is https; the CSP is for non-MCP responses. Returns a copy only for a
- * response whose headers are immutable.
+ * replacement). HSTS only when the public URL is https. Returns a copy only for a response whose headers are
+ * immutable.
  */
-export function withSecurityHeaders(res: Response, pub: PublicUrl, mcp: boolean, asset = false): Response {
+export function withSecurityHeaders(res: Response, pub: PublicUrl, asset = false): Response {
   const apply = (headers: Headers) => {
     headers.delete('server');
     headers.delete('x-powered-by');
@@ -67,11 +67,10 @@ export function withSecurityHeaders(res: Response, pub: PublicUrl, mcp: boolean,
     if (pub.protocol === 'https:')
       headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
     else headers.delete('strict-transport-security');
-    if (!mcp) {
-      // A route that needs a looser policy (the bootstrap page) sets its own; everything else gets the closed one.
-      if (!headers.has('content-security-policy')) headers.set('content-security-policy', CSP);
-      headers.set('x-frame-options', 'DENY');
-    }
+    // A route that needs a looser policy (the bootstrap page) sets its own; everything else gets the closed one, the
+    // MCP routes included (OWASP ASVS 3.4.6 asks for frame-ancestors on every response).
+    if (!headers.has('content-security-policy')) headers.set('content-security-policy', CSP);
+    headers.set('x-frame-options', 'DENY');
   };
   try {
     apply(res.headers);
