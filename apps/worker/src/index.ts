@@ -40,9 +40,39 @@ export function notReady(retryAfterMs: number): Response {
   );
 }
 
+/**
+ * A plain-http request to a server published over https is refused, never served: the platform terminates TLS but
+ * passes plain requests on unless the zone redirects them, and a token sent that way has already crossed the network
+ * in clear, so the client must see an error (ASVS 12.2.1, 4.1.2). `serve` cannot tell behind its proxy.
+ */
+export function plainHttpRefusal(request: Request, env: WorkerEnv): Response | undefined {
+  const published = env['MB_PUBLIC_URL'];
+  if (typeof published !== 'string' || !published.trim().toLowerCase().startsWith('https:')) return undefined;
+  if (new URL(request.url).protocol !== 'http:') return undefined;
+  return new Response(
+    JSON.stringify({
+      error: {
+        code: 'MB_HOST_REFUSED',
+        message: 'This server only answers over https.',
+        hint: 'Use the https address. A token sent over http should be revoked and replaced.',
+      },
+    }),
+    {
+      status: 421,
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      },
+    },
+  );
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv, ctx: WorkerContext): Promise<Response> {
     // Before the boot and before any D1 query: a request refused at the edge costs no database work.
+    const plain = plainHttpRefusal(request, env);
+    if (plain !== undefined) return plain;
     const throttled = await edgeThrottle(request, env);
     if (throttled !== undefined) return throttled;
     const boot = await isolate.get(env);

@@ -216,6 +216,9 @@ with `https://<your-worker>/w/<slug>/mcp` as the address.
 A Worker has no reverse proxy to configure: TLS is Cloudflare's, and the client address for the failure limit is the
 `CF-Connecting-IP` header Cloudflare sets. `/healthz` answers `ok`.
 
+With an `https` public URL the Worker refuses plain `http` requests with 421. Leave the zone's "Always Use HTTPS"
+off for this host name if you want API clients that use `http` by mistake to see the error instead of a redirect.
+
 ## 4. Limits on the Free plan
 
 A Worker invocation on the Free plan has 10 ms of CPU and 50 subrequests (Cloudflare Workers limits, checked

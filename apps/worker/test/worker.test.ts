@@ -71,6 +71,18 @@ describe('worker fetch', () => {
     expect(res.status).toBe(421);
   });
 
+  it('refuses plain http when the public URL is https, before it looks at the token', async () => {
+    const res = await self.fetch(
+      new Request(`${PUBLIC_URL.replace('https:', 'http:')}/w/harbor-lane/mcp`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer mbd_nope', 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    );
+    expect(res.status).toBe(421);
+    expect(await res.json()).toMatchObject({ error: { code: 'MB_HOST_REFUSED' } });
+  });
+
   it('gives one 401 for a bad token, with security headers', async () => {
     const res = await self.fetch(
       new Request(`${PUBLIC_URL}/w/harbor-lane/mcp`, {
