@@ -56,7 +56,7 @@ export function isCimdClientId(text: string, options: { readonly testMode?: bool
   // No port (the default one only), no IPv4/IPv6 literal, at least two labels, last label not a number. A URL
   // parser reads a host that ends in a number, hexadecimal included (`0x7f.0x1`), as an IPv4 address.
   if (!isHostName(host) || NUMBER_LABEL.test(host.slice(host.lastIndexOf('.') + 1))) return false;
-  // A host a URL parser rejects (an invalid `xn--` label) could never be fetched.
+  // A host this runtime's URL parser rejects could never be fetched.
   return pathIsClean(path) && URL.canParse(text);
 }
 

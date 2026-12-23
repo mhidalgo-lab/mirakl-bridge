@@ -49,10 +49,18 @@ export function hasTitle(source: string, title: string): boolean {
   const titled = new RegExp(`\\(\\s*(['"\`])${literal(title)}\\1`, 'g');
   for (const match of source.matchAll(titled)) {
     const declared = source.slice(0, match.index).match(/\b(?:x?it|x?test|describe)\b(?:\.\w+)*/g);
-    if (!/^x|\.(?:skip|todo)\b/.test(declared?.at(-1) ?? '')) return true;
+    const call = declared?.at(-1) ?? '';
+    if (!call.startsWith('x') && !/\.(?:skip|todo)\b/.test(call)) return true;
   }
   return false;
 }
+
+/** `markdown` without its HTML comments; one that never closes takes the text up to the next one with it. */
+const withoutHtmlComments = (markdown: string): string =>
+  markdown
+    .split('<!--')
+    .map((part, i) => (i === 0 ? part : part.split('-->').slice(1).join('-->')))
+    .join('');
 
 /** Problems of the map (empty: none). `read` gives a file of the repository, or undefined when there is none. */
 export function findProblems(
@@ -66,8 +74,8 @@ export function findProblems(
     return source === undefined ? undefined : withoutComments(path, source);
   };
   // Commented-out threats and rows do not count.
-  model = model.replace(/<!--[\s\S]*?-->/g, '');
-  map = map.replace(/<!--[\s\S]*?-->/g, '');
+  model = withoutHtmlComments(model);
+  map = withoutHtmlComments(map);
   for (const path of new Set([...map.matchAll(PATH_RE)].map((m) => m[1] as string)))
     if (read(path) === undefined) problems.push(`no file ${path}`);
   const threats = threatIds(model);
