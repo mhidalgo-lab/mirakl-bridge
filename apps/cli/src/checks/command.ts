@@ -2,7 +2,7 @@
 // The options of `doctor` (ADR-0034). Without any, `doctor` checks the configured connections as before (main.ts).
 import { homedir, userInfo } from 'node:os';
 import { tokenKind } from '@mirakl-bridge/auth';
-import { UsageError } from '../admin/args.ts';
+import { type FlagSpec, UsageError } from '../admin/args.ts';
 import { readSecret, type TtyLike } from '../admin/secret.ts';
 import type { Env } from '../config.ts';
 import { checkClients } from './clients.ts';
@@ -22,6 +22,14 @@ export interface DoctorIo {
   readonly stdin?: TtyLike | undefined;
 }
 
+/** The options the parser accepts: part of the public contract (ADR-0035). */
+export const DOCTOR_FLAGS = {
+  clients: 'boolean',
+  server: 'string',
+  'secret-env': 'string',
+  'secret-stdin': 'boolean',
+} as const satisfies FlagSpec;
+
 interface Options {
   clients: boolean;
   server?: string;
@@ -39,11 +47,25 @@ function parse(args: readonly string[]): Options {
       if (next === undefined || next.startsWith('--')) throw new UsageError(`${arg} needs a value.`);
       return next;
     };
-    if (arg === '--clients') options.clients = true;
-    else if (arg === '--server') options.server = value();
-    else if (arg === '--secret-env') options.secretEnv = value();
-    else if (arg === '--secret-stdin') options.secretStdin = true;
-    else throw new UsageError('Unknown option. A token is never given as an argument.');
+    const flag = (Object.keys(DOCTOR_FLAGS) as (keyof typeof DOCTOR_FLAGS)[]).find((f) => arg === `--${f}`);
+    switch (flag) {
+      case 'clients':
+        options.clients = true;
+        break;
+      case 'server':
+        options.server = value();
+        break;
+      case 'secret-env':
+        options.secretEnv = value();
+        break;
+      case 'secret-stdin':
+        options.secretStdin = true;
+        break;
+      case undefined:
+        throw new UsageError('Unknown option. A token is never given as an argument.');
+      default:
+        flag satisfies never;
+    }
   }
   if (options.server === undefined && (options.secretStdin || options.secretEnv !== undefined))
     throw new UsageError('A token is only used with --server.');
