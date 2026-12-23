@@ -671,6 +671,7 @@ anyone's personal key.
 | to copy the configuration into another, possibly used, `serve` database | `admin config export` and `admin config import` |
 
 Both commands work on the local database only (`MB_DATABASE` and `MB_MASTER_KEY`), not on a remote server or a Worker.
+The file is our own versioned JSON, at most 5 MiB; `import` refuses anything else.
 
 <!-- check-guide -->
 ```sh

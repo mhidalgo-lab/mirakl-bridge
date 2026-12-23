@@ -1,0 +1,36 @@
+---
+id: P9-11
+title: Sign-in assurance and federated sessions
+status: todo
+priority: medium
+depends: [P9-06]
+adr: [22]
+---
+
+## Scope
+
+Open rows of `docs/security/asvs-l2.md`: V6.3.3, V6.8.1, V6.8.4, V7.1.3, V7.6.1, V7.6.2.
+
+## Risk
+
+- Multi-factor authentication is whatever the identity provider does. The server does not read `acr` or `amr` and
+  does not say what it assumes. An owner without a second factor at the provider is protected by a password only.
+- With several providers enabled, the first sign-in of an invited person binds to whichever provider asserts the
+  invited email as verified.
+- A cross-site link to `/auth/start/<provider>` creates a panel session without a click when the provider session is
+  live. The person signed in is the visitor, so the impact is low.
+- The guide does not say what happens to the server session when the provider session ends.
+
+## Proposed change
+
+- Document the assumption (single factor unless the provider says otherwise) and tell operators to enforce MFA at the
+  provider.
+- Optional setting to require given `amr` or `acr` values (a new env name: ADR).
+- Optional per-invitation provider, or a documented statement that every enabled provider is trusted for every email.
+- Start a provider round trip only for a same-origin or direct navigation (`Sec-Fetch-Site`), else show the sign-in
+  page.
+- Admin panel guide: session coordination with the provider (no single logout, what re-authentication does).
+
+## Acceptance
+
+- [ ] Each row is met, or recorded as an accepted risk with its reason
