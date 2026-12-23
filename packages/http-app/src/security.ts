@@ -201,3 +201,18 @@ export function clientBucket(address: string | undefined): string | undefined {
     .map((x) => x.toString(16))
     .join(':')}::/64`;
 }
+
+/**
+ * The key of the admin and panel failed-sign-in limit. A public address counts as in `clientBucket`. A private address
+ * also counts, one by one: the host gives one only when it can tell its clients apart (`serve`: a trusted proxy's
+ * `X-Forwarded-For`, or a direct connection once proxies are configured), so a LAN deployment keeps its limit. Loopback,
+ * unspecified and unknown addresses are never blocked: everyone would share them.
+ */
+export function failureBucket(address: string | undefined): string | undefined {
+  const bucket = clientBucket(address);
+  if (bucket !== undefined || address === undefined) return bucket;
+  const text = address.trim().toLowerCase();
+  if (!/^[0-9a-f.:]{2,45}$/.test(text)) return undefined;
+  const local = /^(::ffff:)?127\./.test(text) || text === '0.0.0.0' || /^[0:]+1?$/.test(text);
+  return local ? undefined : text;
+}

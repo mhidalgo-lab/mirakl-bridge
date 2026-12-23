@@ -7,7 +7,7 @@ import type { PageRequest, TokenRecord, UserRecord } from '@mirakl-bridge/storag
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import type { AppDeps } from '../deps.ts';
-import { clientBucket } from '../security.ts';
+import { failureBucket } from '../security.ts';
 import {
   AdminCode,
   ApiError,
@@ -141,9 +141,7 @@ export async function refuseBlockedAddress(
   address: string | undefined,
   now: number,
 ): Promise<void> {
-  // The same bucket as the MCP and OAuth limits: an IPv6 client counts by its /64, so changing address inside it gains
-  // nothing, and a loopback or private address (shared by everyone behind it) is never blocked.
-  const bucket = clientBucket(address);
+  const bucket = failureBucket(address);
   if (bucket === undefined) return;
   const until = await deps.storage.limits.backoffUntil(`aaf:${bucket}`, now);
   if (until === undefined || until <= now) return;
@@ -168,7 +166,7 @@ export async function recordAuthFailure(
 ): Promise<void> {
   try {
     const { storage, config } = deps;
-    const bucket = clientBucket(address);
+    const bucket = failureBucket(address);
     if (bucket !== undefined) {
       const hit = await storage.limits.hit(
         `aaf:${bucket}`,
@@ -303,6 +301,9 @@ export function createRouter(app: Hono, deps: AppDeps, services: SharedServices)
           const reply = await handler(req);
           deps.logger.info('admin request', {
             requestId,
+            userId: who.user.id,
+            // Not `tokenId`: the logger redacts any field named like a token, and this is the row id, not the secret.
+            authId: who.token.id,
             action: spec.action ?? `${method} ${path}`,
             status: reply.status ?? 200,
           });
@@ -337,6 +338,7 @@ export function createRouter(app: Hono, deps: AppDeps, services: SharedServices)
           }
           deps.logger.info('admin request refused', {
             requestId,
+            ...(actor === undefined ? {} : { userId: actor.user.id, authId: actor.token.id }),
             action: spec.action ?? `${method} ${path}`,
             status: err.status,
             code: err.code,
