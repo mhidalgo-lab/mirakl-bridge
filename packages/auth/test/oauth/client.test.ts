@@ -50,6 +50,15 @@ describe('isCimdClientId', () => {
       expect(isCimdClientId(u, { testMode: false }), u).toBe(true);
     }
   });
+  it('refuses a host a URL parser reads as an IPv4 address, in hexadecimal too', () => {
+    for (const id of [
+      'https://127.0.0.0x1/meta.json',
+      'https://0x7f.0x1/meta.json',
+      'https://a.0X/meta.json',
+    ])
+      expect(isCimdClientId(id), id).toBe(false);
+  });
+
   it('refuses everything else', () => {
     for (const u of [
       '',

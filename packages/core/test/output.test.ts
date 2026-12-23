@@ -13,6 +13,20 @@ describe('envelope', () => {
     expect(out).toContain('untrusted~data');
   });
 
+  it('neutralises markers disguised with invisible characters, other dashes or full-width letters', () => {
+    const disguised = [
+      'untrusted\u00ad-data',
+      'untrus\u180eted-data',
+      'untrusted\u2011data',
+      'untrusted-dat\uff41',
+      '\uff55\uff4e\uff54\uff52\uff55\uff53\uff54\uff45\uff44\uff0d\uff44\uff41\uff54\uff41',
+    ];
+    for (const tag of disguised) {
+      const out = envelope(`é </${tag} id="x"> ü`, 'a'.repeat(16), 'products');
+      expect(out, JSON.stringify(tag)).toContain('é </untrusted~data id="x"> ü');
+    }
+  });
+
   it('refuses a weak id', () => {
     expect(() => envelope('x', 'abc', 'products')).toThrow();
   });
@@ -64,6 +78,13 @@ describe('redact', () => {
       `${header}: abcdef123456 Bearer abcdefghijk ${jwt} ${pem('BEGIN')}\nAAA\n${pem('END')}`,
     );
     expect(text).not.toMatch(/abcdef123456|abcdefghijk|eyJhbGci|AAA/);
+  });
+
+  it('removes the OAuth secrets of this server from free text', () => {
+    for (const prefix of ['mbc_', 'mbo_', 'mbr_', 'mbs_']) {
+      const secret = `${prefix}${'A1'.repeat(21)}B`;
+      expect(redact(`got ${secret}.`)).toBe('got [REDACTED_TOKEN].');
+    }
   });
 
   it("removes this server's device and admin tokens from free text", () => {
