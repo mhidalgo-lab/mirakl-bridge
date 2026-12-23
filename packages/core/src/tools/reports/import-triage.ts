@@ -4,7 +4,7 @@
 // The next step is picked by category in our own words; the category is a code we assign, not text we copy.
 import { z } from 'zod';
 import { ErrorCode, MbError } from '../../errors.ts';
-import { callMirakl } from '../../mirakl/client.ts';
+import { type CallResult, callMirakl } from '../../mirakl/client.ts';
 import { arr, bool, num, obj, str } from '../../mirakl/normalize.ts';
 import {
   OFFER_IMPORT_ERRORS,
@@ -15,6 +15,7 @@ import {
   PRODUCT_IMPORT_TRANSFORMATION_ERRORS,
   PRODUCT_IMPORTS,
 } from '../../mirakl/operations.ts';
+import { type Read, readAhead } from '../../mirakl/read-ahead.ts';
 import { shapeResult } from '../../output/result.ts';
 import { cleanText } from '../../output/text.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
@@ -358,11 +359,8 @@ export const reportImportTriage: ToolDefinition = defineTool({
     if (toRead.length > 0) {
       await readPart(ctx, coverage, reportsPart, 'get_import_status', async () => {
         let skippedForBudget = 0;
-        for (const c of toRead) {
-          if (!ctx.budget.canSpend(1)) {
-            skippedForBudget++;
-            continue;
-          }
+        // The reports do not depend on each other, and an import list has just been read: sent ahead, in order below.
+        const reads = toRead.map((c) => () => {
           const op =
             c.report === 'transformation'
               ? PRODUCT_IMPORT_TRANSFORMATION_ERRORS
@@ -371,9 +369,17 @@ export const reportImportTriage: ToolDefinition = defineTool({
                 : c.kind === 'offers'
                   ? OFFER_IMPORT_ERRORS
                   : PRICE_IMPORT_ERRORS;
+          return callMirakl<string>(ctx, conn, op, { path: { import: c.id } });
+        });
+        const ahead = await readAhead(ctx, reads, { proven: true });
+        for (const [i, c] of toRead.entries()) {
+          if (!ctx.budget.canSpend(1)) {
+            skippedForBudget++;
+            continue;
+          }
           let r: { data: string; contentType?: string | undefined };
           try {
-            r = await callMirakl<string>(ctx, conn, op, { path: { import: c.id } });
+            r = await (ahead[i] as Read<CallResult<string>>)();
           } catch (error) {
             // One report refused (403/404), too large or out of budget must not stop the others.
             const outcome = degradedOutcome(error);

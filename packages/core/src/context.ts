@@ -143,6 +143,11 @@ export interface SharedServices {
   readonly queryCache?: QueryCache;
   /** Limits shared with other processes; absent: only the in-process limiter applies. */
   readonly upstreamGate?: UpstreamGate;
+  /**
+   * Upstream requests one call may have in flight when they do not depend on each other (the host's per-credential
+   * concurrency). Absent: one.
+   */
+  readonly callConcurrency?: number;
 }
 
 /** What is left of one of the caller's quotas after this call was counted (ADR-0028). Numbers only. */

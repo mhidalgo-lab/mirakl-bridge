@@ -38,6 +38,7 @@ export function createSharedServices(deps: AppDeps): SharedServices {
       : {}),
     limiters:
       deps.queueAcrossRequests === false ? UNQUEUED_LIMITERS : new LimiterPool(deps.config.concurrency),
+    callConcurrency: deps.config.concurrency,
     metadataCache: new TtlCache<unknown>({ max: 500, ttlMs: 10 * 60_000, clock: deps.clock }),
     tokenCache: new TtlCache<string>({ max: 200, ttlMs: 60 * 60_000, clock: deps.clock }),
     upstreamGate: failClosed(

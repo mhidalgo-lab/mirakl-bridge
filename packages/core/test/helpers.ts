@@ -4,6 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/server';
 import {
   buildMcpServer,
   type Connection,
+  type FetchLike,
   type Limits,
   READ_TOOLS,
   type ToolContext,
@@ -32,6 +33,10 @@ export interface ConnectOptions {
   /** The tools served (and so granted to composites). Default: every read tool (write tools need a write pipeline). */
   readonly tools?: readonly ToolDefinition[];
   readonly limits?: Partial<Limits>;
+  /** Requests one call may have in flight (default 3, as the harness context). */
+  readonly concurrency?: number;
+  /** What the server fetches with; default: the fake. */
+  readonly fetch?: FetchLike;
 }
 
 export async function connect(
@@ -43,12 +48,16 @@ export async function connect(
   const server = buildMcpServer({
     tools: options.tools ?? READ_TOOLS,
     contextFor: () => {
-      const ctx = testContext({
-        fetch: fake.fetch,
+      const base = testContext({
+        fetch: options.fetch ?? fake.fetch,
         ...(connections === undefined ? {} : { connections }),
         ...(options.now === undefined ? {} : { now: options.now }),
         ...(options.limits === undefined ? {} : { limits: options.limits }),
       });
+      const ctx =
+        options.concurrency === undefined
+          ? base
+          : { ...base, services: { ...base.services, callConcurrency: options.concurrency } };
       contexts.push(ctx);
       return ctx;
     },
