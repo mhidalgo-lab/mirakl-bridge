@@ -200,6 +200,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
     ];
     const take = await readAheadByName(
       ctx,
+      conn,
       planned.map(([name, tool, applies, read]) => [name, applies && mayRead(ctx, tool), read]),
     );
 
@@ -308,9 +309,8 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       const { data } = await take('shops');
       const body = obj(data);
       const page = arr(body['shops']);
-      const read = keepGrantedRows(conn, page.map(shopRow), (s) => s.shop_id).rows.filter(
-        (s) => to === undefined || inWindow(s.last_updated, from, to),
-      );
+      const granted = keepGrantedRows(conn, page.map(shopRow), (s) => s.shop_id).rows;
+      const read = granted.filter((s) => to === undefined || inWindow(s.last_updated, from, to));
       const total = num(body['total_count']) ?? read.length;
       for (const s of read)
         rows.push({
@@ -327,7 +327,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       return {
         partial: !exact || more,
         // With a shop allowlist the total is not told: it may count shops outside the grant.
-        detail: `Read ${read.length} shop(s)${more ? (scoped ? '; more exist' : ` of ${total}`) : ''}.`,
+        detail: `Read ${granted.length} shop(s)${more ? (scoped ? '; more exist' : ` of ${total}`) : ''}.`,
       };
     });
 

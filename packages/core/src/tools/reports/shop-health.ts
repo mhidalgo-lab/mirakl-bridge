@@ -129,6 +129,7 @@ export const reportShopHealth: ToolDefinition = defineTool({
       callMirakl(ctx, conn, OFFER_IMPORTS, { query: { start_date: since, ...importShop } });
     const take = await readAheadByName<CallResult<unknown>>(
       ctx,
+      conn,
       [
         ['shops', mayRead(ctx, 'list_shops'), readShopList],
         ['waiting', mayRead(ctx, 'search_orders'), readOrders({ order_state_codes: ['WAITING_ACCEPTANCE'] })],

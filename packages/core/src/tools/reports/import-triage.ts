@@ -238,6 +238,19 @@ const IMPORT_COLUMNS = [
   'error_report',
 ] as const;
 
+/** What is grouped of an error report: its first lines, one more than grouped to know whether it goes on. */
+interface ReportLines {
+  readonly attempts: number;
+  /** Absent for a spreadsheet, which cannot be grouped. */
+  readonly lines?: readonly ReportLine[];
+}
+
+function readLines({ data, contentType, attempts }: CallResult<string>): ReportLines {
+  const binary =
+    data.startsWith('PK') || (contentType !== undefined && /^application\/(?!csv)/.test(contentType));
+  return binary ? { attempts } : { attempts, lines: parseReport(data, MAX_LINES_PER_REPORT + 1) };
+}
+
 function candidates(kind: Kind, rows: unknown[]): Candidate[] {
   return rows.flatMap((raw) => {
     const t = obj(raw);
@@ -268,12 +281,12 @@ export const reportImportTriage: ToolDefinition = defineTool({
   name: 'report_import_triage',
   title: 'Triage failed imports',
   description:
-    'Triage imports that failed or had rejected lines: products and offers (kind picks one, or prices) changed in the last 7 days (or since updated_from, 30 days at most), optionally for one shop. Reads the error reports of the newest limit imports, groups lines by reason (error code, else the masked message) and gives a next step and who must act per group. Lists what it could not read. Cold call: up to 8 Mirakl requests. For one import use get_import_status; to list imports use list_product_imports. Not paged.',
+    'Triage imports that failed or had rejected lines: products and offers (kind picks one, or prices) changed in the last 7 days (or since updated_from, 30 days at most), optionally for one shop. Reads the error reports of the newest limit imports, groups lines by reason (error code, else the masked message) and gives a next step and who must act per group. Lists what it could not read. Cold call: up to 7 Mirakl requests. For one import use get_import_status; to list imports use list_product_imports. Not paged.',
   kind: 'read',
   group: 'reports',
   shopScope: 'filter',
   roles: ['operator', 'seller'],
-  cost: 8,
+  cost: 7,
   reads: ['list_product_imports', 'get_import_status'],
   inputSchema: z.object({
     connection: connectionArg,
@@ -370,17 +383,18 @@ export const reportImportTriage: ToolDefinition = defineTool({
                 : c.kind === 'offers'
                   ? OFFER_IMPORT_ERRORS
                   : PRICE_IMPORT_ERRORS;
-          return callMirakl<string>(ctx, conn, op, { path: { import: c.id } });
+          // Only the lines that are grouped are kept while the other reports are read, not the body (P9-03).
+          return callMirakl<string>(ctx, conn, op, { path: { import: c.id } }).then(readLines);
         });
-        const ahead = await readAhead(ctx, reads, { proven: true });
+        const ahead = await readAhead(ctx, conn, reads, { proven: true });
         for (const [i, c] of toRead.entries()) {
           if (!ctx.budget.canSpend(1)) {
             skippedForBudget++;
             continue;
           }
-          let r: { data: string; contentType?: string | undefined };
+          let r: ReportLines;
           try {
-            r = await (ahead[i] as Read<CallResult<string>>)();
+            r = await (ahead[i] as Read<ReportLines>)();
           } catch (error) {
             // One report refused (403/404), too large or out of budget must not stop the others.
             const outcome = degradedOutcome(error);
@@ -390,17 +404,12 @@ export const reportImportTriage: ToolDefinition = defineTool({
             continue;
           }
           readReports++;
-          if (
-            r.data.startsWith('PK') ||
-            (r.contentType !== undefined && /^application\/(?!csv)/.test(r.contentType))
-          ) {
+          if (r.lines === undefined) {
             binaryReports++;
             continue;
           }
-          // One line more than is grouped, to know whether the report goes on.
-          const parsed = parseReport(r.data, MAX_LINES_PER_REPORT + 1);
-          if (parsed.length > MAX_LINES_PER_REPORT) longReports++;
-          for (const line of parsed.slice(0, MAX_LINES_PER_REPORT)) {
+          if (r.lines.length > MAX_LINES_PER_REPORT) longReports++;
+          for (const line of r.lines.slice(0, MAX_LINES_PER_REPORT)) {
             const message = line.message;
             const reason = normaliseReason(message === '' ? (line.code ?? '') : message);
             if (reason === '') continue;

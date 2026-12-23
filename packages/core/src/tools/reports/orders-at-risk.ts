@@ -251,7 +251,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
 
     const held = mayRead(ctx, 'search_orders');
     const reads = PARTS.map((p) => () => readOrders(ctx, conn, p, shopIds, now));
-    const ahead = held ? await readAhead(ctx, reads) : reads;
+    const ahead = held ? await readAhead(ctx, conn, reads) : reads;
 
     for (const [i, p] of PARTS.entries()) {
       if (!held) {

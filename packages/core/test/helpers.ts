@@ -37,6 +37,8 @@ export interface ConnectOptions {
   readonly concurrency?: number;
   /** What the server fetches with; default: the fake. */
   readonly fetch?: FetchLike;
+  /** Shared services put over the harness ones (a gate, a query cache). */
+  readonly services?: Partial<ToolContext['services']>;
 }
 
 export async function connect(
@@ -54,10 +56,14 @@ export async function connect(
         ...(options.now === undefined ? {} : { now: options.now }),
         ...(options.limits === undefined ? {} : { limits: options.limits }),
       });
-      const ctx =
-        options.concurrency === undefined
-          ? base
-          : { ...base, services: { ...base.services, callConcurrency: options.concurrency } };
+      const ctx = {
+        ...base,
+        services: {
+          ...base.services,
+          ...(options.concurrency === undefined ? {} : { callConcurrency: options.concurrency }),
+          ...options.services,
+        },
+      };
       contexts.push(ctx);
       return ctx;
     },
