@@ -15,7 +15,7 @@ Review, then read-only checks of every new tool against a real instance, locally
 
 - [x] Correctness review and security audit of the Phase 6 surface on `main` (as Phases 2-5 left it); findings fixed
 - [ ] Read-only live checks of every Phase 6 tool against a real instance (`pnpm test:live`, maintainer, local only)
-- [ ] Review fixes released in 0.6.1 (the changesets release PR, maintainer). Phase 6 itself shipped in 0.2.0; 0.6.0 was the OAuth release
+- [x] Review fixes released (0.7.0). Phase 6 itself shipped in 0.2.0; 0.6.0 was the OAuth release
 
 ## Review findings (2026-12-18)
 
