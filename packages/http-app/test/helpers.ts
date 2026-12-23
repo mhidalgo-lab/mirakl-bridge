@@ -115,6 +115,10 @@ export async function harness(
     /** MCP Tasks on (ADR-0030), with test timings. */
     tasks?: Pick<HostedTasksDeps, 'limits' | 'heartbeatMs' | 'leaseMs'>;
     sharedCache?: AppDeps['sharedCache'];
+    /** Shared gate policy (concurrency comes from the config). */
+    gate?: AppDeps['gate'];
+    /** False as on Workers: requests do not queue for a slot in process, only the shared gate holds them. */
+    queueAcrossRequests?: boolean;
   } = {},
 ): Promise<Harness> {
   const storage = options.storage ?? openSqliteStorage(':memory:');
@@ -176,6 +180,10 @@ export async function harness(
           }),
         }),
     ...(options.sharedCache === undefined ? {} : { sharedCache: options.sharedCache }),
+    ...(options.gate === undefined ? {} : { gate: options.gate }),
+    ...(options.queueAcrossRequests === undefined
+      ? {}
+      : { queueAcrossRequests: options.queueAcrossRequests }),
   };
   const app = createApp(deps);
   const instance = await storage.instances.create(

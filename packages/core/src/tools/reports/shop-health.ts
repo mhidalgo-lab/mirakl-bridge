@@ -5,9 +5,10 @@
 // Summaries and notes carry counts and codes only; shop names stay inside the enveloped blocks (ADR-0008).
 import { z } from 'zod';
 import { ErrorCode, MbError } from '../../errors.ts';
-import { callMirakl } from '../../mirakl/client.ts';
+import { type CallResult, callMirakl } from '../../mirakl/client.ts';
 import { arr, num, obj, orderRow, str } from '../../mirakl/normalize.ts';
 import { OFFER_IMPORTS, ORDERS, PRODUCT_IMPORTS, SHOPS } from '../../mirakl/operations.ts';
+import { readAheadByName } from '../../mirakl/read-ahead.ts';
 import { shapeResult } from '../../output/result.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
 import {
@@ -15,6 +16,7 @@ import {
   dateTimeArg,
   formatArg,
   limitArg,
+  mayRead,
   resolveConnection,
   SEVERAL_SHOPS_SKIP,
   shopAllowlist,
@@ -68,6 +70,7 @@ const COLUMNS = [
 ] as const;
 
 type CountMap = Map<number, number>;
+type OrderQuery = Record<string, string | boolean | readonly string[]>;
 const bump = (m: CountMap, id: number | undefined, allowed?: readonly number[]) => {
   // With a shop allowlist only granted shops are counted (fail closed: a missing shop is not granted).
   if (id !== undefined && (allowed === undefined || allowed.includes(id))) m.set(id, (m.get(id) ?? 0) + 1);
@@ -112,11 +115,36 @@ export const reportShopHealth: ToolDefinition = defineTool({
         : { shop_ids: resolved.ids };
     const coverage: CoverageRow[] = [];
 
+    // The six reads do not depend on each other: they are sent ahead, the shop list first and alone, and consumed below
+    // in order. Reads the caller may not make are left out.
+    // Import lists filter by one shop at most: a grant limited to several shops skips them (never read unfiltered).
+    const importShop = single ? { shop_id: shopId } : singleShopQuery(conn, allowed);
+    const readShopList = () =>
+      callMirakl(ctx, conn, SHOPS, { query: { ...shopFilter, paginate: true, max: PAGE, offset: 0 } });
+    const readOrders = (query: OrderQuery) => () =>
+      callMirakl(ctx, conn, ORDERS, { query: { ...query, ...shopFilter, max: PAGE } });
+    const readProductImports = () =>
+      callMirakl(ctx, conn, PRODUCT_IMPORTS, { query: { last_request_date: since, ...importShop } });
+    const readOfferImports = () =>
+      callMirakl(ctx, conn, OFFER_IMPORTS, { query: { start_date: since, ...importShop } });
+    const take = await readAheadByName<CallResult<unknown>>(
+      ctx,
+      conn,
+      [
+        ['shops', mayRead(ctx, 'list_shops'), readShopList],
+        ['waiting', mayRead(ctx, 'search_orders'), readOrders({ order_state_codes: ['WAITING_ACCEPTANCE'] })],
+        ['late', mayRead(ctx, 'search_orders'), readOrders({ order_state_codes: ['SHIPPING'] })],
+        ['incidents', mayRead(ctx, 'search_orders'), readOrders({ has_incident: true })],
+        ['products', mayRead(ctx, 'list_product_imports') && importShop !== undefined, readProductImports],
+        ['offers', mayRead(ctx, 'list_product_imports') && importShop !== undefined, readOfferImports],
+      ],
+      // An unknown shop id ends the call after the shop list: nothing else is sent for it.
+      (name, first) => !(single && name === 'shops') || arr(obj(first.data)['shops']).length > 0,
+    );
+
     // 1. The shop list: state, name and offer count.
     const shops = await readPart(ctx, coverage, 'shops (state, offer count)', 'list_shops', async () => {
-      const { data } = await callMirakl(ctx, conn, SHOPS, {
-        query: { ...shopFilter, paginate: true, max: PAGE, offset: 0 },
-      });
+      const { data } = await take('shops');
       const body = obj(data);
       const rows = arr(body['shops'])
         .map(obj)
@@ -138,14 +166,12 @@ export const reportShopHealth: ToolDefinition = defineTool({
     // 2. Orders: three marketplace-wide queries, grouped by shop.
     const orderPart = async (
       part: string,
-      query: Record<string, string | boolean | number | readonly string[] | readonly number[]>,
+      key: string,
       measure: (rows: ReturnType<typeof orderRow>[]) => ReturnType<typeof orderRow>[],
       exactFromTotal: boolean,
     ): Promise<CountMap | undefined> =>
       readPart(ctx, coverage, part, 'search_orders', async () => {
-        const { data } = await callMirakl(ctx, conn, ORDERS, {
-          query: { ...query, ...shopFilter, max: PAGE },
-        });
+        const { data } = await take(key);
         const body = obj(data);
         const rows = arr(body['orders']).map(orderRow);
         const total = num(body['total_count']);
@@ -163,15 +189,10 @@ export const reportShopHealth: ToolDefinition = defineTool({
               : undefined,
         };
       });
-    const waiting = await orderPart(
-      'orders waiting for acceptance',
-      { order_state_codes: ['WAITING_ACCEPTANCE'] },
-      (r) => r,
-      true,
-    );
+    const waiting = await orderPart('orders waiting for acceptance', 'waiting', (r) => r, true);
     const late = await orderPart(
       'orders in shipping past the deadline',
-      { order_state_codes: ['SHIPPING'] },
+      'late',
       (r) =>
         r.filter((o) => {
           const t = o.shipping_deadline === undefined ? Number.NaN : Date.parse(o.shipping_deadline);
@@ -179,14 +200,11 @@ export const reportShopHealth: ToolDefinition = defineTool({
         }),
       false,
     );
-    const incidents = await orderPart('orders with an open incident', { has_incident: true }, (r) => r, true);
+    const incidents = await orderPart('orders with an open incident', 'incidents', (r) => r, true);
 
     // 3. Failed imports in the window.
-    // Import lists filter by one shop at most: a grant limited to several shops skips them (never read unfiltered).
-    const importShop = single ? { shop_id: shopId } : singleShopQuery(conn, allowed);
-    const importPart = <T>(part: string, run: (q: { shop_id?: number }) => Promise<PartRead<T>>) => {
-      if (importShop !== undefined)
-        return readPart(ctx, coverage, part, 'list_product_imports', () => run(importShop));
+    const importPart = <T>(part: string, run: () => Promise<PartRead<T>>) => {
+      if (importShop !== undefined) return readPart(ctx, coverage, part, 'list_product_imports', run);
       coverage.push({
         part,
         tool: 'list_product_imports',
@@ -195,19 +213,15 @@ export const reportShopHealth: ToolDefinition = defineTool({
       });
       return Promise.resolve(undefined);
     };
-    const failedProducts = await importPart('product imports', async (q) => {
-      const { data } = await callMirakl(ctx, conn, PRODUCT_IMPORTS, {
-        query: { last_request_date: since, ...q },
-      });
+    const failedProducts = await importPart('product imports', async () => {
+      const { data } = await take('products');
       const counts: CountMap = new Map();
       for (const t of arr(obj(data)['product_import_trackings']).map(obj))
         if (FAILED_IMPORT.has(str(t['import_status']) ?? '')) bump(counts, num(t['shop_id']), allowed);
       return { value: counts };
     });
-    const failedOffers = await importPart('offer imports', async (q) => {
-      const { data } = await callMirakl(ctx, conn, OFFER_IMPORTS, {
-        query: { start_date: since, ...q },
-      });
+    const failedOffers = await importPart('offer imports', async () => {
+      const { data } = await take('offers');
       const body = obj(data);
       const counts: CountMap = new Map();
       for (const t of arr(body['data']).map(obj))
@@ -290,9 +304,10 @@ export const reportShopHealth: ToolDefinition = defineTool({
     ];
     const readCount = coverage.filter((c) => c.status === 'read').length;
     return shapeResult(ctx, {
-      summary: nothingRead(coverage)
-        ? `Shop health on ${where(conn)}: nothing could be read (${ctx.budget.used} Mirakl requests).`
-        : `Shop health on ${where(conn)}: ${shown.length} shop(s) shown${single ? '' : ` of ${rows.length} with something to act on`}; ${readCount} of ${coverage.length} parts read in full (${ctx.budget.used} Mirakl requests).`,
+      summary: (shownOf) =>
+        nothingRead(coverage)
+          ? `Shop health on ${where(conn)}: nothing could be read (${ctx.budget.used} Mirakl requests).`
+          : `Shop health on ${where(conn)}: ${shownOf(shown)} shop(s) shown${single ? '' : ` of ${rows.length} with something to act on`}; ${readCount} of ${coverage.length} parts read in full (${ctx.budget.used} Mirakl requests).`,
       notes,
       format: args.format,
       blocks: [

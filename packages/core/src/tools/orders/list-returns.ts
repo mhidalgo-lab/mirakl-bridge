@@ -60,6 +60,7 @@ export const listReturns: ToolDefinition = defineTool({
     const binding = bindingHash({ tool: 'list_returns', connection: conn.name, ...question });
     // Mirakl sets the page size for returns; the cursor records a nominal one.
     const page = cursor === undefined ? { page: undefined } : decodeCursor(cursor, binding);
+    const skip = 'skip' in page ? (page.skip ?? 0) : 0;
     const read = await fetchReturns(ctx, conn, {
       order_commercial_id: args.commercial_id === undefined ? undefined : [args.commercial_id],
       return_state: args.states,
@@ -69,7 +70,8 @@ export const listReturns: ToolDefinition = defineTool({
       return_last_updated_to: args.updated_to,
       page_token: typeof page.page === 'string' ? page.page : undefined,
     });
-    const rows = read.returns.map((x) => returnRow(x, conn.customerData === true));
+    // A cursor may point inside a page: an answer that could not show all of it goes on there.
+    const rows = read.returns.slice(skip).map((x) => returnRow(x, conn.customerData === true));
     const token = read.nextToken;
     const nextCursor =
       token !== undefined && token.length <= 512 && /^[\x21-\x7e]+$/.test(token)
@@ -81,11 +83,25 @@ export const listReturns: ToolDefinition = defineTool({
       notes.push('No returns match. Widen the dates or remove a state or purchase filter.');
     if (rows.some((r) => r.description === CUSTOMER_TEXT_HIDDEN)) notes.push(CUSTOMER_TEXT_NOTE);
     return shapeResult(ctx, {
-      summary: read.unavailable
-        ? `Returns are unavailable on ${where(conn)}.`
-        : `${rows.length} return(s) on ${where(conn)}${nextCursor === undefined ? '' : '; more pages exist'}.`,
+      summary: (shownOf) => {
+        const n = shownOf(rows);
+        return read.unavailable
+          ? `Returns are unavailable on ${where(conn)}.`
+          : `${n} return(s) on ${where(conn)}${nextCursor === undefined && n === rows.length ? '' : '; more pages exist'}.`;
+      },
       notes,
       format,
+      resume: {
+        rows,
+        at: (shown) => ({
+          nextCursor: encodeCursor(
+            typeof page.page === 'string' ? page.page : undefined,
+            1,
+            binding,
+            skip + shown,
+          ),
+        }),
+      },
       blocks: [{ source: 'returns', rows, columns: RETURN_COLUMNS }],
       structured: {
         connection: conn.name,

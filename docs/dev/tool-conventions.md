@@ -66,6 +66,11 @@ Return through `shapeResult`: `summary` (one line, ours), `notes` (ours), `block
 only after checking them against a strict pattern. Say when output was cut, when data was partial, and when a check
 could not be made.
 
+`shapeResult` cuts a list of `structured` where the text stops (ADR-0037) and adds `truncated`
+(`{ field: { shown, total } }`). Give the block and the `structured` field the same array, or it is not cut; the test
+`structured-cap.test.ts` runs every tool with one row allowed. A paged tool passes `resume`, so that `nextCursor`
+continues after the last row shown.
+
 ## Errors
 
 Throw `MbError` with a code from `errors.ts`, a message that does not quote user input or upstream text, and a hint

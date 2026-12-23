@@ -4,7 +4,12 @@
 // real data: `POST /__bench/seed` (guarded by the BENCH_TOKEN secret) empties nothing but writes a fake workspace.
 import { credentialAad, hashToken, loadKeyring, newToken, seal } from '@mirakl-bridge/auth';
 import { newId } from '@mirakl-bridge/storage';
-import { FAKE_API_BASE, FAKE_OPERATOR_KEY, FakeMirakl } from '../../../packages/core/test/harness/index.ts';
+import {
+  FAKE_API_BASE,
+  FAKE_OPERATOR_KEY,
+  FakeMirakl,
+  WorstCaseMirakl,
+} from '../../../packages/core/test/harness/index.ts';
 import { bootRuntime, IsolateBoot } from '../src/boot.ts';
 import type { WorkerEnv } from '../src/env.ts';
 import { notReady } from '../src/index.ts';
@@ -24,9 +29,29 @@ const GROUPS = [
   'reports',
 ];
 
+/**
+ * Worst-case answers (P9-03, `BENCH_WORST`) kept by URL without its dates: building full pages costs far more CPU than
+ * serving them, and that cost is the fake's, not the server's.
+ */
+const built = new Map<string, { body: string; type: string }>();
+async function worstFetch(url: string, init?: RequestInit): Promise<Response> {
+  const at = new URL(url);
+  for (const name of [...at.searchParams.keys()]) if (/date|since/.test(name)) at.searchParams.delete(name);
+  let hit = built.get(at.href);
+  if (hit === undefined) {
+    const res = await new WorstCaseMirakl({ now: Date.now() }).fetch(url, init);
+    if (!res.ok) return res;
+    hit = { body: await res.text(), type: res.headers.get('content-type') ?? 'application/json' };
+    built.set(at.href, hit);
+  }
+  return new Response(hit.body, { headers: { 'content-type': hit.type } });
+}
+
 /** A fresh fake per upstream request: the fake keeps every request it sees, which would grow without bound. */
 const isolate = new IsolateBoot((env) =>
-  bootRuntime(env, { fetch: (url, init) => new FakeMirakl().fetch(url, init) }),
+  bootRuntime(env, {
+    fetch: env['BENCH_WORST'] === 'true' ? worstFetch : (url, init) => new FakeMirakl().fetch(url, init),
+  }),
 );
 
 async function seed(

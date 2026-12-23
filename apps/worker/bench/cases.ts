@@ -5,6 +5,10 @@
 export interface BenchCase {
   readonly tool: string;
   readonly args: Readonly<Record<string, unknown>>;
+  /** Its name in the results, when a tool has several cases; default: the tool. */
+  readonly name?: string;
+  /** Measured with nothing cached from the call before (P9-03). */
+  readonly cold?: boolean;
 }
 
 /** `now` is the clock of the server under test: date arguments are relative to it. */
@@ -34,5 +38,28 @@ export function benchCases(now: number = Date.now()): BenchCase[] {
     { tool: 'report_orders_at_risk', args: {} },
     { tool: 'report_import_triage', args: {} },
     { tool: 'report_what_changed', args: { updated_from: recent(3) } },
+  ];
+}
+
+/**
+ * The worst case of every composite (P9-03), answered by the worst-case marketplace of the core harness: full pages,
+ * more behind them, every optional read, nothing cached. `now` is that marketplace's clock.
+ */
+export function worstCases(now: number): BenchCase[] {
+  const updatedFrom = new Date(now - 3 * 86_400_000).toISOString().slice(0, 10);
+  const worst = (tool: string, args: BenchCase['args'], label = 'worst'): BenchCase => ({
+    tool,
+    args,
+    name: `${tool} (${label})`,
+    cold: true,
+  });
+  return [
+    worst('diagnose_order', { commercial_id: 'ORD-5000' }),
+    worst('get_order', { order_id: 'ORD-1001-A', include_documents: true, include_returns: true }),
+    worst('report_shop_health', { shop_name: 'Harbor Lane Stall 150' }, 'worst, by name'),
+    worst('report_shop_health', { limit: 20 }, 'worst, ranking'),
+    worst('report_orders_at_risk', { limit: 100 }),
+    worst('report_import_triage', { limit: 5 }),
+    worst('report_what_changed', { updated_from: updatedFrom, limit: 100 }),
   ];
 }

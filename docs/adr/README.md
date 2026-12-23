@@ -40,3 +40,4 @@ See ADR-0001 for when an ADR is needed.
 | [0034](0034-client-integrations-and-checks.md) | Client snippets, setup mode, and `doctor` checks of client files and team servers (Phase 8) |
 | [0035](0035-public-contract-and-support.md) | Public contract and support after 1.0 |
 | [0036](0036-carrier-domain-allow-list.md) | An optional allow-list of carrier domains for tracking addresses |
+| [0037](0037-structured-content-row-cap.md) | `structuredContent` holds the same rows as the text (amends 0008) |

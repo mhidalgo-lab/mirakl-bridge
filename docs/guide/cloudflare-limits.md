@@ -19,6 +19,9 @@ sized to keep the worst case (every request answered 429, the first call of a to
 need more requests than the budget are not offered; ask `whoami` which ones and why. On Free, `report_shop_health`,
 `report_import_triage` and `report_what_changed` are among them: they need `MB_PLAN=paid`.
 
+Measured requests, request chains, D1 queries and CPU per tool are in
+[performance and cost](../reference/performance.md).
+
 `MB_CALL_BUDGET` and `MB_LIMITS_RESPONSE_BYTES` may lower what the preset gives, never raise it: a value above the
 ceiling stops the Worker with a message that names the setting. Free also has 100,000 D1 rows written a day; a call
 writes roughly 15 rows, so the allowance is around 6,000 calls a day before D1 refuses writes.

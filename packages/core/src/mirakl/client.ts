@@ -355,23 +355,45 @@ async function sendMirakl<T>(
   const limiter = ctx.services.limiters.for(conn.credentialId);
   const gate = ctx.services.upstreamGate;
   let lastError: MbError | undefined;
+  let sent = 0;
+  let waited = false;
+  // A failure says how many requests went out before it: only a call that sent none may be made again (P9-03).
+  const failed = (error: unknown): unknown => {
+    if (isMbError(error)) error.requestsSent = sent;
+    return error;
+  };
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     // Retries only happen within budget: when it runs out, report the upstream failure, not the budget.
     if (lastError && !ctx.budget.canSpend()) throw lastError;
     throwIfStopped(ctx.signal);
-    const outcome = await limiter.run(async () => {
-      // A token exchange passes the gate by itself and gives its slot back before this request takes one.
-      const auth = await authorization(ctx, conn);
-      // The shared gate (team servers) comes after the in-process slot; a refusal throws before anything is spent.
-      const release = await gate?.enter(conn.credentialId, op.code, ctx.callerKey, ctx.signal);
-      try {
-        throwIfStopped(ctx.signal);
-        ctx.budget.spend(1, `Mirakl ${op.code}`);
-        return await attemptOnce(ctx, conn, op, url, attempt, log, auth, encoded);
-      } finally {
-        await release?.();
-      }
-    }, ctx.signal);
+    const once = (): Promise<Attempt> =>
+      limiter.run(async () => {
+        // A token exchange passes the gate by itself and gives its slot back before this request takes one.
+        const auth = await authorization(ctx, conn);
+        // The shared gate (team servers) comes after the in-process slot; a refusal throws before anything is spent.
+        const release = await gate?.enter(conn.credentialId, op.code, ctx.callerKey, ctx.signal);
+        try {
+          throwIfStopped(ctx.signal);
+          ctx.budget.spend(1, `Mirakl ${op.code}`);
+          sent++;
+          return await attemptOnce(ctx, conn, op, url, attempt, log, auth, encoded);
+        } finally {
+          await release?.();
+        }
+      }, ctx.signal);
+    let outcome: Attempt;
+    try {
+      outcome = await once().catch(async (error: unknown) => {
+        // A retry can meet the pause another request's 429 caused: waited out once, so the answer is not lost (P9-03).
+        const pause = lastError === undefined || waited ? undefined : backoffPause(error);
+        if (pause === undefined || pause > MAX_RETRY_AFTER_MS) throw error;
+        waited = true;
+        await waitUnlessStopped(sleep, pause, ctx.signal);
+        return once();
+      });
+    } catch (error) {
+      throw failed(error);
+    }
     if (outcome.kind === 'ok') {
       return {
         data: outcome.data as T,
@@ -390,7 +412,15 @@ async function sendMirakl<T>(
     log.info('upstream retry', { attempt, code: outcome.error.code, delayMs: Math.round(delay) });
     await waitUnlessStopped(sleep, delay, ctx.signal);
   }
-  throw lastError ?? new MbError(ErrorCode.UpstreamUnavailable, 'Mirakl is unavailable.');
+  throw failed(lastError ?? new MbError(ErrorCode.UpstreamUnavailable, 'Mirakl is unavailable.'));
+}
+
+/** How long the shared gate's pause after a 429 still lasts, when `error` is its refusal for that reason. */
+function backoffPause(error: unknown): number | undefined {
+  if (!isMbError(error) || error.code !== ErrorCode.RateLimited || error.details?.['limit'] !== 'backoff')
+    return undefined;
+  const ms = error.details['retryAfterMs'];
+  return typeof ms === 'number' ? ms : undefined;
 }
 
 function statusError(

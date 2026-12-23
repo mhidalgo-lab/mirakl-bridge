@@ -135,7 +135,12 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
     const more = total !== undefined ? next < total : read.length === page.size;
     const nextCursor = more && read.length > 0 ? encodeCursor(next, page.size, binding) : undefined;
     return shapeResult(ctx, {
-      summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} accounting document(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
+      summary: (shownOf) => {
+        const n = shownOf(rows);
+        // Cut: the range ends at the last row shown, as the cursor does.
+        const end = n < rows.length ? offset + read.indexOf(rows[n - 1] as (typeof read)[number]) + 1 : next;
+        return `${n}${total === undefined ? '' : ` of ${total}`} accounting document(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${end}` : ''}.`;
+      },
       notes: [
         ...shops.notes,
         ...(granted.dropped > 0 ? [grantedRowsNote(granted.dropped)] : []),
@@ -144,6 +149,16 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
           : []),
       ],
       format,
+      resume: {
+        rows,
+        at: (shown) => ({
+          nextCursor: encodeCursor(
+            offset + read.indexOf(rows[shown - 1] as (typeof read)[number]) + 1,
+            page.size,
+            binding,
+          ),
+        }),
+      },
       blocks: [{ source: 'accounting documents', rows, columns: ACCOUNTING_COLUMNS }],
       structured: {
         connection: conn.name,

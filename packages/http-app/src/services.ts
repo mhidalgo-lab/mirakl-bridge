@@ -24,6 +24,12 @@ import {
 } from '@mirakl-bridge/core';
 import type { AppDeps } from './deps.ts';
 
+/**
+ * A Worker isolate has 128 MiB for every request it serves, and a body of small values parses into many times its bytes
+ * (docs/reference/performance.md, "Memory"). With the default 4 MiB response cap a Worker's reports read one at a time.
+ */
+const WORKER_READ_AHEAD_BYTES = 6 * 1024 * 1024;
+
 /** Built once per app (per process on Node; per isolate on Workers). */
 export function createSharedServices(deps: AppDeps): SharedServices {
   return {
@@ -38,6 +44,9 @@ export function createSharedServices(deps: AppDeps): SharedServices {
       : {}),
     limiters:
       deps.queueAcrossRequests === false ? UNQUEUED_LIMITERS : new LimiterPool(deps.config.concurrency),
+    // One slot of the shared limit is always left to other calls: a report never holds a whole credential (P9-03).
+    callConcurrency: Math.max(1, deps.config.concurrency - 1),
+    ...(deps.queueAcrossRequests === false ? { readAheadBytes: WORKER_READ_AHEAD_BYTES } : {}),
     metadataCache: new TtlCache<unknown>({ max: 500, ttlMs: 10 * 60_000, clock: deps.clock }),
     tokenCache: new TtlCache<string>({ max: 200, ttlMs: 60 * 60_000, clock: deps.clock }),
     upstreamGate: failClosed(

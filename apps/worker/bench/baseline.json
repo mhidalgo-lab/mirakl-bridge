@@ -115,6 +115,41 @@
       "upstream": 6,
       "dbCalls": 41,
       "cpuMs": 7.35
+    },
+    "diagnose_order (worst)": {
+      "upstream": 2,
+      "dbCalls": 17,
+      "cpuMs": 15.27
+    },
+    "get_order (worst)": {
+      "upstream": 5,
+      "dbCalls": 35,
+      "cpuMs": 9.96
+    },
+    "report_shop_health (worst, by name)": {
+      "upstream": 8,
+      "dbCalls": 53,
+      "cpuMs": 17.63
+    },
+    "report_shop_health (worst, ranking)": {
+      "upstream": 6,
+      "dbCalls": 41,
+      "cpuMs": 23.53
+    },
+    "report_orders_at_risk (worst)": {
+      "upstream": 4,
+      "dbCalls": 29,
+      "cpuMs": 25.52
+    },
+    "report_import_triage (worst)": {
+      "upstream": 7,
+      "dbCalls": 47,
+      "cpuMs": 27.71
+    },
+    "report_what_changed (worst)": {
+      "upstream": 6,
+      "dbCalls": 41,
+      "cpuMs": 14.72
     }
   }
 }

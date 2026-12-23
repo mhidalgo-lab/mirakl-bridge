@@ -169,6 +169,8 @@ describe('report_import_triage', () => {
 
   it('stays within its declared cost', async () => {
     const cost = CORE_TOOLS.find((x) => x.name === 'report_import_triage')?.cost ?? 0;
+    // Two import lists and five error reports.
+    expect(cost).toBe(7);
     for (const args of [{}, { limit: 5 }, { kind: 'prices', limit: 5 }, { kind: 'offers', limit: 5 }]) {
       const fake = new FakeMirakl();
       const t = await connect(fake);
