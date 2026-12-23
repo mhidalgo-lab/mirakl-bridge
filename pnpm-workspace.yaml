@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - apps/*
+  - site
 
 # Supply-chain hardening (THREAT_MODEL T9).
 # Don't resolve versions published less than 3 days ago (minutes).
