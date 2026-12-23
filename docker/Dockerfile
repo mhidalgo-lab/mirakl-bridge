@@ -9,9 +9,11 @@
 # node:24-trixie-slim (Debian 13, the same release as the runtime stage). Runs on the builder's own platform for every
 # target: what it hands over is JavaScript only.
 FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS build
-# Keep in step with "packageManager" in package.json.
-ARG PNPM_VERSION=12.26.0
-RUN npm install --global --ignore-scripts "pnpm@${PNPM_VERSION}"
+# pnpm from its own lockfile: every package is checked against its hash. docker/pnpm/package.json names the same version
+# as "packageManager" in package.json (scripts/test/docker.test.ts).
+COPY docker/pnpm /opt/pnpm
+RUN npm ci --prefix /opt/pnpm --ignore-scripts --no-audit --no-fund
+ENV PATH=/opt/pnpm/node_modules/.bin:$PATH
 WORKDIR /src
 COPY . .
 RUN pnpm install --frozen-lockfile \
