@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
+import { neutralise } from '../output/envelope.ts';
+import { cleanText } from '../output/text.ts';
+
+/**
+ * Whether free text a write sends is exactly what the approval can show: nothing that cleaning or neutralising would
+ * take out or rewrite (control and hidden characters, a look-alike of the envelope marker). Every free-text argument
+ * of a write tool is refused unless it passes.
+ */
+export const isShownAsSent = (text: string): boolean => neutralise(cleanText(text)) === text;
 
 /**
  * Every write tool takes `approval_id` (ADR-0024): the id of a pending write a person approved on the panel page, sent

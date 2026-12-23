@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `@mirakl-bridge/admin-ui`: the server-rendered panel (ADR-0022). Web runtime: depends on Hono and nothing else. It only
+// `@mirakl-bridge/admin-ui`: the server-rendered panel (ADR-0022). Web runtime: depends on Hono and, for the rule on hidden characters, on core. It only
 // renders: no storage, no `fetch`, no sessions (routing and operations live in `packages/http-app/src/panel/`).
 //
 // Rules for screen authors (the full guide, with how to add a screen, is docs/dev/admin-ui.md):

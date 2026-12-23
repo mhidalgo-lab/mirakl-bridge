@@ -13,8 +13,8 @@ export const UNTRUSTED_NOTICE =
 const TAG = 'untrusted-data';
 /** The tag name in any case, also spelled with spaces, underscores or any dash, so data cannot even imitate a marker. */
 const LOOKALIKE_RE = /untrusted[\s_\p{Pd}\u2212]*data/giu;
-/** Characters that show as nothing: soft hyphen, zero-width, variation selectors, tag characters. */
-const IGNORABLE_RE = /\p{Default_Ignorable_Code_Point}/gu;
+/** What a reader does not take as a letter: combining marks and characters that show as nothing. */
+const UNREAD_RE = /[\p{M}\p{Default_Ignorable_Code_Point}\uFFF9-\uFFFB\u2800]/gu;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the ASCII range, to skip folding for plain text.
 const ASCII_RE = /^[\u0000-\u007f]*$/;
 const ID_RE = /^[0-9a-f]{16,64}$/;
@@ -39,12 +39,15 @@ export function envelope(body: string, id: string, source: string): string {
 
 const REPLACEMENT = 'untrusted~data';
 
-/** Text as a tolerant reader takes it: compatibility letters (full width, styled) made plain, invisible ones gone. */
-const fold = (text: string): string => text.normalize('NFKC').replace(IGNORABLE_RE, '');
+/**
+ * Text as a tolerant reader takes it: compatibility letters (full width, styled) made plain, accents and invisible
+ * characters gone. Decomposing (NFKD) never joins a letter with the mark after it, so no mark can hide a letter.
+ */
+const fold = (text: string): string => text.normalize('NFKD').replace(UNREAD_RE, '');
 
 /**
- * Replaces look-alikes of the marker's tag name, also when it is written with compatibility letters or with invisible
- * characters inside. Only the look-alike is changed; the rest of the text stays as it was. Letters of another script
+ * Replaces look-alikes of the marker's tag name, also when it is written with compatibility letters, accents or
+ * invisible characters. Only the look-alike is changed; the rest of the text stays as it was. Letters of another script
  * that merely look alike are not covered: the random id is what keeps a marker from being forged.
  */
 export function neutralise(text: string): string {
