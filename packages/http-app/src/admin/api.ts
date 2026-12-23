@@ -7,6 +7,7 @@ import type { PageRequest, TokenRecord, UserRecord } from '@mirakl-bridge/storag
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import type { AppDeps } from '../deps.ts';
+import { failureBucket } from '../security.ts';
 import {
   AdminCode,
   ApiError,
@@ -133,7 +134,6 @@ async function limit(deps: AppDeps, actor: Actor, now: number): Promise<void> {
 }
 
 const AUTH_WINDOW_MS = 60_000;
-const addressKey = (address: string): string => address.slice(0, 64);
 
 /** A client address that failed to authenticate too often is refused before any token lookup. */
 export async function refuseBlockedAddress(
@@ -141,8 +141,9 @@ export async function refuseBlockedAddress(
   address: string | undefined,
   now: number,
 ): Promise<void> {
-  if (address === undefined) return;
-  const until = await deps.storage.limits.backoffUntil(`aaf:${addressKey(address)}`, now);
+  const bucket = failureBucket(address);
+  if (bucket === undefined) return;
+  const until = await deps.storage.limits.backoffUntil(`aaf:${bucket}`, now);
   if (until === undefined || until <= now) return;
   const wait = Math.max(1, Math.ceil((until - now) / 1000));
   throw new ApiError(429, ErrorCode.RateLimited, 'Too many failed attempts from this address.', {
@@ -165,16 +166,17 @@ export async function recordAuthFailure(
 ): Promise<void> {
   try {
     const { storage, config } = deps;
-    if (address !== undefined) {
+    const bucket = failureBucket(address);
+    if (bucket !== undefined) {
       const hit = await storage.limits.hit(
-        `aaf:${addressKey(address)}`,
+        `aaf:${bucket}`,
         config.rateLimits.authFailuresPerMinute,
         AUTH_WINDOW_MS,
         now,
       );
-      if (!hit.allowed) await storage.limits.setBackoff(`aaf:${addressKey(address)}`, hit.resetAt);
+      if (!hit.allowed) await storage.limits.setBackoff(`aaf:${bucket}`, hit.resetAt);
     }
-    const once = await storage.limits.hit(`aafa:${addressKey(address ?? 'unknown')}`, 1, AUTH_WINDOW_MS, now);
+    const once = await storage.limits.hit(`aafa:${bucket ?? 'unknown'}`, 1, AUTH_WINDOW_MS, now);
     if (once.allowed)
       await storage.audit.append({
         at: now,
@@ -299,6 +301,9 @@ export function createRouter(app: Hono, deps: AppDeps, services: SharedServices)
           const reply = await handler(req);
           deps.logger.info('admin request', {
             requestId,
+            userId: who.user.id,
+            // Not `tokenId`: the logger redacts any field named like a token, and this is the row id, not the secret.
+            authId: who.token.id,
             action: spec.action ?? `${method} ${path}`,
             status: reply.status ?? 200,
           });
@@ -333,6 +338,7 @@ export function createRouter(app: Hono, deps: AppDeps, services: SharedServices)
           }
           deps.logger.info('admin request refused', {
             requestId,
+            ...(actor === undefined ? {} : { userId: actor.user.id, authId: actor.token.id }),
             action: spec.action ?? `${method} ${path}`,
             status: err.status,
             code: err.code,

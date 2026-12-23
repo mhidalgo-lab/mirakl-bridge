@@ -16,9 +16,10 @@ See also: [cryptography](cryptography.md), [data protection](data-protection.md)
 | `audit` table of the database | `packages/http-app/src/audit.ts` (tool calls, auth and limit refusals), the admin API (`admin/api.ts` and storage mutations with `audit` options), `bootstrapOwner`, `key rotate` | owners and admins via `GET /admin/api/v1/audit` / `admin audit list` and the panel's audit viewer, CSV export and usage page (`/admin/audit`, `/admin/usage`); the host operator via the database | `MB_AUDIT_RETENTION_DAYS` (default 90, maximum 3650), purged at start and every six hours |
 | `tokens.last_used_at` | `storage.tokens.touch` (at most once a minute per token and process) | owners and admins (`token list`) | with the token row |
 | `sessions` table | the panel's sign-in (`packages/http-app/src/panel`) | the person (their own), owners and admins (counts and times in Users) | until sign-out, expiry or the idle limit; purged with the audit purge (see 5) |
-| `limit_windows`, `limit_leases`, `limit_backoff` tables | the limiter (`packages/storage/src/limits.ts`) | the host operator; never the API | **no purge in this version** (see 5) |
+| `limit_windows`, `limit_leases`, `limit_backoff` tables | the limiter (`packages/storage/src/limits.ts`) | the host operator; never the API | expired rows are purged with the audit purge (see 5) |
 | Command output (stdout and stderr of `admin` commands) | `apps/cli/src/admin/*` | whoever runs the command | the caller's terminal or CI log |
 | Reverse proxy and load balancer logs | your proxy | your operations team | your policy |
+| Workers Logs (the Worker only) | the same JSON lines; `observability` is on in `apps/worker/wrangler.jsonc` | whoever has access to the Cloudflare account | decided by Cloudflare's plan |
 | Process crash output | Node.js | the host operator | the host's |
 
 By default there is no telemetry and no outbound logging: nothing is sent anywhere. With `MB_OTEL=true` (ADR-0029)
@@ -48,8 +49,8 @@ an id, a person, a host or any text, and the process log above is not forwarded.
 | `mcp handler error` | warn | `requestId`, the redacted error |
 | `tool error` | warn | `requestId`, `tool`, `ms`, `code`, the redacted error (our own message) |
 | `tool ok` | debug | `requestId`, `tool`, `ms`, `requests` |
-| `admin request` | info | `requestId`, `action` (`token.create`, or `GET /users`), `status` |
-| `admin request refused` | info | `requestId`, `action`, `status`, `code` |
+| `admin request` | info | `requestId`, `userId`, `authId` (the token's row id, never the token), `action` (`token.create`, or `GET /users`), `status` |
+| `admin request refused` | info | `requestId`, `userId` and `authId` when the caller was identified, `action`, `status`, `code` |
 | `admin request failed`, `admin refusal could not be audited`, `unhandled error` | error, warn | `requestId`, the error name or the redacted error |
 
 Never in the process log: an authorization header, a device or admin token, a token hash, a Mirakl key, a master key, a
@@ -158,8 +159,8 @@ minimisation), and it is also what limits the log's usefulness for investigating
   token, a code, a verifier, a client secret, a redirect address or a fetched document. The panel's Connected apps screen
   counts the `oauth.refused` rows of the last 24 hours by kind.
 
-**Not recorded:** reads of the admin API and of panel pages (who listed users, who read the audit log), failed admin-API
-sign-ins (see the threat model, T14), `/healthz`.
+**Not recorded:** reads of the admin API and of panel pages (who listed users, who read the audit log), `/healthz`. A failed
+admin-API sign-in leaves an `auth` / `admin.token.refused` row, at most one a minute per client address.
 
 **Retention and purge.** `MB_AUDIT_RETENTION_DAYS` (default 90, 1 to 3650). `serve` deletes older rows at start and every
 six hours, in batches of 1,000 (`purgeAudit`); `admin audit purge [--before ISO-date]` does it by hand (owners only). The
@@ -193,9 +194,10 @@ most. On D1's free plan that is a few thousand rows read per page view, against 
 
 ## 4. Client addresses
 
-The server learns a client's address only from the socket (`clientAddress` in `apps/cli/src/serve/boot.ts` reads
-`incoming.socket.remoteAddress`); it never trusts `X-Forwarded-For` or similar headers, which a caller can set. Behind a
-reverse proxy this is the proxy's address (see the guide's [TLS section](../guide/self-hosting.md#11-tls-and-reverse-proxy)).
+The server learns a client's address from the socket, and from `X-Forwarded-For` only when the socket is a proxy
+listed in `MB_TRUSTED_PROXIES` (`apps/cli/src/serve/client-address.ts`); the Worker uses `CF-Connecting-IP`. Behind a
+proxy that is not listed, this is the proxy's address (see the guide's
+[TLS section](../guide/self-hosting.md#11-tls-and-reverse-proxy)).
 
 Where an address goes:
 
@@ -214,7 +216,7 @@ it counts client addresses in memory for one minute.
 
 `limit_windows` (fixed-window counters), `limit_leases` (concurrency leases, which expire and are removed on the next
 acquire for the same key) and `limit_backoff` (pauses) are keyed by strings that include identifiers: `d:<token id>`,
-`u:<user id>`, `a:<admin token id>`, `ra:<token id>`, `af:<client address>`, the OAuth namespaces (`<namespace>:<32 hex characters>`, an HMAC of the address, session, app or host: no address or id is readable from them), `cc:<credential id>`,
+`u:<user id>`, `a:<admin token id>`, `aaf:<client address bucket>` (failed admin and panel sign-ins), `ra:<token id>`, `af:<client address>`, the OAuth namespaces (`<namespace>:<32 hex characters>`, an HMAC of the address, session, app or host: no address or id is readable from them), `cc:<credential id>`,
 `op:<credential id>:<operation code>`, `bo:<credential id>`, and for pass-through `pt:<workspace id>:<user id>`
 inside the credential part. **Expired rows are purged** with the audit purge (at start and every six hours): windows and pauses that ended
 before the purge disappear, so addresses and user ids do not outlive their limit window. Pass-through keys are

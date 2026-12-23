@@ -20,6 +20,8 @@ plugins
 **/test
 **/*.test.ts
 eval-report*
-docker
+# Only the lockfile of the build's own pnpm.
+docker/*
+!docker/pnpm
 *.md
 !apps/cli/NOTICE

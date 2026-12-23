@@ -62,6 +62,15 @@ Then the database and the master key. The master key encrypts every stored Mirak
 environment, never in the database. Keep a copy in your secret manager, **separate from the database backups**: without
 it the stored secrets cannot be read, and with it next to a backup they can.
 
+The server reads its secrets (`MB_MASTER_KEY`, `MB_MASTER_KEY_PREVIOUS`, the sign-in client secrets) from the
+environment. Where you run a secret manager, keep them only there and inject them when the process starts, instead of
+writing them into a unit file, a compose file or a shell profile:
+
+- a process or systemd service: start `serve` through the manager's own run command, or a small wrapper that reads each
+  value from the manager into a variable and then `exec`s the server;
+- Kubernetes: a secret filled by the manager's operator, mapped to the variable with `secretKeyRef`;
+- Cloudflare: `wrangler secret put`, piping the value from the manager's command so that it never touches a file.
+
 <!-- check-guide -->
 ```sh
 export MB_DATABASE="${MB_DATABASE:-$PWD/bridge.db}"      # for example /var/lib/mirakl-bridge/bridge.db
@@ -471,8 +480,8 @@ unset MB_ADMIN_URL MB_ADMIN_TOKEN   # back to the local database
 
 An owner may create admin tokens for other owners and admins. Admin tokens last 30 days unless `--expires-days` says
 otherwise; revoke one with `token revoke`. Because the admin API is on the public listener, **restrict it at the proxy** if you can (an IP allow list for
-`/admin/`); the token is otherwise its only protection. Failed admin sign-ins are not counted or audited in this version
-([threat model T14](../THREAT_MODEL.md)).
+`/admin/`); the token is otherwise its only protection, with a limit on failed sign-ins per client address (the limit
+needs `MB_TRUSTED_PROXIES` behind a proxy) and an audit row for them ([threat model T14](../THREAT_MODEL.md)).
 
 ## 11. TLS and reverse proxy
 
@@ -485,7 +494,7 @@ network. `MB_PUBLIC_URL` is the https address people use; it must be an origin w
 - **Origin check.** A request with an `Origin` header that is not the public origin is refused with 403
   `MB_ORIGIN_REFUSED`. Assistants and scripts send none; browsers do.
 - **Security headers.** `Strict-Transport-Security` (one year, subdomains included) is sent when `MB_PUBLIC_URL` is
-  https. `nosniff`, `no-referrer`, `Cache-Control: no-store` and, outside the MCP route, a restrictive
+  https. `nosniff`, `no-referrer`, `Cache-Control: no-store` and a restrictive
   `Content-Security-Policy` go on every response. The panel's pages send their own stricter set (a policy without inline
   script or style, `Referrer-Policy: same-origin`, a Permissions-Policy).
 
@@ -671,6 +680,7 @@ anyone's personal key.
 | to copy the configuration into another, possibly used, `serve` database | `admin config export` and `admin config import` |
 
 Both commands work on the local database only (`MB_DATABASE` and `MB_MASTER_KEY`), not on a remote server or a Worker.
+The file is our own versioned JSON, at most 5 MiB; `import` refuses anything else.
 
 <!-- check-guide -->
 ```sh

@@ -14,6 +14,7 @@ import {
 import { expectNoInline, HOSTILE } from './helpers.tsx';
 
 const base: ConsentPageProps = {
+  days: 90,
   client: { name: 'Example Assistant', verified: { kind: 'cimd', host: 'assistant.example.com' } },
   returnTo: { kind: 'web', label: 'assistant.example.com' },
   workspace: { name: 'Harbor Lane Market', slug: 'harbor-lane', role: 'operator' },
@@ -65,6 +66,7 @@ describe('consent page', () => {
     expect(m).toContain(
       'It can do everything your access to this workspace allows, until you revoke it in your account.',
     );
+    expect(m).toContain('The connection lasts at most 90 days. After that you approve it again.');
     expect(consent({ shopsNarrowed: false })).not.toContain('limited to');
   });
 
