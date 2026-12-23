@@ -140,6 +140,7 @@ export function storageWriteApprovals(o: StorageApprovalsOptions): WriteApproval
   return {
     policy: o.policy,
     priceChangePct: config.writes?.priceChangePct ?? DEFAULT_PRICE_CHANGE_PCT,
+    carrierDomains: config.writes?.carrierDomains ?? [],
     approvalUrl: (id) => approvalLink(config, id),
 
     async propose(p: Proposal, ctx: ToolContext) {

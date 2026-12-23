@@ -29,6 +29,32 @@ Keep fixtures invented. Never paste real responses, ids, shop names or instance 
 - an entry in `hostile.test.ts` (canary text stays inside the envelope);
 - router eval cases.
 
+## Fuzzing
+
+Property tests with [fast-check](https://fast-check.dev) run in the ordinary vitest projects (`pnpm test`), with a
+small fixed number of runs. They take their lists from the registries, so a new tool or operation is covered without
+touching them.
+
+| File | Property |
+|---|---|
+| `packages/core/test/fuzz-url.test.ts` | every operation: any value is refused, or the URL keeps the origin, path shape and parameters |
+| `packages/core/test/fuzz-tools.test.ts` | every tool: any JSON ends in a result or a typed refusal; refused arguments send nothing |
+| `packages/core/test/fuzz-envelope.test.ts` | the untrusted-data envelope cannot be closed or forged |
+| `packages/core/test/fuzz-redaction.test.ts` | secrets and the server's tokens never reach a log line |
+| `apps/cli/test/fuzz-url-policy.test.ts` | instance and token URL policy, private addresses (oracle: Node's `BlockList`) |
+| `packages/auth/test/oauth/fuzz.test.ts` | redirect URIs, client ids, client metadata and registration documents |
+| `packages/http-app/test/fuzz-mcp-body.test.ts` | the body of the MCP route |
+
+For a longer search multiply the runs with `FUZZ_SCALE`:
+
+```sh
+FUZZ_SCALE=20 pnpm exec vitest run fuzz
+```
+
+A failure prints `{ seed, path }` and the smallest counterexample. `FUZZ_SEED=<seed>` runs the same values again.
+Turn a real finding into an ordinary test next to the control it belongs to, then fix it. The shared settings are in
+`packages/core/test/fuzz.ts`.
+
 ## Instance spike
 
 `pnpm spike:instance` checks the facts `RESEARCH.md` marks to-verify against a real instance, read-only. It reports

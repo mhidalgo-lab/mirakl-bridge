@@ -17,11 +17,10 @@ import { adminLogger, openRuntime, type Runtime } from '../serve/boot.ts';
 import { parseServeEnv } from '../serve/env.ts';
 import { type Parsed, parseFlags, UsageError } from './args.ts';
 import type { AdminIo } from './index.ts';
+import { LOCAL_COMMAND_FLAGS } from './local-flags.ts';
 import { refuseDatabaseFile, writePrivate } from './migrate.ts';
 import { readSecret } from './secret.ts';
 import { chooseTarget } from './transport.ts';
-
-const PASSPHRASE_FLAGS = { 'passphrase-stdin': 'boolean', 'passphrase-env': 'string' } as const;
 
 const wantsPassphrase = (p: Parsed): boolean =>
   p.flags['passphraseStdin'] === true || p.flags['passphraseEnv'] !== undefined;
@@ -68,12 +67,7 @@ async function withRuntime<T>(io: AdminIo, run: (runtime: Runtime) => Promise<T>
 }
 
 async function exportFile(io: AdminIo, args: readonly string[]): Promise<number> {
-  const p = parseFlags(args, {
-    out: 'string',
-    'include-secrets': 'boolean',
-    force: 'boolean',
-    ...PASSPHRASE_FLAGS,
-  });
+  const p = parseFlags(args, LOCAL_COMMAND_FLAGS['config export']);
   check(io, p, 'config export');
   const out = p.flags['out'];
   const force = p.flags['force'] === true;
@@ -174,14 +168,7 @@ function show(io: AdminIo, plan: ImportPlan, json: boolean): void {
 }
 
 async function importFile(io: AdminIo, args: readonly string[]): Promise<number> {
-  const p = parseFlags(args, {
-    in: 'string',
-    apply: 'boolean',
-    update: 'boolean',
-    'allow-switches': 'boolean',
-    'allow-wider-access': 'boolean',
-    ...PASSPHRASE_FLAGS,
-  });
+  const p = parseFlags(args, LOCAL_COMMAND_FLAGS['config import']);
   check(io, p, 'config import');
   const file = p.flags['in'];
   if (typeof file !== 'string') throw new UsageError('admin config import needs --in FILE.');

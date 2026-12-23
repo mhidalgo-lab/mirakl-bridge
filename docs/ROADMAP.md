@@ -207,10 +207,15 @@ Mostly independent of each other; pick by demand.
 | P9-03 | [Performance and cost review](tasks/phase-9/P9-03-performance-and-cost-review.md) | medium | P8-12 | todo |
 | P9-04 | [Documentation site](tasks/phase-9/P9-04-documentation-site.md) | medium | P8-12 | todo |
 | P9-05 | [Support, versioning and deprecation policy](tasks/phase-9/P9-05-support-versioning-and-deprecation-policy.md) | medium | P8-12 | todo |
-| P9-06 | [ASVS L2 mapping and OpenSSF Best Practices](tasks/phase-9/P9-06-asvs-l2-mapping-and-openssf-best-practices.md) | medium | P9-01 | todo |
+| P9-06 | [ASVS L2 mapping and OpenSSF Best Practices](tasks/phase-9/P9-06-asvs-l2-mapping-and-openssf-best-practices.md) | medium | P9-01 | done |
 | P9-07 | [Release verification guide and signed releases](tasks/phase-9/P9-07-release-verification-guide-and-signed-releases.md) | medium | P9-05 | todo |
 | P9-08 | [Launch checklist and 1.0.0](tasks/phase-9/P9-08-launch-checklist-and-1-0-0.md) | high | P9-02, P9-03, P9-04, P9-05, P9-06, P9-07 | todo |
 | P9-09 | [Dependency updates release themselves](tasks/phase-9/P9-09-dependency-updates-release-themselves.md) | medium | P1-05 | done |
+| P9-10 | [Transport security at the edge](tasks/phase-9/P9-10-transport-security.md) | medium | P9-06 | todo |
+| P9-11 | [Sign-in assurance and federated sessions](tasks/phase-9/P9-11-sign-in-assurance.md) | medium | P9-06 | todo |
+| P9-12 | [Session termination](tasks/phase-9/P9-12-session-termination.md) | low | P9-06 | todo |
+| P9-13 | [Security event logging](tasks/phase-9/P9-13-security-logging.md) | medium | P9-06 | todo |
+| P9-14 | [Written security rules](tasks/phase-9/P9-14-written-security-rules.md) | medium | P9-05, P9-06 | todo |
 
 Non-goals for now: sending catalog or offer files (imports), refunds, cancellations, payment and accounting
 operations (reading invoices and credit notes comes in P6-08 as an opt-in group), anything that runs an arbitrary API path (ADR-0007),

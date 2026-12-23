@@ -3,6 +3,7 @@
 // The approval pages of opt-in writes (ADR-0024): a signed-in person sees exactly what an agent proposes to change and
 // approves or declines that one attempt. Values come from the marketplace (or from the agent's own text), so they are
 // rendered as escaped text only; a value that looks like an envelope tag is just characters here. Pages only render.
+import { markHidden } from '@mirakl-bridge/core';
 import type { JSX } from 'hono/jsx/jsx-runtime';
 import { renderPage } from '../auth-pages.tsx';
 import {
@@ -70,21 +71,20 @@ export interface ApprovalListItem {
   readonly expiresAt: number;
 }
 
-const BIDI_AND_INVISIBLE = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u;
 
 /**
- * Text for a person to read: control, bidirectional and invisible characters become visible `<U+XXXX>` marks, so what
+ * Text for a person to read: control characters and characters a person cannot see become visible `<U+XXXX>` marks, so what
  * is approved is what is sent and nothing can reorder or hide what the person reads. `keepBreaks` keeps line breaks
  * and tabs (a message). Plain values are cut at `max` characters.
  */
 export function visible(text: string, keepBreaks: boolean, max = Number.POSITIVE_INFINITY): string {
   const cut = text.length > max ? `${text.slice(0, max)}…` : text;
   let out = '';
-  for (const ch of cut) {
+  for (const ch of markHidden(cut)) {
     const isBreak = ch === '\n' || ch === '\t' || ch === '\r';
-    if ((keepBreaks && isBreak) || !(CONTROL.test(ch) || BIDI_AND_INVISIBLE.test(ch))) {
+    if ((keepBreaks && isBreak) || !CONTROL.test(ch)) {
       out += ch === '\r' ? '\n' : ch;
     } else {
       out += `<U+${ch.codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0')}>`;

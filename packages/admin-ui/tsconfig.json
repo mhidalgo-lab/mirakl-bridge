@@ -5,8 +5,7 @@
     "lib": ["es2023", "webworker"],
     "jsx": "react-jsx",
     "jsxImportSource": "hono/jsx",
-    "isolatedDeclarations": false,
-    "customConditions": []
+    "isolatedDeclarations": false
   },
   "include": ["src", "test"]
 }

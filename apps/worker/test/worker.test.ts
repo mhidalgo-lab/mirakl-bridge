@@ -71,6 +71,21 @@ describe('worker fetch', () => {
     expect(res.status).toBe(421);
   });
 
+  it('refuses plain http when the public URL is https, before it looks at the token', async () => {
+    const res = await self.fetch(
+      new Request(`${PUBLIC_URL.replace('https:', 'http:')}/w/harbor-lane/mcp`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer mbd_nope', 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    );
+    expect(res.status).toBe(421);
+    expect(await res.json()).toMatchObject({ error: { code: 'MB_HOST_REFUSED' } });
+    // The Worker's own answers carry the same headers as the app's (ASVS 3.4).
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(res.headers.get('strict-transport-security')).toContain('max-age');
+  });
+
   it('gives one 401 for a bad token, with security headers', async () => {
     const res = await self.fetch(
       new Request(`${PUBLIC_URL}/w/harbor-lane/mcp`, {

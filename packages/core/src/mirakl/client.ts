@@ -166,7 +166,7 @@ export function buildUrl(base: string, op: Operation, role: Role, input: CallInp
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries(input.query ?? {})) {
     if (value === undefined) continue;
-    const spec = op.params[name];
+    const spec = Object.hasOwn(op.params, name) ? op.params[name] : undefined;
     if (spec === undefined)
       throw new Error(`${op.code}: parameter ${name} is not defined for this operation`);
     if (spec.roles !== undefined && !spec.roles.includes(role)) {

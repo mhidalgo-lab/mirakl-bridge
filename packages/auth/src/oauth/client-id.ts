@@ -9,6 +9,7 @@ export const CLIENT_HOSTS_VARIABLE = 'MB_OAUTH_CLIENT_HOSTS';
 
 const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
 const LABEL_CHARS = /^[A-Za-z0-9-]+$/;
+const NUMBER_LABEL = /^(?:[0-9]+|0x[0-9a-f]*)$/i;
 const TEST_LOOPBACK = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})(\/.*)$/;
 
 /** At least two dot-separated labels of letters, digits and inner hyphens. Linear: splits instead of backtracking. */
@@ -52,9 +53,11 @@ export function isCimdClientId(text: string, options: { readonly testMode?: bool
   const afterHost = rest.slice(hostEnd);
   const q = afterHost.indexOf('?');
   const path = q < 0 ? afterHost : afterHost.slice(0, q);
-  // No port (the default one only), no IPv4/IPv6 literal, at least two labels, last label not numeric.
-  if (!isHostName(host) || /^[0-9]+$/.test(host.slice(host.lastIndexOf('.') + 1))) return false;
-  return pathIsClean(path);
+  // No port (the default one only), no IPv4/IPv6 literal, at least two labels, last label not a number. A URL
+  // parser reads a host that ends in a number, hexadecimal included (`0x7f.0x1`), as an IPv4 address.
+  if (!isHostName(host) || NUMBER_LABEL.test(host.slice(host.lastIndexOf('.') + 1))) return false;
+  // A host a URL parser rejects (an invalid `xn--` label) could never be fetched.
+  return pathIsClean(path) && URL.canParse(text);
 }
 
 /** A host-pattern entry: a host name of at least two labels, optionally led by `*.`. */

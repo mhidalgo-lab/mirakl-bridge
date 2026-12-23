@@ -8,6 +8,7 @@
 // binding itself fails, the request goes on: every limit that matters is still enforced behind it.
 
 import { clientBucket } from '@mirakl-bridge/http-app';
+import { OWN_ANSWER_HEADERS } from './headers.ts';
 
 /** The part of the Workers Rate Limiting binding the Worker uses. */
 export interface RateLimitBinding {
@@ -36,12 +37,7 @@ function refusal(): Response {
     }),
     {
       status: 429,
-      headers: {
-        'content-type': 'application/json; charset=utf-8',
-        'retry-after': String(RETRY_AFTER_SECONDS),
-        'cache-control': 'no-store',
-        'x-content-type-options': 'nosniff',
-      },
+      headers: { ...OWN_ANSWER_HEADERS, 'retry-after': String(RETRY_AFTER_SECONDS) },
     },
   );
 }

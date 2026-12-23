@@ -136,7 +136,9 @@ address is `https://<your-worker>/auth/callback/<provider>`), who may sign in, r
 
 Writes are off. They need `MB_WRITES` and `MB_WRITES_EXPERIMENTAL` set to `"true"` as `vars`, plus the workspace, grant
 and device-token switches ([ADR-0024](../adr/0024-opt-in-writes.md)). `MB_WRITE_LIMIT_GRANT` (default 20 a day),
-`MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. The write path costs a call
+`MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. So is
+`MB_WRITE_CARRIER_DOMAINS` (none: any domain), the domains a tracking page set by a write may be on, subdomains included
+([ADR-0036](../adr/0036-carrier-domain-allow-list.md)). The write path costs a call
 up to 8 more D1 queries ([limits](cloudflare-limits.md#writes)) and the daily purge also deletes ended pending writes.
 
 ## Views (MCP Apps)
@@ -215,6 +217,9 @@ with `https://<your-worker>/w/<slug>/mcp` as the address.
 
 A Worker has no reverse proxy to configure: TLS is Cloudflare's, and the client address for the failure limit is the
 `CF-Connecting-IP` header Cloudflare sets. `/healthz` answers `ok`.
+
+With an `https` public URL the Worker refuses plain `http` requests with 421. Leave the zone's "Always Use HTTPS"
+off for this host name if you want API clients that use `http` by mistake to see the error instead of a redirect.
 
 ## 4. Limits on the Free plan
 

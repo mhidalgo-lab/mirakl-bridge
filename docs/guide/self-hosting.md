@@ -62,6 +62,15 @@ Then the database and the master key. The master key encrypts every stored Mirak
 environment, never in the database. Keep a copy in your secret manager, **separate from the database backups**: without
 it the stored secrets cannot be read, and with it next to a backup they can.
 
+The server reads its secrets (`MB_MASTER_KEY`, `MB_MASTER_KEY_PREVIOUS`, the sign-in client secrets) from the
+environment. Where you run a secret manager, keep them only there and inject them when the process starts, instead of
+writing them into a unit file, a compose file or a shell profile:
+
+- a process or systemd service: start `serve` through the manager's own run command, or a small wrapper that reads each
+  value from the manager into a variable and then `exec`s the server;
+- Kubernetes: a secret filled by the manager's operator, mapped to the variable with `secretKeyRef`;
+- Cloudflare: `wrangler secret put`, piping the value from the manager's command so that it never touches a file.
+
 <!-- check-guide -->
 ```sh
 export MB_DATABASE="${MB_DATABASE:-$PWD/bridge.db}"      # for example /var/lib/mirakl-bridge/bridge.db
@@ -471,8 +480,8 @@ unset MB_ADMIN_URL MB_ADMIN_TOKEN   # back to the local database
 
 An owner may create admin tokens for other owners and admins. Admin tokens last 30 days unless `--expires-days` says
 otherwise; revoke one with `token revoke`. Because the admin API is on the public listener, **restrict it at the proxy** if you can (an IP allow list for
-`/admin/`); the token is otherwise its only protection. Failed admin sign-ins are not counted or audited in this version
-([threat model T14](../THREAT_MODEL.md)).
+`/admin/`); the token is otherwise its only protection, with a limit on failed sign-ins per client address (the limit
+needs `MB_TRUSTED_PROXIES` behind a proxy) and an audit row for them ([threat model T14](../THREAT_MODEL.md)).
 
 ## 11. TLS and reverse proxy
 
@@ -485,7 +494,7 @@ network. `MB_PUBLIC_URL` is the https address people use; it must be an origin w
 - **Origin check.** A request with an `Origin` header that is not the public origin is refused with 403
   `MB_ORIGIN_REFUSED`. Assistants and scripts send none; browsers do.
 - **Security headers.** `Strict-Transport-Security` (one year, subdomains included) is sent when `MB_PUBLIC_URL` is
-  https. `nosniff`, `no-referrer`, `Cache-Control: no-store` and, outside the MCP route, a restrictive
+  https. `nosniff`, `no-referrer`, `Cache-Control: no-store` and a restrictive
   `Content-Security-Policy` go on every response. The panel's pages send their own stricter set (a policy without inline
   script or style, `Referrer-Policy: same-origin`, a Permissions-Policy).
 
@@ -671,6 +680,7 @@ anyone's personal key.
 | to copy the configuration into another, possibly used, `serve` database | `admin config export` and `admin config import` |
 
 Both commands work on the local database only (`MB_DATABASE` and `MB_MASTER_KEY`), not on a remote server or a Worker.
+The file is our own versioned JSON, at most 5 MiB; `import` refuses anything else.
 
 <!-- check-guide -->
 ```sh
@@ -865,9 +875,12 @@ gh attestation verify oci://ghcr.io/mhidalgo-lab/mirakl-bridge:<version> --repo 
 
 Images up to 0.8.0 are `linux/amd64` only and were signed by this repository's own workflow: verify them with
 `--certificate-identity https://github.com/mhidalgo-lab/mirakl-bridge/.github/workflows/docker.yml@refs/heads/main`
-instead of the last two `cosign` options. There is no image for 0.6.0 and 0.7.0.
+instead of the last two `cosign` options, and skip `gh attestation verify` (they have no GitHub attestation). There is
+no image for 0.1.0, 0.2.0, 0.6.0 or 0.7.0.
 
-Pin the digest (`...mirakl-bridge@sha256:...`) in production.
+These two commands check who signed. Pin the digest (`...mirakl-bridge@sha256:...`) in production. Every check,
+including the source commit,, the SBOM and the npm package, is
+in [verify a release](verify-release.md).
 
 ## Settings reference
 
@@ -899,6 +912,7 @@ Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 | `MB_WRITE_LIMIT_GRANT` | approved writes per grant and day (1 to 1000) | `20` |
 | `MB_WRITE_LIMIT_DEPLOYMENT` | approved writes per server and day (1 to 10000) | `200` |
 | `MB_WRITE_PRICE_CHANGE_PCT` | a price change above this percentage needs its own confirmation (1 to 50) | `20` |
+| `MB_WRITE_CARRIER_DOMAINS` | domains a tracking page set by a write may be on, subdomains included, comma-separated ([ADR-0036](../adr/0036-carrier-domain-allow-list.md)) | any |
 | `MB_VIEWS` | `true` offers [views](configuration.md#views-mcp-apps) to clients that support MCP Apps over protocol revision 2026-07-28 | `false` |
 | `MB_OTEL` | `true` sends traces, metrics and logs about the server to your OTLP collector ([self-monitoring](observability.md)) | `false` |
 | `MB_OTEL_ENDPOINT`, `MB_OTEL_HEADERS` | the collector (`https`, or `http` on loopback) and its headers (secrets) | none |

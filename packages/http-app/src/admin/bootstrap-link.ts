@@ -19,7 +19,8 @@ export const BOOTSTRAP_CODE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const MAX_BODY = 4096;
 const JSON_TYPE = /^application\/json\s*(?:;\s*charset=utf-8)?$/i;
 
-const Body = z.strictObject({ code: z.string().max(200), name: userName, email });
+/** The request of `POST /bootstrap`: part of the public contract (ADR-0035). */
+export const BootstrapBody = z.strictObject({ code: z.string().max(200), name: userName, email });
 
 /** The one answer to every refusal of a code. Constant on purpose. */
 function refusedCode(): ApiError {
@@ -61,7 +62,7 @@ export function bootstrapRoute(app: Hono, deps: AppDeps): void {
       } catch {
         throw new ApiError(400, ErrorCode.InputInvalid, 'The request body is not valid JSON.');
       }
-      const parsed = Body.safeParse(json);
+      const parsed = BootstrapBody.safeParse(json);
       // The fields are checked before the code is looked at, so a bad name never reveals whether a code is good and
       // never spends one.
       if (!parsed.success) throw fromZod(parsed.error);

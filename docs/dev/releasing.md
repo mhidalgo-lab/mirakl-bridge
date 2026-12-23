@@ -29,6 +29,35 @@ of the workspace packages bundled into it, and the Docker runtime image (the las
 difference it opens the version PR with a patch that lists the changes. Dev tooling, `apps/worker`, `e2e/`, the build
 stage's image and transitive-only updates do not count: write a changeset by hand for one that matters.
 
+## Backports
+
+**Not available yet.** The pinned shared workflow (v0.1.0) releases from `main` only, and it must not run on another
+branch: it would stage the version under the npm tag `latest`. This section describes the process of the shared
+workflow's branch `feat/backports` (commit `2658dc8`), and applies once a tagged version with it is pinned here. From
+1.0.0 it is how the previous major gets security fixes ([support policy](../reference/support.md)).
+
+A fix for an older minor ships from a `release/x.y` branch with the same three actions:
+
+1. Create `release/x.y` from the newest `vX.Y.*` tag and protect it like `main`.
+2. Bring the release files up to date with `main` in a pull request to that branch: `.github/workflows/release.yml`
+   and `docker.yml` (with the new pin), `ci.yml` and `security.yml` (an old tag's copies run on pushes to `main`
+   only: they need the `release/*` trigger), and `scripts/release.ts`. A tag older than 0.8.1 also lacks the
+   `release:check` script in `package.json` and the `--platform=$BUILDPLATFORM` build stage in `docker/Dockerfile`,
+   and still has `scripts/test/release.test.ts`, which tests the old script and must go.
+3. Cherry-pick the fix (`git cherry-pick -x -s <commit>`) with a patch changeset, and open a pull request to
+   `release/x.y`.
+4. Merge the version PR that opens for that branch, approve the `release` environment, and approve the staged version
+   on npmjs.com.
+
+The branch releases `x.y.*` only, and a backport never becomes the default:
+
+- npm dist-tag `release-x.y`, never `latest`;
+- the GitHub Release is not marked latest;
+- image tags `X.Y.Z` and `X.Y`, never `latest`;
+- not listed in the MCP Registry.
+
+Add the changelog entry to `main` too: the branch's `CHANGELOG.md` does not flow back.
+
 ## What this repository provides
 
 - `pnpm version-packages`: `changeset version`, then `node scripts/release.ts sync-version`, which writes the version into
@@ -48,7 +77,8 @@ scan. The weekly run, and a release, fail on a fixable HIGH or CRITICAL one: upd
    - **Trusted publisher**, GitHub Actions: `mhidalgo-lab`, `mirakl-bridge`, workflow filename `release.yml` (the calling
      workflow, not the shared one), environment `release`; staged publishing only.
    - **Publishing access**: require two-factor authentication and disallow tokens.
-2. GitHub: environment `release` with a required reviewer, limited to `main`; the variable `MB_RELEASE_ENABLED=true`.
+2. GitHub: environment `release` with a required reviewer, limited to `main` (add `release/*` when backports are
+   available); the variable `MB_RELEASE_ENABLED=true`.
 3. The GHCR package is public, linked to this repository, with Actions write access from it.
 4. The MCP Registry needs no setup: GitHub OIDC grants the `io.github.mhidalgo-lab/*` namespace.
 
@@ -57,6 +87,8 @@ for an open-source project; never a client's instance (ADR-0015).
 
 Before releasing, review merged contributions for private terms. CI runs the private denylist only once the
 `MB_DENYLIST` secret exists (ADR-0014).
+
+To check a published release as a user would: [verify a release](../guide/verify-release.md).
 
 ## Checks you can run locally
 

@@ -23,6 +23,7 @@ import {
   makeConnection,
   normaliseApiBase,
   parseBackofficeLinks,
+  parseCarrierDomains,
   parseRoleBackofficeLinks,
   parseTelemetrySettings,
   ROLES,
@@ -86,6 +87,7 @@ export const ENV_KEYS = [
   'MB_VIEWS',
   'MB_WRITE_LIMIT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  'MB_WRITE_CARRIER_DOMAINS',
   'MB_TASKS',
   'MB_TOOLS',
   'MB_GROUPS',
@@ -149,6 +151,8 @@ export interface WritesConfig {
   readonly dailyLimit: number;
   /** A price change above this percentage needs its own confirmation. */
   readonly priceChangePct: number;
+  /** Domains a tracking page may be on (ADR-0036); empty: any. */
+  readonly carrierDomains: readonly string[];
 }
 
 /** No instance configured: the server starts and its only tool explains what to set. */
@@ -453,8 +457,9 @@ function connectionFromEnv(env: Env, experimental: boolean, source: SecretSource
 
 // ---- YAML file -----------------------------------------------------------------------------------------------------
 
-const FILE_KEYS = ['connections', 'defaultConnection', 'tools', 'groups', 'callBudget'];
-const CONNECTION_KEYS = [
+/** The keys of an `MB_CONFIG` file: part of the public contract (ADR-0035). */
+export const FILE_KEYS = ['connections', 'defaultConnection', 'tools', 'groups', 'callBudget'];
+export const CONNECTION_KEYS = [
   'url',
   'role',
   'apiKey',
@@ -467,7 +472,7 @@ const CONNECTION_KEYS = [
   'writes',
   'backofficeLinks',
 ];
-const OAUTH_KEYS = ['clientId', 'clientSecret', 'tokenUrl'];
+export const OAUTH_KEYS = ['clientId', 'clientSecret', 'tokenUrl'];
 const ENV_REF_RE = /^\$\{([A-Z][A-Z0-9_]{0,63})\}$/;
 
 const isMap = (v: unknown): v is Record<string, unknown> =>
@@ -635,7 +640,15 @@ function writesFrom(env: Env, connections: readonly Connection[]): { writes?: Wr
     DEFAULT_PRICE_CHANGE_PCT,
     50,
   );
-  return connections.some((c) => c.writes === true) ? { writes: { dailyLimit, priceChangePct } } : {};
+  let carrierDomains: readonly string[];
+  try {
+    carrierDomains = parseCarrierDomains(env['MB_WRITE_CARRIER_DOMAINS']);
+  } catch (error) {
+    throw new ConfigError((error as Error).message);
+  }
+  return connections.some((c) => c.writes === true)
+    ? { writes: { dailyLimit, priceChangePct, carrierDomains } }
+    : {};
 }
 
 const viewsFrom = (env: Env): { views?: true } => (flag('MB_VIEWS', env['MB_VIEWS']) ? { views: true } : {});

@@ -1,0 +1,8 @@
+{
+  "name": "docker-pnpm",
+  "private": true,
+  "description": "The pnpm the image build runs, pinned by hash (npm ci). Keep the version equal to packageManager.",
+  "dependencies": {
+    "pnpm": "12.30.1"
+  }
+}

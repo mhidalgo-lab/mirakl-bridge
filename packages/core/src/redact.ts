@@ -9,7 +9,7 @@ const VALUE_PATTERNS: ReadonlyArray<[RegExp, (match: string, ...groups: string[]
   [/\b(Bearer)\s+[A-Za-z0-9._~+/=:-]{8,}/gi, (_m, scheme) => `${scheme} ${REDACTED}`],
   // key/value assignments: x-api-key: v, apiKey=v, MB_API_KEY=v, private_key=v, x-gw-signature: v.
   [
-    /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|private[_-]?key|passw(?:or)?d|secret|token|credentials?|signature|cookie))("?\s*[:=]\s*"?)([^\s",;}&]+)/gi,
+    /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|private[_-]?key|passw(?:or)?d|secret|token|credentials?|signature|cookie))("?\s*(?:[:=]|%3[DdAa])\s*"?)([^\s",;}&]+)/gi,
     (_m, name, sep) => `${name}${sep}${REDACTED}`,
   ],
 ];
@@ -25,8 +25,13 @@ const FREE_TEXT_PATTERNS: ReadonlyArray<[RegExp, string]> = [
     /-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,20}PRIVATE KEY-----|$)/g,
     '[REDACTED_PEM]',
   ],
-  // This server's own device and admin tokens (ADR-0018: mbd_ or mba_ and 43 base64url characters), anywhere in text.
-  [/(?<![A-Za-z0-9_-])mb[da]_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g, '[REDACTED_TOKEN]'],
+  // This server's own secrets, anywhere in text: device and admin tokens (ADR-0018, mbd_ and mba_) and the OAuth
+  // code, access token, refresh token and client secret (ADR-0023, mbc_, mbo_, mbr_, mbs_), 43 base64url characters.
+  // Also straight after a percent escape (`code%3Dmbc_`, `%20mbo_`, escaped twice or more), as in a logged URL.
+  [
+    /(?:(?<![A-Za-z0-9_-])|(?<=%(?:25){0,3}[0-9A-Fa-f]{2}))mb[dacors]_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g,
+    '[REDACTED_TOKEN]',
+  ],
   // Credentials in URLs: scheme://user:password@host.
   [/([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/:@]+:[^\s/@]+@/gi, '$1[REDACTED]@'],
 ];
