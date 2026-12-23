@@ -21,7 +21,8 @@ Worst-case fixtures with paging for composites; longest request chains shortened
   `scripts/performance-reference.ts` (`pnpm docs:performance`).
 - Worst cases: `packages/core/test/harness/worst-case.ts` and `packages/core/test/performance.test.ts` (requests within
   the declared cost, text rows within the cap, what was cut is said, 429 on every URL within the budget).
-- Chains, one by one -> side by side, worst case: shop health 8 -> 5 by name and 6 -> 3 for the ranking, what changed
+- Chains, one by one -> 3 reads side by side (stdio; `serve` reads 2, a Worker at its default response cap 1), worst
+  case: shop health 8 -> 5 by name and 6 -> 3 for the ranking, what changed
   6 -> 3, orders at risk 4 -> 2, import triage 7 -> 4 (`packages/core/src/mirakl/read-ahead.ts`). Tests compare answers
   and requests with one request in flight, also with one endpoint failing with 403, 404 or 503.
 - Bench: `pnpm bench:worker` has the worst cases; upstream and D1 counts of the existing cases did not change.
@@ -31,7 +32,7 @@ Worst-case fixtures with paging for composites; longest request chains shortened
 
 - After two reviews: a read held back after a sibling's 429 is run again only when it had sent nothing; a cached answer
   is no proof of the credential; a team server's report leaves one shared slot free; the reads ahead are bounded to
-  24 MiB of responses; import triage declares a cost of 7.
+  24 MiB of responses (6 MiB on a Worker); import triage declares a cost of 7.
 - `structuredContent` holds the same rows as the text, with `truncated` and cursors that lose no row (ADR-0037).
 
 ## Open
