@@ -44,6 +44,31 @@ Configuration of stdio comes from MB_* environment variables or an MB_CONFIG YAM
 see https://github.com/mhidalgo-lab/mirakl-bridge/blob/main/docs/guide/configuration.md
 The team server is set up as in https://github.com/mhidalgo-lab/mirakl-bridge/blob/main/docs/guide/self-hosting.md`;
 
+/** The commands of `mirakl-bridge`: part of the public contract (ADR-0035). The switch below is checked against it. */
+export const COMMAND_NAMES = [
+  'stdio',
+  'serve',
+  'admin',
+  'doctor',
+  'keychain',
+  'config',
+  'version',
+  'help',
+] as const;
+type CommandName = (typeof COMMAND_NAMES)[number];
+/** Other spellings of a command. */
+export const COMMAND_ALIASES = {
+  '--version': 'version',
+  '-v': 'version',
+  '--help': 'help',
+  '-h': 'help',
+} as const satisfies Record<string, CommandName>;
+
+const commandOf = (word: string): CommandName | undefined =>
+  Object.hasOwn(COMMAND_ALIASES, word)
+    ? COMMAND_ALIASES[word as keyof typeof COMMAND_ALIASES]
+    : COMMAND_NAMES.find((name) => name === word);
+
 /** `config snippet <client> [--remote [<workspace url>]]`. Takes no key and no token: snippets hold placeholders. */
 function configCommand(args: readonly string[], io: Io): number {
   const [sub, client, flag, url, ...extra] = args;
@@ -92,17 +117,14 @@ export function stdioConfig(env: Io['env']): LoadedConfig {
 
 /** Exit code, or 'serving' while the stdio server runs. */
 export async function main(argv: readonly string[], io: Io): Promise<number | 'serving'> {
-  const [command = 'stdio', ...rest] = argv;
+  const [word = 'stdio', ...rest] = argv;
+  const command = commandOf(word);
   try {
     switch (command) {
       case 'version':
-      case '--version':
-      case '-v':
         io.out(VERSION);
         return 0;
       case 'help':
-      case '--help':
-      case '-h':
         io.out(USAGE);
         return 0;
       case 'config':
@@ -152,9 +174,11 @@ export async function main(argv: readonly string[], io: Io): Promise<number | 's
         const { runAdmin } = await import('./admin/index.ts');
         return await runAdmin(rest, { env: io.env, out: io.out, err: io.err, stdin: io.stdin });
       }
-      default:
+      case undefined:
         io.err(`Unknown command.\n\n${USAGE}`);
         return 2;
+      default:
+        return command satisfies never;
     }
   } catch (error) {
     if (error instanceof ConfigError) {

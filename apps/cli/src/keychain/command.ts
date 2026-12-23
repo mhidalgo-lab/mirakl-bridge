@@ -24,7 +24,7 @@ export const KEYCHAIN_USAGE = `Usage:
 
 Then use keychain:<name> where the configuration expects the secret, e.g. MB_API_KEY=keychain:<name>.`;
 
-const STORE_FLAGS: FlagSpec = {
+export const STORE_FLAGS: FlagSpec = {
   url: 'string',
   kind: 'string',
   'token-url': 'string',

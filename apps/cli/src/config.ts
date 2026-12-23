@@ -453,8 +453,9 @@ function connectionFromEnv(env: Env, experimental: boolean, source: SecretSource
 
 // ---- YAML file -----------------------------------------------------------------------------------------------------
 
-const FILE_KEYS = ['connections', 'defaultConnection', 'tools', 'groups', 'callBudget'];
-const CONNECTION_KEYS = [
+/** The keys of an `MB_CONFIG` file: part of the public contract (ADR-0035). */
+export const FILE_KEYS = ['connections', 'defaultConnection', 'tools', 'groups', 'callBudget'];
+export const CONNECTION_KEYS = [
   'url',
   'role',
   'apiKey',
@@ -467,7 +468,7 @@ const CONNECTION_KEYS = [
   'writes',
   'backofficeLinks',
 ];
-const OAUTH_KEYS = ['clientId', 'clientSecret', 'tokenUrl'];
+export const OAUTH_KEYS = ['clientId', 'clientSecret', 'tokenUrl'];
 const ENV_REF_RE = /^\$\{([A-Z][A-Z0-9_]{0,63})\}$/;
 
 const isMap = (v: unknown): v is Record<string, unknown> =>

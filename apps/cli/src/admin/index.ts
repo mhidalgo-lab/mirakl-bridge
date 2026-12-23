@@ -7,9 +7,10 @@ import { bootstrapOwner } from '@mirakl-bridge/http-app';
 import { ConfigError, type Env } from '../config.ts';
 import { adminLogger, loadKeys, openRuntime } from '../serve/boot.ts';
 import { parseServeEnv } from '../serve/env.ts';
-import { type FlagSpec, parseFlags, rejectSecretFlags, UsageError } from './args.ts';
+import { parseFlags, rejectSecretFlags, UsageError } from './args.ts';
 import { COMMANDS, type Ctx, parseCommand } from './commands.ts';
 import { configCommand } from './config-transfer.ts';
+import { LOCAL_COMMAND_FLAGS } from './local-flags.ts';
 import { exportCommand, importSqlCommand } from './migrate.ts';
 import { readSecret, type TtyLike } from './secret.ts';
 import { ApiFailure, chooseTarget, openTransport, remoteOrigin } from './transport.ts';
@@ -51,15 +52,13 @@ ${Object.values(COMMANDS)
   .map((c) => `  admin ${c.usage}`)
   .join('\n')}`;
 
-const SETUP_CODE_FLAGS: FlagSpec = { 'ttl-minutes': 'string' };
-
 /**
  * The one-time code of the first owner through sign-in (ADR-0022). Local only: the code is made here, only its hash is
  * stored, and it is printed once on stdout (nothing else on stdout, so `code=$(mirakl-bridge admin setup-code)` works).
  * Instructions go to stderr. Refused when an owner exists. Never read from or written to a command-line argument.
  */
 async function setupCode(io: AdminIo, args: readonly string[]): Promise<number> {
-  const { flags, positionals } = parseFlags(args, SETUP_CODE_FLAGS);
+  const { flags, positionals } = parseFlags(args, LOCAL_COMMAND_FLAGS['setup-code']);
   if (positionals.length > 0) throw new UsageError('admin setup-code takes options only.');
   const minutes = flags['ttlMinutes'] === undefined ? 60 : Number(flags['ttlMinutes']);
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
@@ -94,10 +93,8 @@ async function setupCode(io: AdminIo, args: readonly string[]): Promise<number> 
   }
 }
 
-const INIT_FLAGS: FlagSpec = { name: 'string', email: 'string', 'token-only': 'boolean' };
-
 async function init(io: AdminIo, args: readonly string[]): Promise<number> {
-  const { flags, positionals } = parseFlags(args, INIT_FLAGS);
+  const { flags, positionals } = parseFlags(args, LOCAL_COMMAND_FLAGS.init);
   if (positionals.length > 0) throw new UsageError('admin init takes options only.');
   const name = flags['name'];
   const email = flags['email'];
@@ -218,7 +215,7 @@ async function initRemote(
 }
 
 function keyGenerate(io: AdminIo, args: readonly string[]): number {
-  const { flags, positionals } = parseFlags(args, { version: 'number' });
+  const { flags, positionals } = parseFlags(args, LOCAL_COMMAND_FLAGS['key generate']);
   if (positionals.length > 0) throw new UsageError('key generate takes --version N only.');
   const version = (flags['version'] as number | undefined) ?? 1;
   try {
@@ -236,7 +233,7 @@ function keyGenerate(io: AdminIo, args: readonly string[]): number {
 }
 
 async function keyRotate(io: AdminIo, args: readonly string[]): Promise<number> {
-  const { flags, positionals } = parseFlags(args, {});
+  const { flags, positionals } = parseFlags(args, LOCAL_COMMAND_FLAGS['key rotate']);
   if (positionals.length > 0) throw new UsageError('key rotate takes no arguments.');
   if (flags['remote'] === true) throw new UsageError('key rotate works on the local database only.');
   const config = parseServeEnv(io.env, { mode: 'admin' });
