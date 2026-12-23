@@ -211,10 +211,10 @@ Mostly independent of each other; pick by demand.
 | P9-07 | [Release verification guide and signed releases](tasks/phase-9/P9-07-release-verification-guide-and-signed-releases.md) | medium | P9-05 | todo |
 | P9-08 | [Launch checklist and 1.0.0](tasks/phase-9/P9-08-launch-checklist-and-1-0-0.md) | high | P9-02, P9-03, P9-04, P9-05, P9-06, P9-07 | todo |
 | P9-09 | [Dependency updates release themselves](tasks/phase-9/P9-09-dependency-updates-release-themselves.md) | medium | P1-05 | done |
-| P9-10 | [Transport security at the edge](tasks/phase-9/P9-10-transport-security.md) | medium | P9-06 | done |
-| P9-11 | [Sign-in assurance and federated sessions](tasks/phase-9/P9-11-sign-in-assurance.md) | medium | P9-06 | done |
-| P9-12 | [Session termination](tasks/phase-9/P9-12-session-termination.md) | low | P9-06 | done |
-| P9-13 | [Security event logging](tasks/phase-9/P9-13-security-logging.md) | medium | P9-06 | done |
+| P9-10 | [Transport security at the edge](tasks/phase-9/P9-10-transport-security.md) | medium | P9-06 | todo |
+| P9-11 | [Sign-in assurance and federated sessions](tasks/phase-9/P9-11-sign-in-assurance.md) | medium | P9-06 | todo |
+| P9-12 | [Session termination](tasks/phase-9/P9-12-session-termination.md) | low | P9-06 | todo |
+| P9-13 | [Security event logging](tasks/phase-9/P9-13-security-logging.md) | medium | P9-06 | todo |
 | P9-14 | [Written security rules](tasks/phase-9/P9-14-written-security-rules.md) | medium | P9-05, P9-06 | todo |
 
 Non-goals for now: sending catalog or offer files (imports), refunds, cancellations, payment and accounting
