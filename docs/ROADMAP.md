@@ -22,9 +22,9 @@
 | **4** | Identity + admin panel | Google / GitHub / Cloudflare Access / OIDC sign-in; manage everything in the browser; members bring their own shop keys | 0.5.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.5.0; live checks with a real identity provider are open |
 | **5** | OAuth 2.1 for MCP clients | claude.ai web, Claude mobile and IDEs connect with OAuth; per-device sessions | 0.6.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.6.0 (2026-12-17); real-client checks (P5-08) open |
 | **6** | Tool breadth | Messages, incidents, returns, refunds, order documents, offer and sync imports, offer exports, shop details and name resolution; composite reports (shop health, orders at risk, import triage, what changed); prompts, resources, LLM evals | shipped in 0.2.0 (the next minor after 0.1.0) | shipped in 0.2.0; review fixes (P6-20) in the next patch, 0.6.1; live verification open |
-| **7** | Opt-in writes | Accept/refuse lines, tracking, shipment confirmation, message replies, incidents, one offer's price or stock: previewed, approved by a person, audited, limited | v0.7 | planned |
-| **8** | Power features | Cache, back-office deep links, MCP Apps views, fuller `doctor`, config import/export, more clients, self-monitoring, keychain, quotas, MCP Tasks, public tool catalogue | v0.8–0.9 | built, not released; checks with real clients and a real back office (P8-02, P8-10) and the plugin update (P8-06) open |
-| **9** | Hardening + launch | Threat-model final review, external review, performance, docs site, support policy | **v1.0** | planned |
+| **7** | Opt-in writes | Accept/refuse lines, tracking, shipment confirmation, message replies, incidents, one offer's price or stock: previewed, approved by a person, audited, limited | 0.7.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.7.0 (2026-12-22) as experimental; verification on a writable instance (P7-09) blocked |
+| **8** | Power features | Cache, back-office deep links, MCP Apps views, fuller `doctor`, config import/export, more clients, self-monitoring, keychain, quotas, MCP Tasks, public tool catalogue | 0.8.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.8.0 (2026-12-22); checks with real clients and a real back office (P8-02, P8-10) and the plugin update (P8-06) open |
+| **9** | Hardening + launch | Threat-model final review, external review, performance, docs site, support policy | **v1.0** | in progress; 1.0.0 waits for the external review and every open real-instance and real-client check |
 
 ```mermaid
 flowchart LR
@@ -97,7 +97,7 @@ Same Hono app and core on Workers. No in-flight I/O shared between requests (L-2
 | P3-08 | [Scheduled jobs: audit purge and key rotation on D1](tasks/phase-3/P3-08-scheduled-jobs-audit-purge-and-key-rotation.md) | medium | P3-02 | done |
 | P3-09 | [CPU benchmark and cost check](tasks/phase-3/P3-09-cpu-benchmark-and-cost-check.md) | medium | P3-06 | done |
 | P3-10 | [Self-hosted to Worker migration](tasks/phase-3/P3-10-self-hosted-to-worker-migration.md) | low | P3-02, P3-05 | done |
-| P3-11 | [Optional exact limiter on a Durable Object](tasks/phase-3/P3-11-optional-exact-limiter-on-a-durable-object.md) | low | P3-04 | doing |
+| P3-11 | [Optional exact limiter on a Durable Object](tasks/phase-3/P3-11-optional-exact-limiter-on-a-durable-object.md) | low | P3-04 | done |
 | P3-12 | [Phase 3 review and staging verification](tasks/phase-3/P3-12-phase-3-review-and-staging-verification.md) | high | all of the phase | doing |
 | P3-13 | [CPU per call on Workers](tasks/phase-3/P3-13-cpu-per-call-on-workers.md) | high | P3-09 | done |
 | P3-14 | [Further CPU reduction per call](tasks/phase-3/P3-14-further-cpu-reduction.md) | medium | P3-13 | todo |
@@ -164,7 +164,7 @@ Depends only on Phase 1, so it can run alongside Phases 2-5 and serve stdio user
 
 ### Phase 7: Opt-in writes
 
-Needs an ADR that supersedes ADR-0010 for the write kinds listed here. Refunds, cancellations, payments and file imports stay out unless a later ADR brings them in. Verification needs a writable test instance (pending decision).
+ADR-0024 supersedes ADR-0010 for the write kinds listed here. Refunds, cancellations, payments and file imports stay out unless a later ADR brings them in. Verification needs a writable test instance, and none is available.
 
 | ID | Task | Priority | Depends on | Status |
 |---|---|---|---|---|
@@ -172,12 +172,12 @@ Needs an ADR that supersedes ADR-0010 for the write kinds listed here. Refunds, 
 | P7-02 | [Write framework](tasks/phase-7/P7-02-write-framework.md) | high | P7-01 | done |
 | P7-03 | [Human approval: elicitation and out-of-band page](tasks/phase-7/P7-03-human-approval-elicitation-and-out-of-band.md) | high | P7-02, P4-02 | done |
 | P7-04 | [Deployment-wide write limiter](tasks/phase-7/P7-04-deployment-wide-write-limiter.md) | high | P7-02 | done |
-| P7-05 | [OAuth write scope](tasks/phase-7/P7-05-oauth-write-scope.md) | medium | P7-02, P5-09 | todo |
+| P7-05 | [OAuth write scope](tasks/phase-7/P7-05-oauth-write-scope.md) | medium | P7-02, P5-09 | done |
 | P7-06 | [Writes wave 1: order flow](tasks/phase-7/P7-06-writes-wave-1-order-flow.md) | high | P7-03, P7-04 | done |
 | P7-07 | [Writes wave 2: messages and incidents](tasks/phase-7/P7-07-writes-wave-2-messages-and-incidents.md) | medium | P7-06 | done |
 | P7-08 | [Writes wave 3: one offer's price or stock](tasks/phase-7/P7-08-writes-wave-3-one-offers-price-or.md) | medium | P7-06 | done |
 | P7-09 | [Write verification on a writable instance](tasks/phase-7/P7-09-write-verification-on-a-writable-instance.md) | high | P7-06, P7-07, P7-08 | blocked |
-| P7-10 | [Write docs, threat model and Phase 7 review](tasks/phase-7/P7-10-write-docs-threat-model-and-phase-7.md) | high | P7-09 | todo |
+| P7-10 | [Write docs, threat model and Phase 7 review](tasks/phase-7/P7-10-write-docs-threat-model-and-phase-7.md) | high | P7-09 | doing |
 
 ### Phase 8: Power features
 
@@ -196,7 +196,7 @@ Mostly independent of each other; pick by demand.
 | P8-09 | [Per-grant quotas and usage](tasks/phase-8/P8-09-per-grant-quotas-and-usage.md) | medium | P2-18 | done |
 | P8-10 | [MCP Tasks for long-running work](tasks/phase-8/P8-10-mcp-tasks-for-long-running-work.md) | medium | P6-07 | doing |
 | P8-11 | [Lazy auth and public tool catalogue](tasks/phase-8/P8-11-lazy-auth-and-public-tool-catalogue.md) | low | P2-18 | done |
-| P8-12 | [Phase 8 review](tasks/phase-8/P8-12-phase-8-review.md) | high | all of the phase | doing |
+| P8-12 | [Phase 8 review](tasks/phase-8/P8-12-phase-8-review.md) | high | all of the phase | done |
 
 ### Phase 9: Hardening + launch
 
@@ -216,12 +216,6 @@ Non-goals for now: sending catalog or offer files (imports), refunds, cancellati
 operations (reading invoices and credit notes comes in P6-08 as an opt-in group), anything that runs an arbitrary API path (ADR-0007),
 and replacing the back office.
 
-## Packages to come
-
-Named here so the core is designed for them; not created until their phase: `packages/http-app` (Hono),
-`packages/auth`, `packages/storage`, `packages/storage-sqlite`, `packages/storage-d1`, `packages/admin-ui`,
-`apps/worker`, `docker/`, `site/`.
-
 ## Decision log
 
 | Date | Decision | Where |
@@ -240,3 +234,4 @@ Named here so the core is designed for them; not created until their phase: `pac
 | 2026-12-14 | Phase 6 first; experimental writes if no writable instance; opt-in accounting group; per-tool shop scope; all three write waves | pending-decisions/phase-2.md |
 | 2026-12-19 | Opt-in writes: approval in the client or on the panel, per-workspace policy; offer writes built with extra guards; writes ship experimental | ADR-0024, pending-decisions/phase-7.md |
 | 2026-12-22 | Power features ship off by default: deep links from configured templates only, MCP Tasks experimental, a generic public catalogue on its own endpoint; keychain through the system's own tools | ADR-0026, ADR-0027, ADR-0030, ADR-0032, pending-decisions/phase-8.md |
+| 2026-12-23 | Hardening: site on GitHub Pages; security fixes for the prior major for 6 months; 1.0.0 waits for the external review and every open real-instance and real-client check | pending-decisions/phase-9.md |

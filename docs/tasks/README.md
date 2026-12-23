@@ -33,18 +33,20 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P2-16: Security inventories](phase-2/P2-16-security-inventories.md) | done |
 | [P2-17: Self-hosting docs and threat model for serve](phase-2/P2-17-self-hosting-docs-and-threat-model-for.md) | done |
 | [P2-18: Phase 2 review and live verification](phase-2/P2-18-phase-2-review-and-live-verification.md) | todo |
-| [P3-01: Worker entry, bindings and boot single-flight](phase-3/P3-01-worker-entry-bindings-and-boot-single-flight.md) | todo |
-| [P3-02: D1 adapter and shared migration runner](phase-3/P3-02-d1-adapter-and-shared-migration-runner.md) | todo |
-| [P3-03: Workers limit presets and per-call budgets](phase-3/P3-03-workers-limit-presets-and-per-call-budgets.md) | todo |
-| [P3-04: Rate limiting on Workers](phase-3/P3-04-rate-limiting-on-workers.md) | todo |
-| [P3-05: Cloudflare setup script](phase-3/P3-05-cloudflare-setup-script.md) | todo |
-| [P3-06: Worker test suite (workerd)](phase-3/P3-06-worker-test-suite-workerd.md) | todo |
-| [P3-07: Cloudflare docs (deploy, limits, costs, custom domain)](phase-3/P3-07-cloudflare-docs-deploy-limits-costs-custom-domain.md) | todo |
-| [P3-08: Scheduled jobs: audit purge and key rotation on D1](phase-3/P3-08-scheduled-jobs-audit-purge-and-key-rotation.md) | todo |
-| [P3-09: CPU benchmark and cost check](phase-3/P3-09-cpu-benchmark-and-cost-check.md) | todo |
-| [P3-10: Self-hosted to Worker migration](phase-3/P3-10-self-hosted-to-worker-migration.md) | todo |
-| [P3-11: Optional exact limiter on a Durable Object](phase-3/P3-11-optional-exact-limiter-on-a-durable-object.md) | todo |
-| [P3-12: Phase 3 review and staging verification](phase-3/P3-12-phase-3-review-and-staging-verification.md) | todo |
+| [P3-01: Worker entry, bindings and boot single-flight](phase-3/P3-01-worker-entry-bindings-and-boot-single-flight.md) | done |
+| [P3-02: D1 adapter and shared migration runner](phase-3/P3-02-d1-adapter-and-shared-migration-runner.md) | done |
+| [P3-03: Workers limit presets and per-call budgets](phase-3/P3-03-workers-limit-presets-and-per-call-budgets.md) | done |
+| [P3-04: Rate limiting on Workers](phase-3/P3-04-rate-limiting-on-workers.md) | done |
+| [P3-05: Cloudflare setup script](phase-3/P3-05-cloudflare-setup-script.md) | done |
+| [P3-06: Worker test suite (workerd)](phase-3/P3-06-worker-test-suite-workerd.md) | done |
+| [P3-07: Cloudflare docs (deploy, limits, costs, custom domain)](phase-3/P3-07-cloudflare-docs-deploy-limits-costs-custom-domain.md) | done |
+| [P3-08: Scheduled jobs: audit purge and key rotation on D1](phase-3/P3-08-scheduled-jobs-audit-purge-and-key-rotation.md) | done |
+| [P3-09: CPU benchmark and cost check](phase-3/P3-09-cpu-benchmark-and-cost-check.md) | done |
+| [P3-10: Self-hosted to Worker migration](phase-3/P3-10-self-hosted-to-worker-migration.md) | done |
+| [P3-11: Optional exact limiter on a Durable Object](phase-3/P3-11-optional-exact-limiter-on-a-durable-object.md) | done |
+| [P3-12: Phase 3 review and staging verification](phase-3/P3-12-phase-3-review-and-staging-verification.md) | doing |
+| [P3-13: CPU per call on Workers](phase-3/P3-13-cpu-per-call-on-workers.md) | done |
+| [P3-14: Further CPU reduction per call](phase-3/P3-14-further-cpu-reduction.md) | todo |
 | [P4-01: Identity providers and owner bootstrap](phase-4/P4-01-identity-providers-and-owner-bootstrap.md) | done |
 | [P4-02: Admin sessions, roles, CSRF and re-authentication](phase-4/P4-02-admin-sessions-roles-csrf-and-re-authentication.md) | done |
 | [P4-03: Admin UI scaffold](phase-4/P4-03-admin-ui-scaffold.md) | done |
@@ -81,19 +83,19 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P6-15: MCP prompts (workflows)](phase-6/P6-15-mcp-prompts-workflows.md) | done |
 | [P6-16: MCP resources](phase-6/P6-16-mcp-resources.md) | done |
 | [P6-17: Cost accounting and composite grants](phase-6/P6-17-cost-accounting-and-composite-grants.md) | done |
-| [P6-18: LLM tool evals and description tuning](phase-6/P6-18-llm-tool-evals-and-description-tuning.md) | todo |
+| [P6-18: LLM tool evals and description tuning](phase-6/P6-18-llm-tool-evals-and-description-tuning.md) | done |
 | [P6-19: Consistency pass](phase-6/P6-19-consistency-pass.md) | done |
-| [P6-20: Phase 6 review and live verification](phase-6/P6-20-phase-6-review-and-live-verification.md) | todo |
-| [P7-01: ADR: opt-in writes](phase-7/P7-01-adr-opt-in-writes.md) | todo |
-| [P7-02: Write framework](phase-7/P7-02-write-framework.md) | todo |
-| [P7-03: Human approval: elicitation and out-of-band page](phase-7/P7-03-human-approval-elicitation-and-out-of-band.md) | todo |
-| [P7-04: Deployment-wide write limiter](phase-7/P7-04-deployment-wide-write-limiter.md) | todo |
-| [P7-05: OAuth write scope](phase-7/P7-05-oauth-write-scope.md) | todo |
-| [P7-06: Writes wave 1: order flow](phase-7/P7-06-writes-wave-1-order-flow.md) | todo |
-| [P7-07: Writes wave 2: messages and incidents](phase-7/P7-07-writes-wave-2-messages-and-incidents.md) | todo |
-| [P7-08: Writes wave 3: one offer's price or stock](phase-7/P7-08-writes-wave-3-one-offers-price-or.md) | todo |
-| [P7-09: Write verification on a writable instance](phase-7/P7-09-write-verification-on-a-writable-instance.md) | todo |
-| [P7-10: Write docs, threat model and Phase 7 review](phase-7/P7-10-write-docs-threat-model-and-phase-7.md) | todo |
+| [P6-20: Phase 6 review and live verification](phase-6/P6-20-phase-6-review-and-live-verification.md) | doing |
+| [P7-01: ADR: opt-in writes](phase-7/P7-01-adr-opt-in-writes.md) | done |
+| [P7-02: Write framework](phase-7/P7-02-write-framework.md) | done |
+| [P7-03: Human approval: elicitation and out-of-band page](phase-7/P7-03-human-approval-elicitation-and-out-of-band.md) | done |
+| [P7-04: Deployment-wide write limiter](phase-7/P7-04-deployment-wide-write-limiter.md) | done |
+| [P7-05: OAuth write scope](phase-7/P7-05-oauth-write-scope.md) | done |
+| [P7-06: Writes wave 1: order flow](phase-7/P7-06-writes-wave-1-order-flow.md) | done |
+| [P7-07: Writes wave 2: messages and incidents](phase-7/P7-07-writes-wave-2-messages-and-incidents.md) | done |
+| [P7-08: Writes wave 3: one offer's price or stock](phase-7/P7-08-writes-wave-3-one-offers-price-or.md) | done |
+| [P7-09: Write verification on a writable instance](phase-7/P7-09-write-verification-on-a-writable-instance.md) | blocked |
+| [P7-10: Write docs, threat model and Phase 7 review](phase-7/P7-10-write-docs-threat-model-and-phase-7.md) | doing |
 | [P8-01: Query cache](phase-8/P8-01-query-cache.md) | done |
 | [P8-02: Deep links to the Mirakl back office](phase-8/P8-02-deep-links-to-the-mirakl-back-office.md) | doing |
 | [P8-03: MCP Apps views](phase-8/P8-03-mcp-apps-views.md) | done |
@@ -105,7 +107,7 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P8-09: Per-grant quotas and usage](phase-8/P8-09-per-grant-quotas-and-usage.md) | done |
 | [P8-10: MCP Tasks for long-running work](phase-8/P8-10-mcp-tasks-for-long-running-work.md) | doing |
 | [P8-11: Lazy auth and public tool catalogue](phase-8/P8-11-lazy-auth-and-public-tool-catalogue.md) | done |
-| [P8-12: Phase 8 review](phase-8/P8-12-phase-8-review.md) | doing |
+| [P8-12: Phase 8 review](phase-8/P8-12-phase-8-review.md) | done |
 | [P9-01: Threat model final review, evidence map and fuzzing](phase-9/P9-01-threat-model-final-review-evidence-map-and.md) | todo |
 | [P9-02: External security review](phase-9/P9-02-external-security-review.md) | todo |
 | [P9-03: Performance and cost review](phase-9/P9-03-performance-and-cost-review.md) | todo |
