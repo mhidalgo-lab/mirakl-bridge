@@ -3,10 +3,12 @@
 // shortened request chains: same answers and same requests as one by one, also when a request fails.
 import { describe, expect, it } from 'vitest';
 import { READ_TOOLS } from '../src/index.ts';
+import { updateOffers } from '../src/tools/writes/update-offers.ts';
 import {
   oauthConnection,
   operatorConnection,
   sellerConnection,
+  testContext,
   WorstCaseMirakl,
   type WorstCaseOptions,
   worstShopName,
@@ -231,4 +233,13 @@ describe('a failing request behaves as one by one', () => {
       expect(after.used).toBe(s.requests + 1);
     }
   });
+});
+
+it('worst case: update_offers plans 10 offers with 10 reads, one by one, and may send one write', async () => {
+  const upstream = new WorstCaseMirakl({ now: NOW, latencyMs: 2 });
+  const ctx = testContext({ fetch: upstream.fetch, now: NOW });
+  const offers = Array.from({ length: 10 }, (_, i) => ({ offer_id: 3001 + i, price: 11 }));
+  await updateOffers.write?.plan({ connection: 'seller', offers } as never, ctx);
+  expect([upstream.spans.length, upstream.depth]).toEqual([10, 10]);
+  expect(updateOffers.cost).toBe(11);
 });

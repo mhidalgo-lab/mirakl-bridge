@@ -13,10 +13,12 @@ export const REPORT_LINES = 600;
 export interface WorstCaseOptions {
   /** The time the dates of the rows are relative to. */
   readonly now: number;
+  /** false: answer as FakeMirakl does, only record the requests. */
+  readonly pages?: boolean;
+  /** The latency to start with; see {@link WorstCaseMirakl.latencyMs}. */
+  readonly latencyMs?: number;
   /** Answer 429 (`Retry-After: 0`) to the first attempt of every URL. */
   readonly rateLimit?: boolean;
-  /** Milliseconds each answer takes, so that requests sent side by side overlap. */
-  readonly latencyMs?: number;
   /** Answer this status to every request whose path (without /api) matches. */
   readonly fail?: { readonly path: RegExp; readonly status: number };
 }
@@ -36,12 +38,15 @@ export class WorstCaseMirakl {
   readonly fake: FakeMirakl;
   /** API requests in the order sent, each with the ticks at which it started and ended. */
   readonly spans: Array<{ url: string; path: string; status: number; start: number; end: number }> = [];
+  /** Milliseconds each answer takes, so that requests sent side by side overlap. */
+  latencyMs: number;
   readonly #options: WorstCaseOptions;
   readonly #limited = new Set<string>();
   #tick = 0;
 
   constructor(options: WorstCaseOptions, fake: FakeMirakl = new FakeMirakl()) {
     this.#options = options;
+    this.latencyMs = options.latencyMs ?? 0;
     this.fake = fake;
   }
 
@@ -75,8 +80,7 @@ export class WorstCaseMirakl {
     const path = url.pathname.replace(/^\/api/, '');
     const span = { url: input, path, status: 0, start: ++this.#tick, end: Number.POSITIVE_INFINITY };
     this.spans.push(span);
-    const latency = this.#options.latencyMs ?? 0;
-    if (latency > 0) await new Promise((resolve) => setTimeout(resolve, latency));
+    if (this.latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, this.latencyMs));
     const answer = this.#answer(input, path, url.searchParams, init, real);
     span.status = answer.status;
     span.end = ++this.#tick;
@@ -92,10 +96,21 @@ export class WorstCaseMirakl {
       this.#limited.add(input);
       return new Response('slow down', { status: 429, headers: { 'retry-after': '0' } });
     }
-    return this.#page(path, q) ?? real;
+    return (this.#options.pages === false ? undefined : this.#page(path, q)) ?? real;
   }
 
   #page(path: string, q: URLSearchParams): Response | undefined {
+    const offer = /^\/offers\/(\d+)$/.exec(path)?.[1];
+    if (offer !== undefined)
+      return json({
+        offer_id: Number(offer),
+        shop_id: 2001,
+        shop_sku: `S-${offer}`,
+        product_sku: `PRD-${offer}`,
+        price: 10,
+        quantity: 3,
+        state_code: '11',
+      });
     const now = this.#options.now;
     const at = (hours: number): string => new Date(now + hours * HOUR).toISOString();
     const offset = Number(q.get('offset') ?? 0);
