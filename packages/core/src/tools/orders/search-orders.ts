@@ -108,6 +108,12 @@ export const searchOrders: ToolDefinition = defineTool({
       summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} order(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
       notes,
       format,
+      resume: {
+        rows,
+        at: (shown) => ({
+          nextCursor: encodeCursor(offset + read.indexOf(granted.rows[shown - 1]) + 1, page.size, binding),
+        }),
+      },
       blocks: [
         {
           source: 'orders',

@@ -144,6 +144,16 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
           : []),
       ],
       format,
+      resume: {
+        rows,
+        at: (shown) => ({
+          nextCursor: encodeCursor(
+            offset + read.indexOf(rows[shown - 1] as (typeof read)[number]) + 1,
+            page.size,
+            binding,
+          ),
+        }),
+      },
       blocks: [{ source: 'accounting documents', rows, columns: ACCOUNTING_COLUMNS }],
       structured: {
         connection: conn.name,

@@ -224,6 +224,7 @@ export const listOffers: ToolDefinition = defineTool({
         summary: `${rows.length}${total === undefined || total === rows.length ? '' : ` of ${total}`} offer(s) on ${where(conn)}${nextCursor === undefined ? '' : '; more pages exist'}.`,
         notes: rows.length === 0 && cursor === undefined ? ['This shop has no offers.'] : notes,
         format,
+        resume: { rows, at: (shown) => ({ nextCursor: encodeCursor(offset + shown, limit, binding) }) },
         blocks: [{ source: 'offers', rows, columns: COLUMNS }],
         structured: {
           connection: conn.name,
@@ -325,6 +326,10 @@ export const listOffers: ToolDefinition = defineTool({
       summary: `${rows.length} of ${matched.length} offer(s) changed since ${args.updated_from} on ${where(conn)}${narrowed ? '' : `; ${all.length} row(s) read`}${nextCursor === undefined ? '' : '; more pages exist'}.`,
       notes,
       format,
+      resume: {
+        rows,
+        at: (shown) => ({ rowsShown: shown, nextCursor: encodeCursor(offset + shown, limit, binding) }),
+      },
       blocks: [{ source: 'offers', rows, columns: COLUMNS }],
       structured: {
         connection: conn.name,

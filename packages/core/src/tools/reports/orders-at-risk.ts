@@ -352,6 +352,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
         : `${lowerBound ? 'At least ' : ''}${distinct} distinct order(s) at risk on ${where(conn)}${text === '' ? '' : `: ${text}`}${nextCursor === undefined ? '' : '; more rows on the next page'}.`,
       notes,
       format,
+      resume: { rows: page, at: (shown) => ({ nextCursor: encodeCursor(offset + shown, limit, binding) }) },
       blocks: [
         {
           source: 'coverage',

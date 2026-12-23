@@ -152,6 +152,8 @@ export const listProductImports: ToolDefinition = defineTool({
     let rows: Array<Record<string, unknown>> = [];
     let total: number | undefined;
     let nextCursor: string | undefined;
+    // Where a cursor goes on inside this page, when not all of its rows can be shown.
+    let cursorAfter: ((shown: number) => string) | undefined;
     if (kind === 'products') {
       const { data } = await callMirakl(ctx, conn, PRODUCT_IMPORTS, {
         query: { status: args.status, shop_id: shopId, last_request_date: args.updated_from },
@@ -163,17 +165,29 @@ export const listProductImports: ToolDefinition = defineTool({
       const { cursor, format: _f, ...question } = args;
       const binding = bindingHash({ tool: 'list_product_imports', connection: conn.name, ...question });
       const page = cursor === undefined ? undefined : decodeCursor(cursor, binding);
+      const pageToken = typeof page?.page === 'string' ? page.page : undefined;
+      const skip = page?.skip ?? 0;
       try {
         const { data } = await callMirakl(ctx, conn, kind === 'offers' ? OFFER_IMPORTS : PRICE_IMPORTS, {
           query: {
             status: args.status,
             shop_id: shopId,
             start_date: args.updated_from,
-            page_token: typeof page?.page === 'string' ? page.page : undefined,
+            page_token: pageToken,
           },
         });
         const body = obj(data);
-        rows = arr(body['data']).map((t) => importRow(kind, t));
+        const all = arr(body['data'])
+          .map((t) => importRow(kind, t))
+          .slice(skip);
+        rows = all;
+        cursorAfter = (shown) =>
+          encodeCursor(
+            pageToken,
+            Math.max(1, all.length),
+            binding,
+            skip + all.indexOf(rows[shown - 1] as (typeof all)[number]) + 1,
+          );
         const token = str(body['next_page_token']);
         if (token !== undefined && token.length <= 512 && /^[\x21-\x7e]+$/.test(token))
           nextCursor = encodeCursor(token, Math.max(1, rows.length), binding);
@@ -201,6 +215,9 @@ export const listProductImports: ToolDefinition = defineTool({
       summary: `${rows.length}${total === undefined || total === rows.length ? '' : ` of ${total}`} ${label} import(s), ${failed} failed, on ${where(conn)}${nextCursor === undefined ? '' : '; more pages exist'}.`,
       notes,
       format: args.format,
+      ...(cursorAfter === undefined
+        ? {}
+        : { resume: { rows, at: (shown: number) => ({ nextCursor: cursorAfter(shown) }) } }),
       blocks: [{ source: `${label} imports`, rows, columns: LIST_COLUMNS }],
       structured: {
         connection: conn.name,

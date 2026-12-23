@@ -167,17 +167,20 @@ export const listThreads: ToolDefinition = defineTool({
     const entityId = args.order_id ?? (args.offer_id === undefined ? undefined : String(args.offer_id));
     const { cursor, format, ...question } = args;
     const binding = bindingHash({ tool: 'list_threads', connection: conn.name, ...question });
-    const pageToken = cursor === undefined ? undefined : decodeCursor(cursor, binding).page;
+    const from = cursor === undefined ? undefined : decodeCursor(cursor, binding);
+    const pageToken = typeof from?.page === 'string' ? from.page : undefined;
+    // A cursor may point inside a page: an answer that could not show all of it goes on there.
+    const skip = from?.skip ?? 0;
     const { data } = await callMirakl(ctx, conn, THREADS, {
       query: {
         entity_type: wanted === undefined ? undefined : ENTITY_TYPES[wanted],
         entity_id: entityId === undefined ? undefined : [entityId],
         updated_since: args.updated_from,
-        page_token: typeof pageToken === 'string' ? pageToken : undefined,
+        page_token: pageToken,
       },
     });
     const body = obj(data);
-    const page = arr(body['data']).map(obj);
+    const page = arr(body['data']).map(obj).slice(skip);
     const kept =
       args.needs_reply === true
         ? page.filter((t) => hasText(obj(t['metadata'])['shop_reply_needed_since']))
@@ -218,6 +221,17 @@ export const listThreads: ToolDefinition = defineTool({
       summary: `${rows.length} thread(s) on ${where(conn)}${nextCursor === undefined ? '' : ', more on the next page'}.`,
       notes,
       format,
+      resume: {
+        rows,
+        at: (shown) => ({
+          nextCursor: encodeCursor(
+            pageToken,
+            1,
+            binding,
+            skip + page.indexOf(kept[shown - 1] as (typeof page)[number]) + 1,
+          ),
+        }),
+      },
       blocks: [{ source: 'threads', rows, columns: THREAD_COLUMNS }],
       structured: {
         connection: conn.name,

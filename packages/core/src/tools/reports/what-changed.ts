@@ -453,6 +453,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       summary: `Changes since ${args.updated_from} on ${where(conn)}: ${sentence === '' ? 'nothing could be read' : sentence}${nextCursor === undefined ? '' : '; more rows on the next page'}.`,
       notes,
       format,
+      resume: { rows: page, at: (shown) => ({ nextCursor: encodeCursor(offset + shown, limit, binding) }) },
       blocks: [
         {
           source: 'coverage',

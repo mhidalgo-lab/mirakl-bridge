@@ -71,6 +71,16 @@ export const listShops: ToolDefinition = defineTool({
         ...(rows.length === 0 && cursor === undefined ? ['No shops match these filters.'] : []),
       ],
       format,
+      resume: {
+        rows,
+        at: (shown) => ({
+          nextCursor: encodeCursor(
+            offset + read.indexOf(rows[shown - 1] as (typeof read)[number]) + 1,
+            page.size,
+            binding,
+          ),
+        }),
+      },
       blocks: [{ source: 'shops', rows, columns: SHOP_COLUMNS }],
       structured: {
         connection: conn.name,

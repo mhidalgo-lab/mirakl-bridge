@@ -53,6 +53,7 @@ export const listShipments: ToolDefinition = defineTool({
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'list_shipments', connection: conn.name, ...question });
     const page = cursor === undefined ? { page: undefined, size: limit } : decodeCursor(cursor, binding);
+    const skip = 'skip' in page ? (page.skip ?? 0) : 0;
     // An instance without the multi-shipment API (or a credential not allowed to use it) answers 404 or 403: the
     // answer says so, as list_returns does, instead of failing.
     let data: unknown;
@@ -79,7 +80,8 @@ export const listShipments: ToolDefinition = defineTool({
       unavailable = true;
     }
     const body = obj(data);
-    const rows = arr(body['data']).map(shipmentRow);
+    // A cursor may point inside a page: an answer that could not show all of it goes on there.
+    const rows = arr(body['data']).map(shipmentRow).slice(skip);
     const token = str(body['next_page_token']);
     const nextCursor =
       token !== undefined && token.length <= 512 && /^[\x21-\x7e]+$/.test(token)
@@ -95,6 +97,17 @@ export const listShipments: ToolDefinition = defineTool({
           ? ['No shipments match. Widen the dates or remove a state filter.']
           : [],
       format,
+      resume: {
+        rows,
+        at: (shown) => ({
+          nextCursor: encodeCursor(
+            typeof page.page === 'string' ? page.page : undefined,
+            page.size,
+            binding,
+            skip + shown,
+          ),
+        }),
+      },
       blocks: [{ source: 'shipments', rows, columns: SHIPMENT_COLUMNS }],
       structured: {
         connection: conn.name,
