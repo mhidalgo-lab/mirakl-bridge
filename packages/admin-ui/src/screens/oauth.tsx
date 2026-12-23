@@ -76,6 +76,8 @@ export function oauthClientLabel(c: {
 // Consent
 
 export interface ConsentPageProps {
+  /** The longest the approval can last, in days (the device's lifetime). */
+  readonly days: number;
   readonly client: {
     readonly name?: string;
     readonly verified: { readonly kind: 'cimd'; readonly host: string } | { readonly kind: 'dcr' };
@@ -172,6 +174,7 @@ export function ConsentPage(props: ConsentPageProps): JSX.Element {
         ]}
       />
       <p>It can do everything your access to this workspace allows, until you revoke it in your account.</p>
+      <p>The connection lasts at most {props.days} days. After that you approve it again.</p>
       <Form action={props.form.action} csrf={props.form.csrf} label="Your decision">
         <input type="hidden" name={REQUEST_FIELD} value={props.form.request} />
         {props.offerWrites === true ? (

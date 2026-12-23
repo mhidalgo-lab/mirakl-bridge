@@ -354,6 +354,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         now,
       );
       const props: ConsentPageProps = {
+        days: OAUTH_DEVICE_TTL_MS / (24 * 60 * 60_000),
         client: {
           ...(client.name === undefined ? {} : { name: client.name }),
           verified:
