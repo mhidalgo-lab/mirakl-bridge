@@ -1,7 +1,7 @@
 ---
 id: P9-04
 title: Documentation site
-status: doing
+status: done
 priority: medium
 depends: [P8-12]
 adr: []
@@ -13,7 +13,7 @@ adr: []
 
 ## Acceptance
 
-- [ ] Built and checked in CI
+- [x] Built and checked in CI
 
 ## Done
 
@@ -32,10 +32,11 @@ adr: []
   spans, "newer than the release", upload order and file anchors fixed, with tests in `site/test/review.test.ts`.
 - A planted contrast failure (grey paragraph text) was caught: axe `color-contrast` failed `pnpm site:check`.
 
+- Built and checked in CI on pull request 78, then published from `main` the same day. The landing page and a guide, a
+  tool, a command and the security page answered 200; an unknown address answered 404.
+
 ## Open
 
-- "Built and checked in CI": the workflow has not run yet. It needs a push.
-- Publishing: GitHub Pages has to be set to "GitHub Actions" in the repository settings.
 - The search dialog of VitePress fails two axe rules, skipped for the dialog only (docs/dev/site.md).
 - The generator is a pre-release; move to 2.0.0 when it is out.
 - Command pages are marked all at once when the code behind the command line changed; the release's help is not

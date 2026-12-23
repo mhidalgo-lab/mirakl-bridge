@@ -46,7 +46,7 @@ To finish, once bridge-release has a tagged version with backports:
 1. `.github/workflows/release.yml`: move the pin to that version and set
    `branches: [main, 'release/*'] # release/*: backports`. Do not add the branch before the pin moves.
 2. `.github/workflows/docker.yml`: move the `build.yml` pin to the same commit.
-3. Owner: add `release/*` to the deployment branches of the `release` environment, and protect `release/*`. On
-   2026-12-23 `main` has no branch protection and the repository has no ruleset.
+3. Owner: add `release/*` to the deployment branches of the `release` environment, and protect `release/*`. The
+   ruleset of 2026-12-23 covers `main` only.
 4. Run a backport through the real workflow, then tick the box.
 5. Once a release has the tarball SBOM attestation (added by the same shared change), add its command to the guide.

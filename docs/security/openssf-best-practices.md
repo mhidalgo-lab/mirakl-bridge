@@ -19,11 +19,11 @@ same change works once it is on `main`.
 Private vulnerability reporting was off when this was first checked. The owner turned it on the same day
 (`gh api repos/mhidalgo-lab/mirakl-bridge/private-vulnerability-reporting` answered `{"enabled":true}`).
 
-## Repository settings decided
+## Repository settings
 
-A ruleset for `main`, decided by the owner and **not yet active** (it is added after the Phase 9 merges): no force
-push or deletion, a pull request with 0 approvals, the CI and Security checks required, admins may bypass on pull
-requests. No passing criterion depends on it.
+A ruleset for `main`, decided by the owner and active since 2026-12-23: no force push or deletion, a pull request with
+0 approvals, the CI and Security checks required, admins may bypass on pull requests. No passing criterion depends on
+it.
 
 ## Basics
 

@@ -53,9 +53,9 @@ ASVS 5.0 L2 rows mapped; OpenSSF badge; Scorecard items fixed.
 ## Open (owner decisions and settings)
 
 - Private vulnerability reporting: on since 2026-12-23 (it was off).
-- Branch ruleset on `main`, agreed by the owner, to be added after the Phase 9 merges (not active yet): no force push
-  or deletion, pull request with 0 approvals, CI and Security checks required, admin bypass on pull requests. Before
-  adding it, confirm that the release version pull request gets the checks, or it can only merge by bypass.
+- Branch ruleset on `main`: active since 2026-12-23. No force push or deletion, pull request with 0 approvals, CI and
+  Security checks required, admin bypass on pull requests. The release version pull request gets those checks (seen on
+  pull request 75).
   `Code-Review` and the higher `Branch-Protection` tiers stay unmet with one maintainer.
 - Release immutability (Settings, General, Releases): protects published assets and tags. Confirm first that the
   shared release workflow attaches every asset before it publishes.
