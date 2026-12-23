@@ -865,9 +865,11 @@ gh attestation verify oci://ghcr.io/mhidalgo-lab/mirakl-bridge:<version> --repo 
 
 Images up to 0.8.0 are `linux/amd64` only and were signed by this repository's own workflow: verify them with
 `--certificate-identity https://github.com/mhidalgo-lab/mirakl-bridge/.github/workflows/docker.yml@refs/heads/main`
-instead of the last two `cosign` options. There is no image for 0.6.0 and 0.7.0.
+instead of the last two `cosign` options, and skip `gh attestation verify` (they have no GitHub attestation). There is
+no image for 0.1.0, 0.2.0, 0.6.0 or 0.7.0.
 
-Pin the digest (`...mirakl-bridge@sha256:...`) in production.
+Pin the digest (`...mirakl-bridge@sha256:...`) in production. Every check, including the SBOM and the npm package, is
+in [verify a release](verify-release.md).
 
 ## Settings reference
 
