@@ -4,7 +4,7 @@ title: Performance and cost review
 status: done
 priority: medium
 depends: [P8-12]
-adr: []
+adr: ["0037"]
 ---
 
 ## Scope
@@ -29,11 +29,17 @@ Worst-case fixtures with paging for composites; longest request chains shortened
 - Fixed on the way: `report_import_triage` did not say it cut a long error report; `report_what_changed` did not say it
   listed only 100 of the changed shops.
 
+- After two reviews: a read held back after a sibling's 429 is run again only when it had sent nothing; a cached answer
+  is no proof of the credential; a team server's report leaves one shared slot free; the reads ahead are bounded to
+  24 MiB of responses; import triage declares a cost of 7.
+- `structuredContent` holds the same rows as the text, with `truncated` and cursors that lose no row (ADR-0037).
+
 ## Open
 
 - P3-14 stays open. A short Node profile showed CPU spread over the profiler itself, core, SQLite, the MCP SDK and
   zod: no clear safe win.
-- `report_import_triage` declares a cost of 8; without retries it makes at most 7 requests.
-- `maxOutputRows` caps the text of an answer, not `structuredContent.items`: import triage returns 200 rows there.
+- For the tools without a cursor, `structuredContent` rows beyond the cap are reached only with a narrower call
+  (ADR-0037).
+- The heap a report holds depends on the shape of the bodies; the 24 MiB bound is on response bytes, per call.
 - Not measured: a deployed Worker (the staging figures are from P3-09 and P3-13), a real marketplace, CPU and D1
   queries with 429, `update_offers` and the other write tools, `list_accounting_documents`.
