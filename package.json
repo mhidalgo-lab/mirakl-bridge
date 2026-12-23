@@ -35,7 +35,9 @@
     "ui:assets": "node scripts/gen-admin-assets.ts",
     "views:assets": "node scripts/gen-view-assets.ts",
     "e2e": "node e2e/stack.ts",
-    "e2e:screenshots": "node e2e/stack.ts --screenshots"
+    "e2e:screenshots": "node e2e/stack.ts --screenshots",
+    "site:build": "pnpm --filter @mirakl-bridge/site run build",
+    "site:check": "pnpm --filter @mirakl-bridge/site run check"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "1.20.0",

@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The default theme, restrained: system fonts, one blue, and text colours that reach WCAG AA in both themes. */
+:root {
+  --vp-font-family-base: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --vp-font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --vp-c-brand-1: #1d4ed8;
+  --vp-c-brand-2: #1e40af;
+  --vp-c-brand-3: #1d4ed8;
+  --vp-c-text-2: #3c3c43;
+  --vp-c-text-3: #5c5c66;
+}
+
+.dark {
+  --vp-c-brand-1: #93b4ff;
+  --vp-c-brand-2: #b4caff;
+  --vp-c-brand-3: #2f5bd0;
+  --vp-c-text-2: #c7c7cf;
+  --vp-c-text-3: #a9a9b3;
+}
+
+/* Links in running text are told apart by more than their colour. */
+.vp-doc a {
+  text-decoration: underline;
+}
+
+/* The last column of a table is its prose: on a phone the table scrolls instead of squeezing it to one word. */
+.vp-doc td:last-child {
+  min-width: 14rem;
+}
+
+/* A long value in a middle column (a URL, a list of groups) must not push the prose out of sight. The first column
+   holds names, which stay whole. */
+.vp-doc td:not(:first-child) code {
+  overflow-wrap: anywhere;
+}
