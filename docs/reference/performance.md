@@ -21,7 +21,7 @@ CPU. The tables between "Measured" and "How it was measured" are written by `scr
 
 <!-- measured:start -->
 
-Measured 2026-12-23, version 0.8.1 at commit 18cfb1b, Node 24.16.0, 3 x Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz, 12 GiB, linux. CPU: 2 run(s) of `bench/workerd.ts` over every case (median, lowest-highest).
+Measured 2026-12-23, version 0.8.1 at commit 2a1f06e, Node 24.16.0, 3 x Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz, 12 GiB, linux. CPU: 2 run(s) of `bench/workerd.ts` over every case (median, lowest-highest).
 
 | Tool | Declared cost | Requests, typical / worst | Chain, one by one -> now | D1 queries | workerd CPU ms |
 |---|---|---|---|---|---|
@@ -45,11 +45,11 @@ Measured 2026-12-23, version 0.8.1 at commit 18cfb1b, Node 24.16.0, 3 x Intel(R)
 | `list_threads` | 1 | 1 | 1 -> 1 | 11 | 21.5 (21-22) |
 | `get_thread` | 1 | 1 | 1 -> 1 | 11 | 19.5 (19-20) |
 | `list_accounting_documents` | 3 | not measured | | | |
-| `report_shop_health` (worst by name) | 8 | 6 / 8 | 6 -> 4 / 8 -> 6 | 41 / 53 | 66 (63-69) / 74.5 (69-80) |
-| `report_shop_health` (worst ranking) | 8 | - / 6 | - / 6 -> 4 | - / 41 | - / 65 (65-65) |
-| `report_import_triage` | 7 | 2 / 7 | 2 -> 2 / 7 -> 5 | 17 / 47 | 30 (28-32) / 83.5 (81-86) |
-| `report_orders_at_risk` | 4 | 4 / 4 | 4 -> 3 / 4 -> 3 | 29 / 29 | 44.5 (44-45) / 52 (51-53) |
-| `report_what_changed` | 6 | 6 / 6 | 6 -> 4 / 6 -> 4 | 41 / 41 | 55.5 (55-56) / 63 (60-66) |
+| `report_shop_health` (worst by name) | 8 | 6 / 8 | 6 -> 6 / 8 -> 8 | 41 / 53 | 66 (63-69) / 74.5 (69-80) |
+| `report_shop_health` (worst ranking) | 8 | - / 6 | - / 6 -> 6 | - / 41 | - / 65 (65-65) |
+| `report_import_triage` | 7 | 2 / 7 | 2 -> 2 / 7 -> 7 | 17 / 47 | 30 (28-32) / 83.5 (81-86) |
+| `report_orders_at_risk` | 4 | 4 / 4 | 4 -> 4 / 4 -> 4 | 29 / 29 | 44.5 (44-45) / 52 (51-53) |
+| `report_what_changed` | 6 | 6 / 6 | 6 -> 6 / 6 -> 6 | 41 / 41 | 55.5 (55-56) / 63 (60-66) |
 | `confirm_order_shipment` | 3 | not measured | | | |
 | `reply_to_thread` | 2 | not measured | | | |
 | `open_order_incident` | 4 | not measured | | | |
@@ -59,6 +59,10 @@ Measured 2026-12-23, version 0.8.1 at commit 18cfb1b, Node 24.16.0, 3 x Intel(R)
 | `update_order_tracking` | 3 | not measured | | | |
 
 <!-- measured:end -->
+
+The CPU column is from two runs at commit 18cfb1b, before a Worker's reports read one at a time at the default response
+cap. That changes their chain, not their requests or the work on each answer; the CPU was not measured again with it.
+Later runs on a busier machine were several times higher for tools that had not changed, and are not used.
 
 ## How it was measured
 
