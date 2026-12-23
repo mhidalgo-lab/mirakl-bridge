@@ -261,3 +261,9 @@ an emoji sequence, the three flags written with tag characters (England, Scotlan
 Arabic-script letters (Persian, Urdu) and U+200C or U+200D next to an Indic virama. Variation selectors of CJK
 ideographs and of Mongolian are not kept: a glyph variant chosen with one is shown in its default form and cannot be
 sent by a write.
+
+An approval also writes out, and a write also refuses, what has no settled look: other format characters (such as the
+Arabic number sign U+0600), private-use characters, unassigned code points and noncharacters. Text read from Mirakl
+keeps them. Which code points are unassigned follows the Unicode version of the runtime (Node or the Worker), so a very
+new emoji can be refused until the runtime knows it. Every string argument of a write tool is checked, so an id or a
+tracking number that contains a look-alike of the `untrusted-data` marker is refused too.

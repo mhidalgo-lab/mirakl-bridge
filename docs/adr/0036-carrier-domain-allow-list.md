@@ -12,7 +12,7 @@ only their own reading of the address to stop it (THREAT_MODEL T77).
 ## Decision
 
 **What an address may look like, always.** Printable ASCII without the backslash, `https`, and the authority as typed
-is the host the URL parser finds (upper or lower case). So a host in another script has to be written in its punycode
+is the host the URL parser finds (upper or lower case). An IP address is not a host here. So a host in another script has to be written in its punycode
 form, and user names, percent-encoded hosts and numbers that read as another address are refused. This narrows what the
 tool accepts.
 

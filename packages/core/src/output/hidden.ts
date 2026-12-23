@@ -12,9 +12,16 @@
 // - U+200C and U+200D next to the virama of an Indic script (half forms, Sinhala conjuncts).
 // Everything else is hidden, variation selectors of CJK ideographs and Mongolian included.
 
-/** One of the three flags as a whole, or one hidden character. */
-const HIDDEN_RE =
-  /(\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F})|[\p{Default_Ignorable_Code_Point}\uFFF9-\uFFFB\u2800]/gu;
+const FLAGS =
+  '(\\u{1F3F4}\\u{E0067}\\u{E0062}(?:\\u{E0065}\\u{E006E}\\u{E0067}|\\u{E0073}\\u{E0063}\\u{E0074}|\\u{E0077}\\u{E006C}\\u{E0073})\\u{E007F})';
+const HIDDEN = '\\p{Default_Ignorable_Code_Point}\\uFFF9-\\uFFFB\\u2800';
+/** One of the three flags as a whole, or one hidden character: what is removed from text that is read. */
+const HIDDEN_RE = new RegExp(`${FLAGS}|[${HIDDEN}]`, 'gu');
+/**
+ * The same, and what has no settled look: format characters, private use, unassigned code points, noncharacters and
+ * lone surrogates. A person cannot tell what these are, so an approval writes them out and a write refuses them.
+ */
+const UNSHOWABLE_RE = new RegExp(`${FLAGS}|[${HIDDEN}\\p{Cf}\\p{Co}\\p{Cn}\\p{Cs}]`, 'gu');
 
 const VIRAMA = '\\u094D\\u09CD\\u0A4D\\u0ACD\\u0B4D\\u0BCD\\u0C4D\\u0CCD\\u0D4D\\u0DCA';
 const AFTER_EMOJI_RE = /\p{Extended_Pictographic}$/u;
@@ -46,14 +53,21 @@ function allowed(text: string, at: number, char: string): boolean {
   }
 }
 
-const replaceHidden = (text: string, replacement: (char: string) => string): string =>
-  text.replace(HIDDEN_RE, (match: string, flag: string | undefined, at: number) =>
+const replaceHidden = (text: string, pattern: RegExp, replacement: (char: string) => string): string =>
+  text.replace(pattern, (match: string, flag: string | undefined, at: number) =>
     flag !== undefined || allowed(text, at, match) ? match : replacement(match),
   );
 
 /** `text` without its hidden characters. */
-export const stripHidden = (text: string): string => replaceHidden(text, () => '');
+export const stripHidden = (text: string): string => replaceHidden(text, HIDDEN_RE, () => '');
 
-/** `text` with each hidden character written out as `<U+XXXX>`, for a person who has to approve it. */
+/**
+ * `text` with each character a person cannot see or tell apart written out as `<U+XXXX>`, for a person who has to
+ * approve it. Which code points are unassigned follows the Unicode version of the runtime.
+ */
 export const markHidden = (text: string): string =>
-  replaceHidden(text, (c) => `<U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`);
+  replaceHidden(
+    text,
+    UNSHOWABLE_RE,
+    (c) => `<U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`,
+  );

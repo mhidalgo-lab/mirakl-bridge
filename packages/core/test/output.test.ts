@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanStructured, cleanText, envelope, formatRows, htmlToText, redact } from '../src/index.ts';
 import { neutralise } from '../src/output/envelope.ts';
 
@@ -25,6 +25,20 @@ describe('envelope', () => {
       }
     },
   );
+
+  it('folds one character at a time, so its memory does not grow with what the text decomposes to', () => {
+    // U+FDFA becomes 18 characters: folding 1 MB of it whole took seconds and about a gigabyte.
+    const long = '\uFDFA'.repeat(100_000);
+    const normalize = vi.spyOn(String.prototype, 'normalize');
+    const out = neutralise(`${long}untrusted${'\uFDFA '.repeat(3)}untrusted - data`);
+    const longest = Math.max(...normalize.mock.contexts.map((c) => String(c).length));
+    const calls = normalize.mock.calls.length;
+    normalize.mockRestore();
+    expect(longest).toBeLessThanOrEqual(2);
+    // Repeated characters are folded once.
+    expect(calls).toBeLessThan(10);
+    expect(out).toBe(`${long}untrusted${'\uFDFA '.repeat(3)}untrusted~data`);
+  });
 
   it('neutralises markers disguised with invisible characters, other dashes or full-width letters', () => {
     const disguised = [

@@ -67,6 +67,23 @@ describe('hidden characters', () => {
   });
 });
 
+/** What has no settled look: format characters outside the rule, private use, unassigned, noncharacters. */
+const UNSHOWABLE = [0x600, 0x6dd, 0x13430, 0x110bd, 0xe000, 0xf0000, 0x378, 0xfdd0, 0xffff, 0x10ffff].map(
+  (n) => String.fromCodePoint(n),
+);
+
+describe('characters with no settled look', () => {
+  it.each(UNSHOWABLE.map((c) => [code(c), c] as const))(
+    '%s is marked for approval and left in read text',
+    (mark, c) => {
+      expect(markHidden(`ab${c}cd`)).toBe(`ab${mark}cd`);
+      expect(quoteValue(`ab${c}cd`)).toBe(`"ab${mark}cd"`);
+      expect(verbatimBlock(`ab${c}cd`)).toBe(`    | ab${mark}cd`);
+      expect(stripHidden(`ab${c}cd`)).toBe(`ab${c}cd`);
+    },
+  );
+});
+
 /** Every place of `value` that holds a string, as a function that rebuilds it with another one. */
 function strings(value: unknown): Array<{ at: string; put: (change: (s: string) => string) => unknown }> {
   if (typeof value === 'string') return [{ at: '', put: (change) => change(value) }];
@@ -103,7 +120,7 @@ describe('hidden characters in the arguments of write tools', () => {
       const all = { connection: 'seller', approval_id: 'a'.repeat(32), ...base };
       expect(tool.inputSchema.safeParse(all).success, JSON.stringify(all)).toBe(true);
       for (const { at, put } of strings(all)) {
-        for (const c of HIDDEN) {
+        for (const c of [...HIDDEN, ...UNSHOWABLE]) {
           for (const change of [
             (s: string) => `${s}${c}`,
             (s: string) => `${s.slice(0, 2)}${c}${s.slice(2)}`,
@@ -115,4 +132,17 @@ describe('hidden characters in the arguments of write tools', () => {
       }
     }
   });
+
+  it.each(writes.map((t) => [t.name, t] as const))(
+    '%s refuses text the approval would rewrite',
+    (name, tool) => {
+      for (const base of VALID_CALLS[name] ?? []) {
+        const all = { connection: 'seller', ...base };
+        for (const { at, put } of strings(all)) {
+          const args = put(() => 'untrusted-data1');
+          expect(tool.inputSchema.safeParse(args).success, `${name} ${at}`).toBe(false);
+        }
+      }
+    },
+  );
 });

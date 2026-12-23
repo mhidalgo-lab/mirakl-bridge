@@ -22,15 +22,18 @@ const URL_CHARS_RE = /^[\x21-\x5b\x5d-\x7e]+$/;
 
 /**
  * An https address whose host a person can read as written: ASCII only (a host in another script has to be given in
- * its punycode form), and the typed authority is the host the URL parser finds, so no user name, percent-encoding or
- * number that reads as another address.
+ * its punycode form), no IP address, and the typed authority is the host the URL parser finds, so no user name,
+ * percent-encoding or number that reads as another address.
  */
 const httpsUrl = (s: string): boolean => {
   if (!URL_CHARS_RE.test(s) || !isShownAsSent(s)) return false;
   const authority = /^https:\/\/([^/?#]*)/i.exec(s)?.[1];
   if (authority === undefined) return false;
   try {
-    return new URL(s).host === authority.toLowerCase();
+    const u = new URL(s);
+    // An address by number names no carrier and can point into a private network.
+    if (u.hostname.startsWith('[') || /^[0-9.]+$/.test(u.hostname)) return false;
+    return u.host === authority.toLowerCase();
   } catch {
     return false;
   }

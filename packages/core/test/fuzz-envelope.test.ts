@@ -5,6 +5,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { cleanStructured, envelope, shapeResult } from '../src/index.ts';
+import { neutralise } from '../src/output/envelope.ts';
 import { fuzz, fuzzTimeout, hostileText } from './fuzz.ts';
 import { FakeMirakl, testContext } from './harness/index.ts';
 
@@ -76,6 +77,39 @@ describe('fuzz: the untrusted-data envelope', () => {
           expect(out.endsWith(`\n</untrusted-data id="${ID}">`)).toBe(true);
         }),
         fuzz(1500),
+      );
+    },
+    fuzzTimeout,
+  );
+
+  it(
+    'finds the same names in folded text as in plain text, whatever stands around them',
+    () => {
+      // A non-ASCII character in front sends the text the folding way; the ASCII way is the reference.
+      const piece = fc.constantFrom(
+        'u',
+        'n',
+        't',
+        'r',
+        's',
+        'e',
+        'd',
+        'a',
+        'U',
+        'untru',
+        'untrusted',
+        'data',
+        '-',
+        ' ',
+        '_',
+        'x',
+      );
+      fc.assert(
+        fc.property(fc.array(piece, { maxLength: 14 }), (parts) => {
+          const text = parts.join('');
+          expect(neutralise(`\u00e9${text}`)).toBe(`\u00e9${neutralise(text)}`);
+        }),
+        fuzz(3000),
       );
     },
     fuzzTimeout,

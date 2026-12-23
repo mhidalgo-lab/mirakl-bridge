@@ -316,6 +316,10 @@ describe('update_order_tracking', () => {
       'https:carrier.example/t',
       'https://carrier.example:443/t',
       'https://carrier.example/\u00e9',
+      'https://127.0.0.1/x',
+      'https://[::1]/x',
+      'https://10.0.0.1:8443/',
+      'https://8.8.8.8/x',
     ]) {
       const r = await s.call(named(url), TRACK);
       expect(r.text, JSON.stringify(url)).toContain('MB_INPUT_INVALID');
