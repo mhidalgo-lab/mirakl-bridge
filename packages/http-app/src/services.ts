@@ -38,7 +38,8 @@ export function createSharedServices(deps: AppDeps): SharedServices {
       : {}),
     limiters:
       deps.queueAcrossRequests === false ? UNQUEUED_LIMITERS : new LimiterPool(deps.config.concurrency),
-    callConcurrency: deps.config.concurrency,
+    // One slot of the shared limit is always left to other calls: a report never holds a whole credential (P9-03).
+    callConcurrency: Math.max(1, deps.config.concurrency - 1),
     metadataCache: new TtlCache<unknown>({ max: 500, ttlMs: 10 * 60_000, clock: deps.clock }),
     tokenCache: new TtlCache<string>({ max: 200, ttlMs: 60 * 60_000, clock: deps.clock }),
     upstreamGate: failClosed(

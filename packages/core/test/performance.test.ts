@@ -243,3 +243,14 @@ it('worst case: update_offers plans 10 offers with 10 reads, one by one, and may
   expect([upstream.spans.length, upstream.depth]).toEqual([10, 10]);
   expect(updateOffers.cost).toBe(11);
 });
+
+it('says how many shops were read, not how many fall in the window, of the total', async () => {
+  const upstream = new WorstCaseMirakl({ now: NOW });
+  const t = await connect(upstream.fake, undefined, { now: NOW, fetch: upstream.fetch });
+  const r = await t.call('report_what_changed', {
+    updated_from: recent,
+    updated_to: new Date(NOW - 3 * 86_400_000 + 1_000).toISOString(),
+  });
+  expect(r.isError, r.text).toBe(false);
+  expect(r.text).toContain('Read 100 shop(s) of 500');
+});
