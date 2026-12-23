@@ -38,6 +38,9 @@ owner: change this list through `docs/pending-decisions/phase-9.md`.
 - [ ] Contributions since the last release reviewed for private terms ([releasing](releasing.md))
 - [ ] A major changeset, and a changelog entry that says what 1.0 promises
 
+Not a condition for 1.0.0: P3-14 (less CPU per call on the Workers Free plan). The limit and the measurements are in the
+Cloudflare guide.
+
 ## After the release
 
 - [ ] Every channel verified with the commands of the release verification guide: npm, image, GitHub Release, MCP Registry
