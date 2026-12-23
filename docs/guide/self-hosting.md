@@ -850,15 +850,22 @@ Notes:
 - `docker ps` shows `healthy` once `GET /healthz` answers; the check runs inside the container with Node itself.
 - Back up the volume (or the database file after `sqlite3 ... ".backup"`), and the master key separately.
 - Update by pulling the new tag and recreating the container; the database is migrated forward at start.
-- Verify an image before running it: it is signed by the release workflow with Sigstore (keyless), and carries SLSA
-  provenance and an SBOM.
+- Verify an image before running it. From 0.8.1 the image is built for `linux/amd64` and `linux/arm64`, signed with
+  Sigstore (keyless) by the release workflow the bridge servers share, `mhidalgo-lab/bridge-release`, and carries SLSA
+  provenance and an SBOM as attestations.
 
 ```sh
 cosign verify ghcr.io/mhidalgo-lab/mirakl-bridge:<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/mhidalgo-lab/mirakl-bridge/.github/workflows/docker.yml@refs/heads/main
-docker buildx imagetools inspect ghcr.io/mhidalgo-lab/mirakl-bridge:<version> --format '{{json .SBOM}}'
+  --certificate-identity-regexp '^https://github\.com/mhidalgo-lab/bridge-release/\.github/workflows/release\.yml@' \
+  --certificate-github-workflow-repository mhidalgo-lab/mirakl-bridge
+gh attestation verify oci://ghcr.io/mhidalgo-lab/mirakl-bridge:<version> --repo mhidalgo-lab/mirakl-bridge \
+  --signer-workflow mhidalgo-lab/bridge-release/.github/workflows/release.yml
 ```
+
+Images up to 0.8.0 are `linux/amd64` only and were signed by this repository's own workflow: verify them with
+`--certificate-identity https://github.com/mhidalgo-lab/mirakl-bridge/.github/workflows/docker.yml@refs/heads/main`
+instead of the last two `cosign` options. There is no image for 0.6.0 and 0.7.0.
 
 Pin the digest (`...mirakl-bridge@sha256:...`) in production.
 

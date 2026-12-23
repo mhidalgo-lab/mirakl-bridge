@@ -34,3 +34,7 @@ when executed, so tests import it), `.github/workflows/release.yml` (plan step w
 job), `docs/dev/releasing.md`, `.changeset/README.md`, threat model T25. Tests: `scripts/test/release.test.ts`. A dry
 run against tag `v0.5.0` finds nothing to release (no update merged since), and with hono, jose and the runtime image
 bumped locally lists exactly those three.
+
+Since the move to the shared release workflow, this logic and its tests live in
+[mhidalgo-lab/bridge-release](https://github.com/mhidalgo-lab/bridge-release) (`scripts/release.ts`), with the same
+behaviour.

@@ -6,8 +6,9 @@
 # Stage 2 is distroless (no shell, no package manager), non-root, and runs with a read-only root filesystem: the only
 # writable path is the /data volume (the SQLite database and its -wal/-shm files).
 
-# node:24-trixie-slim (Debian 13, the same release as the runtime stage)
-FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS build
+# node:24-trixie-slim (Debian 13, the same release as the runtime stage). Runs on the builder's own platform for every
+# target: what it hands over is JavaScript only.
+FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS build
 # Keep in step with "packageManager" in package.json.
 ARG PNPM_VERSION=12.26.0
 RUN npm install --global --ignore-scripts "pnpm@${PNPM_VERSION}"
@@ -29,6 +30,7 @@ LABEL org.opencontainers.image.title="mirakl-bridge" \
       org.opencontainers.image.documentation="https://github.com/mhidalgo-lab/mirakl-bridge/blob/main/docs/guide/self-hosting.md" \
       org.opencontainers.image.licenses="Apache-2.0"
 
+# Only COPY below: the image is built for other platforms without emulation, so a RUN here would fail.
 WORKDIR /app
 COPY --from=build /out/package.json /app/package.json
 COPY --from=build /out/dist /app/dist

@@ -21,6 +21,7 @@
     "version-packages": "changeset version && node scripts/release.ts sync-version",
     "prepare": "lefthook install || true",
     "check:package": "node scripts/check-package.ts",
+    "release:check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm smoke:stdio && pnpm check:package",
     "docs:tools": "node scripts/tool-reference.ts",
     "eval:router": "node scripts/evals/run-router.ts",
     "eval:llm": "node scripts/evals/run-llm.ts",
