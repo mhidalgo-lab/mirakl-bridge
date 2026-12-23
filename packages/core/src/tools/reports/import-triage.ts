@@ -195,11 +195,11 @@ export interface ReportLine {
 }
 
 /** The error lines of a delimited text report: the message column, and the code column when there is one. */
-export function parseReport(text: string): ReportLine[] {
+export function parseReport(text: string, maxLines: number = MAX_LINES_PER_REPORT): ReportLine[] {
   const lines = cleanText(text)
     .split('\n')
     .filter((l) => l.trim() !== '')
-    .slice(0, MAX_LINES_PER_REPORT + 1)
+    .slice(0, maxLines + 1)
     .map((l) => l.slice(0, MAX_LINE_CHARS));
   const head = lines[0];
   if (head === undefined) return [];
@@ -354,6 +354,7 @@ export const reportImportTriage: ToolDefinition = defineTool({
     let linesSeen = 0;
     let readReports = 0;
     let binaryReports = 0;
+    let longReports = 0;
     const unreadable = new Set<Candidate>();
     const reportsPart = 'error reports of the newest imports';
     if (toRead.length > 0) {
@@ -396,7 +397,10 @@ export const reportImportTriage: ToolDefinition = defineTool({
             binaryReports++;
             continue;
           }
-          for (const line of parseReport(r.data)) {
+          // One line more than is grouped, to know whether the report goes on.
+          const parsed = parseReport(r.data, MAX_LINES_PER_REPORT + 1);
+          if (parsed.length > MAX_LINES_PER_REPORT) longReports++;
+          for (const line of parsed.slice(0, MAX_LINES_PER_REPORT)) {
             const message = line.message;
             const reason = normaliseReason(message === '' ? (line.code ?? '') : message);
             if (reason === '') continue;
@@ -426,6 +430,11 @@ export const reportImportTriage: ToolDefinition = defineTool({
             ? [`${unreadable.size} could not be read (refused, too large or not answered by Mirakl)`]
             : []),
           ...(notRead > 0 ? [`${notRead} not read: limit or call budget`] : []),
+          ...(longReports > 0
+            ? [
+                `${longReports} cut at its first ${MAX_LINES_PER_REPORT} lines, so line counts are lower bounds`,
+              ]
+            : []),
         ];
         return {
           value: undefined,

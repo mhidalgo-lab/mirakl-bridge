@@ -70,6 +70,7 @@ const SCENARIOS: readonly Scenario[] = [
     says: [
       /5 of 200 error reports read/,
       /first page of offers imports/,
+      /5 cut at its first 500 lines, so line counts are lower bounds/,
       /100 of 200 failed imports rows shown/,
     ],
     items: 200,
