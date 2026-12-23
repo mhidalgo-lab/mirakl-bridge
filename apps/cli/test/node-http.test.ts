@@ -45,6 +45,7 @@ describe('node-http', () => {
     expect(r.status).toBe(400);
     // The adapter's own answers carry the closed headers too (ASVS 3.4).
     expect(r.headers['x-content-type-options']).toBe('nosniff');
+    expect(r.headers['strict-transport-security']).toContain('max-age=31536000');
     expect(r.headers['content-security-policy']).toContain("frame-ancestors 'none'");
   });
   it('serves a normal request', async () => {

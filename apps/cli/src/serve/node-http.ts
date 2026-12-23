@@ -22,6 +22,8 @@ function plain(res: ServerResponse, status: number, text: string): void {
     'content-type': 'text/plain; charset=utf-8',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
+    // Behind the TLS proxy these answers reach browsers over https; over plain http the header is ignored.
+    'strict-transport-security': 'max-age=31536000; includeSubDomains',
     'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
   });
   res.end(text);
