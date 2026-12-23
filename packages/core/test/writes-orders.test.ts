@@ -268,6 +268,34 @@ describe('update_order_tracking', () => {
     });
   });
 
+  it('shows the whole tracking page address for approval, however long, and refuses one it could not show', async () => {
+    // The domain that receives the customer is at the end of the host: a shortened value would hide it.
+    const url = `https://carrier.example.${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(60)}.other.example/t`;
+    const t = await setup({ answer: { action: 'decline' } });
+    await t.call(
+      { order_id: 'ORD-1002-A', carrier_name: 'Harbor Freight Co', carrier_url: url, tracking_number: 'HF1' },
+      'update_order_tracking',
+    );
+    expect(String(t.elicitations[0]?.['message'])).toContain(`| ${url}`);
+    for (const bad of [
+      'https://carrier.example/a\u200bb',
+      'https://carrier.example/a b',
+      'https://carrier.example/\n',
+    ]) {
+      const r = await t.call(
+        {
+          order_id: 'ORD-1002-A',
+          carrier_name: 'Harbor Freight Co',
+          carrier_url: bad,
+          tracking_number: 'HF1',
+        },
+        'update_order_tracking',
+      );
+      expect(r.text, JSON.stringify(bad)).toContain('MB_INPUT_INVALID');
+    }
+    expect(puts(t.fake)).toEqual([]);
+  });
+
   it('refuses invalid combinations, states and values before proposing', async () => {
     const s = await setup();
     const cases: Array<[Record<string, unknown>, RegExp | null]> = [

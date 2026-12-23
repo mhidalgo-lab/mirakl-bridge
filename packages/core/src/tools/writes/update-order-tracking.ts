@@ -7,6 +7,8 @@ import type { ToolContext } from '../../context.ts';
 import { ErrorCode, MbError } from '../../errors.ts';
 import { obj, orderRow, str } from '../../mirakl/normalize.ts';
 import { UPDATE_TRACKING } from '../../mirakl/operations.ts';
+import { neutralise } from '../../output/envelope.ts';
+import { cleanText } from '../../output/text.ts';
 import { defineWriteTool, type ToolDefinition } from '../../tool.ts';
 import { APPROVAL_SENTENCE, approvalIdArg, EXPERIMENTAL_PREFIX } from '../../writes/common.ts';
 import type { PreviewChange, WritePlan } from '../../writes/types.ts';
@@ -18,6 +20,8 @@ const ROLES = ['operator', 'seller'] as const;
 const TRACKABLE = ['SHIPPING', 'SHIPPED'];
 
 const httpsUrl = (s: string): boolean => {
+  // The approval shows the address as it is sent: no white space, and nothing the approval text would take out.
+  if (/\s/.test(s) || neutralise(cleanText(s)) !== s) return false;
   try {
     const u = new URL(s);
     return u.protocol === 'https:' && u.username === '' && u.password === '';
@@ -119,9 +123,10 @@ export const updateOrderTracking: ToolDefinition = defineWriteTool({
       const changes: PreviewChange[] = [
         { label: 'Shop', before: row.shop_name ?? null },
         { label: 'Carrier', before: tracking.carrier, after: args.carrier_code ?? args.carrier_name ?? null },
+        // Verbatim, never shortened: a person approves the whole address a customer will be given.
         ...(args.carrier_url === undefined
           ? []
-          : [{ label: 'Carrier tracking page', after: args.carrier_url }]),
+          : [{ label: 'Carrier tracking page', after: args.carrier_url, verbatim: true }]),
         { label: 'Tracking number', before: tracking.number, after: args.tracking_number },
       ];
       return {
