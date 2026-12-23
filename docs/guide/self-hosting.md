@@ -912,6 +912,7 @@ in [verify a release](verify-release.md).
 | `MB_WRITE_LIMIT_GRANT` | approved writes per grant and day (1 to 1000) | `20` |
 | `MB_WRITE_LIMIT_DEPLOYMENT` | approved writes per server and day (1 to 10000) | `200` |
 | `MB_WRITE_PRICE_CHANGE_PCT` | a price change above this percentage needs its own confirmation (1 to 50) | `20` |
+| `MB_WRITE_CARRIER_DOMAINS` | domains a tracking page set by a write may be on, subdomains included, comma-separated ([ADR-0036](../adr/0036-carrier-domain-allow-list.md)) | any |
 | `MB_VIEWS` | `true` offers [views](configuration.md#views-mcp-apps) to clients that support MCP Apps over protocol revision 2026-07-28 | `false` |
 | `MB_OTEL` | `true` sends traces, metrics and logs about the server to your OTLP collector ([self-monitoring](observability.md)) | `false` |
 | `MB_OTEL_ENDPOINT`, `MB_OTEL_HEADERS` | the collector (`https`, or `http` on loopback) and its headers (secrets) | none |

@@ -80,6 +80,7 @@ export { type CredentialProbe, PROBE_COST, probeCredential } from './mirakl/prob
 export { type FetchLike, noRedirects, outboundFetch } from './outbound.ts';
 export { envelope, newEnvelopeId, UNTRUSTED_NOTICE } from './output/envelope.ts';
 export { DEFAULT_OUTPUT_CAPS, formatRows, MAX_OUTPUT_CAPS, type OutputFormat } from './output/format.ts';
+export { markHidden, stripHidden } from './output/hidden.ts';
 export { cleanStructured, RESULT_META_KEY, shapeResult } from './output/result.ts';
 export { cleanText, htmlToText } from './output/text.ts';
 export { bindingHash, decodeCursor, encodeCursor } from './paging.ts';
@@ -196,6 +197,7 @@ export { CORE_TOOLS, READ_TOOLS, WRITE_TOOLS } from './tools/index.ts';
 export { USER_AGENT, VERSION } from './version.ts';
 export { VIEW_MIME_TYPE, VIEWS, type View } from './views/documents.ts';
 export { declaresViews, UI_EXTENSION_ID } from './views/serve.ts';
+export { CARRIER_DOMAINS_VARIABLE, parseCarrierDomains } from './writes/carrier-domains.ts';
 // Writes (ADR-0024).
 export { APPROVAL_SENTENCE, approvalIdArg, EXPERIMENTAL_PREFIX } from './writes/common.ts';
 export { canonicalJson, canonicalRequest, fingerprint } from './writes/fingerprint.ts';

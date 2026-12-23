@@ -23,6 +23,7 @@ import {
   makeConnection,
   normaliseApiBase,
   parseBackofficeLinks,
+  parseCarrierDomains,
   parseRoleBackofficeLinks,
   parseTelemetrySettings,
   ROLES,
@@ -86,6 +87,7 @@ export const ENV_KEYS = [
   'MB_VIEWS',
   'MB_WRITE_LIMIT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  'MB_WRITE_CARRIER_DOMAINS',
   'MB_TASKS',
   'MB_TOOLS',
   'MB_GROUPS',
@@ -149,6 +151,8 @@ export interface WritesConfig {
   readonly dailyLimit: number;
   /** A price change above this percentage needs its own confirmation. */
   readonly priceChangePct: number;
+  /** Domains a tracking page may be on (ADR-0036); empty: any. */
+  readonly carrierDomains: readonly string[];
 }
 
 /** No instance configured: the server starts and its only tool explains what to set. */
@@ -636,7 +640,15 @@ function writesFrom(env: Env, connections: readonly Connection[]): { writes?: Wr
     DEFAULT_PRICE_CHANGE_PCT,
     50,
   );
-  return connections.some((c) => c.writes === true) ? { writes: { dailyLimit, priceChangePct } } : {};
+  let carrierDomains: readonly string[];
+  try {
+    carrierDomains = parseCarrierDomains(env['MB_WRITE_CARRIER_DOMAINS']);
+  } catch (error) {
+    throw new ConfigError((error as Error).message);
+  }
+  return connections.some((c) => c.writes === true)
+    ? { writes: { dailyLimit, priceChangePct, carrierDomains } }
+    : {};
 }
 
 const viewsFrom = (env: Env): { views?: true } => (flag('MB_VIEWS', env['MB_VIEWS']) ? { views: true } : {});

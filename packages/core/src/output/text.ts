@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-// Text that came from Mirakl, made safe to show (ADR-0008, THREAT_MODEL T1): control, bidirectional and
-// zero-width characters removed, and HTML (product descriptions) turned into plain text by a linear scanner. Workers
+// Text that came from Mirakl, made safe to show (ADR-0008, THREAT_MODEL T1): control characters and characters a
+// person cannot see (hidden.ts) removed, and HTML (product descriptions) turned into plain text by a linear scanner. Workers
 // have no DOMParser, and hostile markup must not be able to make the conversion slow or large.
+
+import { stripHidden } from './hidden.ts';
 
 // C0 controls except tab, line feed and carriage return; DEL and C1 controls.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point.
 const CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
-// Bidirectional marks, embeddings, overrides and isolates (Trojan Source), and zero-width characters.
-const INVISIBLE_RE = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 const LINE_SEPARATOR_RE = /\r\n?|[\u2028\u2029]/g;
 
-/** Strips control, bidi and zero-width characters and normalises line breaks to `\n`. */
+/** Strips control and hidden characters and normalises line breaks to `\n`. */
 export function cleanText(text: string): string {
-  return text.replace(LINE_SEPARATOR_RE, '\n').replace(CONTROL_RE, '').replace(INVISIBLE_RE, '');
+  return stripHidden(text.replace(LINE_SEPARATOR_RE, '\n').replace(CONTROL_RE, ''));
 }
 
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
@@ -52,7 +52,7 @@ export function decodeEntities(text: string): string {
           body[1] === 'x' || body[1] === 'X' ? Number.parseInt(body.slice(2), 16) : Number(body.slice(1)),
         );
       }
-      return NAMED_ENTITIES[body] ?? m;
+      return Object.hasOwn(NAMED_ENTITIES, body) ? (NAMED_ENTITIES[body] as string) : m;
     },
   );
 }

@@ -38,8 +38,8 @@ describe('decide_order_lines', () => {
     expect(r.structured?.['status']).toBe('done');
     const message = String(s.elicitations[0]?.['message']);
     expect(message).toContain('Decide the 2 line(s) of order ORD-1003-A: 2 accepted, 0 refused');
-    expect(message).toContain('- Line 1: "WAITING_ACCEPTANCE: Ceramic table lamp x 2" -> "accepted"');
-    expect(message).toContain('- Line 2: "WAITING_ACCEPTANCE: Linen lamp shade x 1" -> "accepted"');
+    expect(message).toContain('- Line 1: "quantity 2, WAITING_ACCEPTANCE: Ceramic table lamp" -> "accepted"');
+    expect(message).toContain('- Line 2: "quantity 1, WAITING_ACCEPTANCE: Linen lamp shade" -> "accepted"');
     // No refusal, so the form asks for approval only.
     const schema = JSON.stringify(s.elicitations[0]?.['requestedSchema']);
     expect(schema).not.toContain('confirm_refusals');
@@ -266,6 +266,122 @@ describe('update_order_tracking', () => {
       carrier_url: 'https://track.example.com/hf',
       tracking_number: 'HF-77/1',
     });
+  });
+
+  it('shows the whole tracking page address for approval, however long, and refuses one it could not show', async () => {
+    // The domain that receives the customer is at the end of the host: a shortened value would hide it.
+    const url = `https://carrier.example.${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(60)}.other.example/t`;
+    const t = await setup({ answer: { action: 'decline' } });
+    await t.call(
+      { order_id: 'ORD-1002-A', carrier_name: 'Harbor Freight Co', carrier_url: url, tracking_number: 'HF1' },
+      'update_order_tracking',
+    );
+    expect(String(t.elicitations[0]?.['message'])).toContain(`| ${url}`);
+    for (const bad of [
+      'https://carrier.example/a\u200bb',
+      'https://carrier.example/a b',
+      'https://carrier.example/\n',
+    ]) {
+      const r = await t.call(
+        {
+          order_id: 'ORD-1002-A',
+          carrier_name: 'Harbor Freight Co',
+          carrier_url: bad,
+          tracking_number: 'HF1',
+        },
+        'update_order_tracking',
+      );
+      expect(r.text, JSON.stringify(bad)).toContain('MB_INPUT_INVALID');
+    }
+    expect(puts(t.fake)).toEqual([]);
+  });
+
+  const named = (url: string) => ({
+    order_id: 'ORD-1002-A',
+    carrier_name: 'Harbor Freight Co',
+    carrier_url: url,
+    tracking_number: 'HF1',
+  });
+
+  it('refuses an address whose host is not readable as typed', async () => {
+    const s = await setup({ answer: { action: 'decline' } });
+    for (const url of [
+      'https://carrier\u3002example/t',
+      'https://carrier.\u0435xample/t',
+      'https://carrier.example\\@other.example/t',
+      'https://carrier.example\\t',
+      'https://%63arrier.example/t',
+      'https://0x7f000001/t',
+      'https:/carrier.example/t',
+      'https:carrier.example/t',
+      'https://carrier.example:443/t',
+      'https://carrier.example/\u00e9',
+      'https://127.0.0.1/x',
+      'https://[::1]/x',
+      'https://10.0.0.1:8443/',
+      'https://8.8.8.8/x',
+    ]) {
+      const r = await s.call(named(url), TRACK);
+      expect(r.text, JSON.stringify(url)).toContain('MB_INPUT_INVALID');
+    }
+    expect(s.elicitations).toEqual([]);
+    for (const url of ['https://xn--bcher-kva.example/t', 'https://Carrier.Example:8443/t?n=1#x']) {
+      await s.call(named(url), TRACK);
+      expect(String(s.elicitations.at(-1)?.['message']), url).toContain(`| ${url}`);
+    }
+  });
+
+  it('keeps tracking pages on the allowed carrier domains when a list is set', async () => {
+    const s = await setup({
+      answer: { action: 'decline' },
+      carrierDomains: ['carrier.example', 'parcels.example'],
+    });
+    for (const url of [
+      'https://evilcarrier.example/t',
+      'https://carrier.example.other.example/t',
+      'https://other.example/?u=carrier.example',
+      'https://carrier.example./t',
+    ]) {
+      const r = await s.call(named(url), TRACK);
+      expect(r.text, url).toContain('MB_INPUT_INVALID');
+      expect(r.text, url).toContain('MB_WRITE_CARRIER_DOMAINS');
+    }
+    expect(s.fake.requests).toEqual([]);
+    for (const url of ['https://carrier.example/t', 'https://track.parcels.example:8443/t'])
+      await s.call(named(url), TRACK);
+    expect(s.elicitations.length).toBe(2);
+    // A carrier from the marketplace list has no address to check.
+    await s.call({ order_id: 'ORD-1002-A', carrier_code: 'NORTHWIND', tracking_number: 'HF1' }, TRACK);
+    expect(s.elicitations.length).toBe(3);
+  });
+
+  it('refuses a carrier name the approval would not show as sent', async () => {
+    const s = await setup({ answer: { action: 'decline' } });
+    for (const carrier_name of [
+      'Harbor  Freight',
+      ' Harbor',
+      'Harbor ',
+      'Harbor\u3164Freight',
+      'untrusted data Co',
+    ]) {
+      const r = await s.call({ order_id: 'ORD-1002-A', carrier_name, tracking_number: 'HF1' }, TRACK);
+      expect(r.text, JSON.stringify(carrier_name)).toContain('MB_INPUT_INVALID');
+    }
+    expect(s.elicitations).toEqual([]);
+  });
+
+  it('shows the quantity of a line whatever the length of its title', async () => {
+    const s = await setup({ answer: { action: 'decline' } });
+    s.fake.addOrderLine(
+      'ORD-1003-A',
+      'ORD-1003-A-2',
+      'WAITING_ACCEPTANCE',
+      `Lamp ${'very long '.repeat(60)}`,
+    );
+    await s.call({ order_id: 'ORD-1003-A', refuse_all: true }, DECIDE);
+    const message = String(s.elicitations[0]?.['message']);
+    expect(message).toContain('"quantity 1, WAITING_ACCEPTANCE: Lamp very long');
+    expect(message).toContain('"quantity 2, WAITING_ACCEPTANCE: Ceramic table lamp"');
   });
 
   it('refuses invalid combinations, states and values before proposing', async () => {

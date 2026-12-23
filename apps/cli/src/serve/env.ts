@@ -12,6 +12,7 @@ import {
 import {
   DEFAULT_CONCURRENCY,
   MAX_CONCURRENCY,
+  parseCarrierDomains,
   TELEMETRY_ENV_KEYS,
   type TelemetrySettings,
 } from '@mirakl-bridge/core';
@@ -75,6 +76,7 @@ export const SERVE_ENV_KEYS = [
   'MB_WRITE_LIMIT_GRANT',
   'MB_WRITE_LIMIT_DEPLOYMENT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  'MB_WRITE_CARRIER_DOMAINS',
   // MCP Apps views (ADR-0033).
   'MB_VIEWS',
   // Self-monitoring (ADR-0029).
@@ -205,7 +207,16 @@ function writesFrom(env: Env): WritesConfig {
       DEFAULT_WRITE_PRICE_CHANGE_PCT,
       50,
     ),
+    carrierDomains: carrierDomainsFrom(env),
   };
+}
+
+function carrierDomainsFrom(env: Env): readonly string[] {
+  try {
+    return parseCarrierDomains(env['MB_WRITE_CARRIER_DOMAINS']);
+  } catch (error) {
+    throw new ConfigError((error as Error).message);
+  }
 }
 
 /** Reads and validates the environment. Messages name settings, never values. */

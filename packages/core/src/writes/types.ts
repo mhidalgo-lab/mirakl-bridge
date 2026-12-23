@@ -134,6 +134,8 @@ export interface WriteApprovals {
    * default 20).
    */
   readonly priceChangePct?: number;
+  /** `MB_WRITE_CARRIER_DOMAINS` (ADR-0036); absent or empty: a tracking page may be on any domain. */
+  readonly carrierDomains?: readonly string[];
   /** The approval page of a pending write (team server); absent: no panel (stdio). */
   approvalUrl?(id: string): string;
   /** Stores a pending write (nothing charged, nothing sent). Writes the `write.proposed` audit row. */

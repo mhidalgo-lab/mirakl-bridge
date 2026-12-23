@@ -37,6 +37,8 @@ export interface MemoryApprovalsOptions {
   readonly approvalUrl?: (id: string) => string;
   /** `MB_WRITE_PRICE_CHANGE_PCT`. Default 20. */
   readonly priceChangePct?: number;
+  /** `MB_WRITE_CARRIER_DOMAINS`. Default: none, any domain. */
+  readonly carrierDomains?: readonly string[];
 }
 
 type Stored = PendingWrite & { readonly endedAt?: number };
@@ -45,6 +47,7 @@ export class MemoryWriteApprovals implements WriteApprovals {
   readonly policy: ApprovalRoute;
   readonly approvalUrl?: (id: string) => string;
   readonly priceChangePct: number;
+  readonly carrierDomains: readonly string[];
   readonly #o: MemoryApprovalsOptions;
   readonly #pending = new Map<string, Stored>();
   readonly #charged: number[] = [];
@@ -53,6 +56,7 @@ export class MemoryWriteApprovals implements WriteApprovals {
     this.#o = options;
     this.policy = options.policy ?? 'client';
     this.priceChangePct = options.priceChangePct ?? DEFAULT_PRICE_CHANGE_PCT;
+    this.carrierDomains = options.carrierDomains ?? [];
     if (options.approvalUrl !== undefined) this.approvalUrl = options.approvalUrl;
   }
 

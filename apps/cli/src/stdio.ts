@@ -114,6 +114,7 @@ export function writeApprovalsFor(config: ServerConfig, logger: Logger): WriteAp
     policy: 'client',
     dailyLimit: config.writes.dailyLimit,
     priceChangePct: config.writes.priceChangePct,
+    carrierDomains: config.writes.carrierDomains,
   });
 }
 
