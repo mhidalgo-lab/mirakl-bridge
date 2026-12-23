@@ -4,6 +4,7 @@
 import { bootRuntime, IsolateBoot } from './boot.ts';
 import { edgeThrottle } from './edge.ts';
 import type { WorkerEnv } from './env.ts';
+import { OWN_ANSWER_HEADERS } from './headers.ts';
 
 export { CredentialLimiter } from './limiter.ts';
 
@@ -30,12 +31,7 @@ export function notReady(retryAfterMs: number): Response {
     }),
     {
       status: 503,
-      headers: {
-        'content-type': 'application/json; charset=utf-8',
-        'retry-after': String(seconds),
-        'cache-control': 'no-store',
-        'x-content-type-options': 'nosniff',
-      },
+      headers: { ...OWN_ANSWER_HEADERS, 'retry-after': String(seconds) },
     },
   );
 }
@@ -59,11 +55,7 @@ export function plainHttpRefusal(request: Request, env: WorkerEnv): Response | u
     }),
     {
       status: 421,
-      headers: {
-        'content-type': 'application/json; charset=utf-8',
-        'cache-control': 'no-store',
-        'x-content-type-options': 'nosniff',
-      },
+      headers: OWN_ANSWER_HEADERS,
     },
   );
 }
