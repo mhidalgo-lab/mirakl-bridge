@@ -113,7 +113,12 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P9-03: Performance and cost review](phase-9/P9-03-performance-and-cost-review.md) | todo |
 | [P9-04: Documentation site](phase-9/P9-04-documentation-site.md) | todo |
 | [P9-05: Support, versioning and deprecation policy](phase-9/P9-05-support-versioning-and-deprecation-policy.md) | todo |
-| [P9-06: ASVS L2 mapping and OpenSSF Best Practices](phase-9/P9-06-asvs-l2-mapping-and-openssf-best-practices.md) | todo |
+| [P9-06: ASVS L2 mapping and OpenSSF Best Practices](phase-9/P9-06-asvs-l2-mapping-and-openssf-best-practices.md) | done |
 | [P9-07: Release verification guide and signed releases](phase-9/P9-07-release-verification-guide-and-signed-releases.md) | todo |
 | [P9-08: Launch checklist and 1.0.0](phase-9/P9-08-launch-checklist-and-1-0-0.md) | todo |
 | [P9-09: Dependency updates release themselves](phase-9/P9-09-dependency-updates-release-themselves.md) | done |
+| [P9-10: Transport security at the edge](phase-9/P9-10-transport-security.md) | todo |
+| [P9-11: Sign-in assurance and federated sessions](phase-9/P9-11-sign-in-assurance.md) | todo |
+| [P9-12: Session termination](phase-9/P9-12-session-termination.md) | todo |
+| [P9-13: Security event logging](phase-9/P9-13-security-logging.md) | todo |
+| [P9-14: Written security rules](phase-9/P9-14-written-security-rules.md) | todo |
