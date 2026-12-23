@@ -25,3 +25,6 @@ docker/*
 !docker/pnpm
 *.md
 !apps/cli/NOTICE
+
+# Not needed by the image, and not installed there
+site

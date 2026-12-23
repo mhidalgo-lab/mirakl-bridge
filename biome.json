@@ -62,7 +62,7 @@
       "linter": { "rules": { "correctness": { "noUnusedVariables": "off" } } }
     },
     {
-      "includes": ["scripts/**", "spikes/**", "apps/cli/**", "live/**", "e2e/**"],
+      "includes": ["scripts/**", "spikes/**", "apps/cli/**", "live/**", "e2e/**", "site/**"],
       "linter": {
         "rules": {
           "suspicious": {
