@@ -35,7 +35,7 @@ class Node {
 
 /** What the view shows after the handshake and one tool result. */
 function draw(html: string, structuredContent: unknown): string {
-  const script = /<script>([\s\S]*)<\/script>/.exec(html)?.[1] as string;
+  const script = /<script>([\s\S]*)<\/script\b[^>]*>/i.exec(html)?.[1] as string;
   const main = new Node();
   let listen: (event: unknown) => void = () => {};
   const host = { postMessage: () => {} };

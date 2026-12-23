@@ -82,7 +82,7 @@ for (const t of CORE_TOOLS) {
   }
 }
 
-const compared = Object.keys(bench).filter((name) => /^report_|\(worst/.test(name));
+const compared = Object.keys(bench).filter((name) => name.startsWith('report_') || name.includes('(worst'));
 const cpu = cpus();
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const version = json<{ version: string }>(
