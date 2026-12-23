@@ -83,9 +83,12 @@ export const listReturns: ToolDefinition = defineTool({
       notes.push('No returns match. Widen the dates or remove a state or purchase filter.');
     if (rows.some((r) => r.description === CUSTOMER_TEXT_HIDDEN)) notes.push(CUSTOMER_TEXT_NOTE);
     return shapeResult(ctx, {
-      summary: read.unavailable
-        ? `Returns are unavailable on ${where(conn)}.`
-        : `${rows.length} return(s) on ${where(conn)}${nextCursor === undefined ? '' : '; more pages exist'}.`,
+      summary: (shownOf) => {
+        const n = shownOf(rows);
+        return read.unavailable
+          ? `Returns are unavailable on ${where(conn)}.`
+          : `${n} return(s) on ${where(conn)}${nextCursor === undefined && n === rows.length ? '' : '; more pages exist'}.`;
+      },
       notes,
       format,
       resume: {

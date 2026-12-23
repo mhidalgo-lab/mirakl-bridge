@@ -88,9 +88,12 @@ export const listShipments: ToolDefinition = defineTool({
         ? encodeCursor(token, page.size, binding)
         : undefined;
     return shapeResult(ctx, {
-      summary: unavailable
-        ? `Shipments are unavailable on ${where(conn)}.`
-        : `${rows.length} shipment(s) on ${where(conn)}${nextCursor === undefined ? '' : '; more pages exist'}.`,
+      summary: (shownOf) => {
+        const n = shownOf(rows);
+        return unavailable
+          ? `Shipments are unavailable on ${where(conn)}.`
+          : `${n} shipment(s) on ${where(conn)}${nextCursor === undefined && n === rows.length ? '' : '; more pages exist'}.`;
+      },
       notes: unavailable
         ? [notEnabledNote('Shipments')]
         : rows.length === 0 && cursor === undefined

@@ -9,7 +9,7 @@ import { callMirakl } from '../../mirakl/client.ts';
 import { parseCsv } from '../../mirakl/csv.ts';
 import { arr, obj, offerRow } from '../../mirakl/normalize.ts';
 import { OFFERS_EXPORT, SHOP_OFFERS } from '../../mirakl/operations.ts';
-import { shapeResult } from '../../output/result.ts';
+import { type Counted, shapeResult } from '../../output/result.ts';
 import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
 import {
@@ -183,7 +183,7 @@ export const listOffers: ToolDefinition = defineTool({
     if (shops.kind === 'ambiguous') return shops.output;
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'list_offers', connection: conn.name, ...question, limit });
-    const notes: string[] = [...shops.notes];
+    const notes: (string | Counted)[] = [...shops.notes];
 
     if (args.updated_from === undefined && conn.role === 'operator')
       throw new MbError(
@@ -221,7 +221,10 @@ export const listOffers: ToolDefinition = defineTool({
           ? encodeCursor(offset + rows.length, limit, binding)
           : undefined;
       return shapeResult(ctx, {
-        summary: `${rows.length}${total === undefined || total === rows.length ? '' : ` of ${total}`} offer(s) on ${where(conn)}${nextCursor === undefined ? '' : '; more pages exist'}.`,
+        summary: (shownOf) => {
+          const n = shownOf(rows);
+          return `${n}${total === undefined || total === n ? '' : ` of ${total}`} offer(s) on ${where(conn)}${nextCursor === undefined && n === rows.length ? '' : '; more pages exist'}.`;
+        },
         notes: rows.length === 0 && cursor === undefined ? ['This shop has no offers.'] : notes,
         format,
         resume: { rows, at: (shown) => ({ nextCursor: encodeCursor(offset + shown, limit, binding) }) },
@@ -308,7 +311,8 @@ export const listOffers: ToolDefinition = defineTool({
       );
     if (nextCursor !== undefined)
       notes.push(
-        `Showing ${rows.length} of ${matched.length} changed offer(s). Pass nextCursor back as cursor for the next page (the export is read again for each page, so rows may shift if offers change meanwhile).`,
+        (shownOf) =>
+          `Showing ${shownOf(rows)} of ${matched.length} changed offer(s). Pass nextCursor back as cursor for the next page (the export is read again for each page, so rows may shift if offers change meanwhile).`,
       );
     if (read.truncated)
       notes.push(
@@ -323,7 +327,10 @@ export const listOffers: ToolDefinition = defineTool({
     if (rows.length === 0)
       notes.push(offset > 0 ? 'No more changed offers on this page.' : 'No offers changed since that date.');
     return shapeResult(ctx, {
-      summary: `${rows.length} of ${matched.length} offer(s) changed since ${args.updated_from} on ${where(conn)}${narrowed ? '' : `; ${all.length} row(s) read`}${nextCursor === undefined ? '' : '; more pages exist'}.`,
+      summary: (shownOf) => {
+        const n = shownOf(rows);
+        return `${n} of ${matched.length} offer(s) changed since ${args.updated_from} on ${where(conn)}${narrowed ? '' : `; ${all.length} row(s) read`}${nextCursor === undefined && n === rows.length ? '' : '; more pages exist'}.`;
+      },
       notes,
       format,
       resume: {

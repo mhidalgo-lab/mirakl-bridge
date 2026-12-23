@@ -218,7 +218,10 @@ export const listThreads: ToolDefinition = defineTool({
     if (rows.length === 0 && cursor === undefined && nextCursor === undefined)
       notes.push('No threads match. Widen updated_from or remove a filter.');
     return shapeResult(ctx, {
-      summary: `${rows.length} thread(s) on ${where(conn)}${nextCursor === undefined ? '' : ', more on the next page'}.`,
+      summary: (shownOf) => {
+        const n = shownOf(rows);
+        return `${n} thread(s) on ${where(conn)}${nextCursor === undefined && n === rows.length ? '' : ', more on the next page'}.`;
+      },
       notes,
       format,
       resume: {

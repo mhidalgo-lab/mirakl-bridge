@@ -204,15 +204,18 @@ export const listProductImports: ToolDefinition = defineTool({
       rows = granted.rows;
       notes.push(grantedRowsNote(granted.dropped));
     }
-    const failed = rows.filter(
-      (r) => r['status'] === 'FAILED' || r['status'] === 'TRANSFORMATION_FAILED',
-    ).length;
     if (kind === 'products' && args.updated_from === undefined && args.status === undefined)
       notes.push(
         'Without updated_from or status this lists every import Mirakl keeps; filter to keep the answer small.',
       );
     return shapeResult(ctx, {
-      summary: `${rows.length}${total === undefined || total === rows.length ? '' : ` of ${total}`} ${label} import(s), ${failed} failed, on ${where(conn)}${nextCursor === undefined ? '' : '; more pages exist'}.`,
+      summary: (shownOf) => {
+        const n = shownOf(rows);
+        const failed = rows
+          .slice(0, n)
+          .filter((r) => r['status'] === 'FAILED' || r['status'] === 'TRANSFORMATION_FAILED').length;
+        return `${n}${total === undefined || total === n ? '' : ` of ${total}`} ${label} import(s), ${failed} failed, on ${where(conn)}${nextCursor === undefined && n === rows.length ? '' : '; more pages exist'}.`;
+      },
       notes,
       format: args.format,
       ...(cursorAfter === undefined

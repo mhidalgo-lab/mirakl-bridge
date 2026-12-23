@@ -71,6 +71,15 @@ describe('a page that cannot be shown whole', () => {
         do {
           const r = await t.call(tool, cursor === undefined ? args : { ...args, cursor });
           expect(r.isError, r.text).toBe(false);
+          // The summary counts and ranges the rows shown, not the rows read.
+          if (maxOutputRows === 1) {
+            const summary = r.text.split('\n')[0] as string;
+            // "N distinct order(s)" counts the data of a report, not rows shown.
+            expect(Number(/^(\d+) (?!distinct)/.exec(summary)?.[1] ?? 0), summary).toBeLessThanOrEqual(1);
+            const range = /rows (\d+)-(\d+)/.exec(summary);
+            if (range !== null) expect(range[2], summary).toBe(range[1]);
+            expect(r.text).not.toMatch(/Showing (?:[2-9]|\d\d)/);
+          }
           rows.push(...((r.structured?.['items'] ?? []) as unknown[]));
           cursor = r.structured?.['nextCursor'];
         } while (cursor !== undefined && ++calls < 100);
@@ -81,4 +90,11 @@ describe('a page that cannot be shown whole', () => {
       expect(await all(1)).toEqual(whole);
     });
   }
+});
+
+it('counts the shops shown in the shop health summary, not the shops ranked', async () => {
+  const t = await connect(new FakeMirakl(), undefined, { limits: { maxOutputRows: 1 } });
+  const r = await t.call('report_shop_health');
+  expect(r.structured?.['truncated']).toMatchObject({ items: { shown: 1 } });
+  expect(r.text.split('\n')[0]).toContain(' 1 shop(s) shown of ');
 });

@@ -30,11 +30,14 @@ export interface TextBlock {
 
 export type Block = RowsBlock | TextBlock;
 
+/** Text that counts rows it shows: `shown(rows)` says how many of a block's array the text holds after the caps. */
+export type Counted = (shown: (rows: readonly Row[]) => number) => string;
+
 export interface ResultSpec {
   /** One line, our words. */
-  readonly summary: string;
+  readonly summary: string | Counted;
   /** Our words. */
-  readonly notes?: readonly string[];
+  readonly notes?: readonly (string | Counted)[];
   readonly blocks?: readonly Block[];
   readonly format?: OutputFormat;
   /** `structuredContent`: rows under `items`, plus any other fields. Always present when the tool has rows. */
@@ -144,11 +147,14 @@ export function shapeResult(ctx: ToolContext, spec: ResultSpec): ToolOutput<Reco
       parts.push(envelope(text.length > max ? `${text.slice(0, max)}…` : text, id, block.source));
     }
   }
-  const text = [spec.summary, ...notes.map((n) => `Note: ${n}`), ...parts].join('\n');
+  const say = (line: string | Counted): string =>
+    typeof line === 'string' ? line : line((rows) => cut.get(rows) ?? rows.length);
+  const said = notes.map(say);
+  const text = [say(spec.summary), ...said.map((n) => `Note: ${n}`), ...parts].join('\n');
   const structured =
     spec.structured === undefined
       ? undefined
-      : { ...cleanStructured(capRows(spec, spec.structured, cut)), ...(notes.length ? { notes } : {}) };
+      : { ...cleanStructured(capRows(spec, spec.structured, cut)), ...(said.length ? { notes: said } : {}) };
   return {
     text,
     ...(structured === undefined ? {} : { structured }),

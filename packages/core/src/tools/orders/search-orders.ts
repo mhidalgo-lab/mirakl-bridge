@@ -105,7 +105,12 @@ export const searchOrders: ToolDefinition = defineTool({
     if (rows.length === 0 && cursor === undefined)
       notes.push('No orders match. Dates are compared in UTC; widen the date range or remove a filter.');
     return shapeResult(ctx, {
-      summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} order(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
+      summary: (shownOf) => {
+        const n = shownOf(rows);
+        // Cut: the range ends at the last row shown, as the cursor does.
+        const end = n < rows.length ? offset + read.indexOf(granted.rows[n - 1]) + 1 : next;
+        return `${n}${total === undefined ? '' : ` of ${total}`} order(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${end}` : ''}.`;
+      },
       notes,
       format,
       resume: {

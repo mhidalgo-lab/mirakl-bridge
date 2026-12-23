@@ -304,9 +304,10 @@ export const reportShopHealth: ToolDefinition = defineTool({
     ];
     const readCount = coverage.filter((c) => c.status === 'read').length;
     return shapeResult(ctx, {
-      summary: nothingRead(coverage)
-        ? `Shop health on ${where(conn)}: nothing could be read (${ctx.budget.used} Mirakl requests).`
-        : `Shop health on ${where(conn)}: ${shown.length} shop(s) shown${single ? '' : ` of ${rows.length} with something to act on`}; ${readCount} of ${coverage.length} parts read in full (${ctx.budget.used} Mirakl requests).`,
+      summary: (shownOf) =>
+        nothingRead(coverage)
+          ? `Shop health on ${where(conn)}: nothing could be read (${ctx.budget.used} Mirakl requests).`
+          : `Shop health on ${where(conn)}: ${shownOf(shown)} shop(s) shown${single ? '' : ` of ${rows.length} with something to act on`}; ${readCount} of ${coverage.length} parts read in full (${ctx.budget.used} Mirakl requests).`,
       notes,
       format: args.format,
       blocks: [
