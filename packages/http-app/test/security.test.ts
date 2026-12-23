@@ -81,6 +81,11 @@ describe('headers', () => {
     }
     expect(responses[0]?.headers.get('content-security-policy')).toContain("default-src 'none'");
     expect(responses[1]?.headers.get('content-security-policy')).toContain("default-src 'none'");
+    // The MCP route too, its answer and its refusal (ASVS 3.4.6).
+    for (const r of responses) {
+      expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+      expect(r.headers.get('x-frame-options')).toBe('DENY');
+    }
   });
 });
 

@@ -141,7 +141,9 @@ export interface AppDeps {
    * request that did not arrive from the network). The app also ignores a loopback, private, link-local or
    * unspecified address as "not a real client" (`clientBucket` in security.ts): the failure limit then never blocks,
    * because a shared bucket would let one client lock everyone out; it only throttles the audit rows of refusals
-   * (one per minute). IPv6 clients are bucketed by /64. Nothing else keys a lock-out on an address.
+   * (one per minute). IPv6 clients are bucketed by /64. One exception: the admin and panel sign-in limit
+   * (`failureBucket`) also counts a private address the host gives, one by one. Nothing else keys a lock-out on an
+   * address.
    */
   readonly clientAddress?: (request: Request, env: unknown) => string | undefined;
   /**

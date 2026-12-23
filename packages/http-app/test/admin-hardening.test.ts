@@ -263,6 +263,55 @@ describe('admin authentication failures', () => {
     ).toHaveLength(2);
   });
 
+  it('counts an IPv6 client by its /64, so changing address inside it does not reset the count', async () => {
+    let n = 0;
+    h = await setup({
+      config: {
+        rateLimits: {
+          perUserPerMinute: 600,
+          perDevicePerMinute: 600,
+          perAdminPerMinute: 600,
+          authFailuresPerMinute: 3,
+        },
+      },
+      deps: { clientAddress: () => `2001:db8:1:2::${(++n).toString(16)}` },
+    });
+    for (let i = 0; i < 4; i++) expect((await h.call(bad, 'GET', '/me')).status).toBe(401);
+    expect((await h.call(h.ownerToken, 'GET', '/me')).status).toBe(429);
+  });
+
+  it('keeps the limit for a private address the host gives, one by one, and never blocks loopback', async () => {
+    let address = '10.0.0.7';
+    h = await setup({
+      config: {
+        rateLimits: {
+          perUserPerMinute: 600,
+          perDevicePerMinute: 600,
+          perAdminPerMinute: 600,
+          authFailuresPerMinute: 3,
+        },
+      },
+      deps: { clientAddress: () => address },
+    });
+    for (let i = 0; i < 4; i++) expect((await h.call(bad, 'GET', '/me')).status).toBe(401);
+    expect((await h.call(h.ownerToken, 'GET', '/me')).status).toBe(429);
+    address = '10.0.0.8';
+    expect((await h.call(h.ownerToken, 'GET', '/me')).status).toBe(200);
+    for (const local of ['127.0.0.1', '0:0:0:0:0:0:0:1', '::1']) {
+      address = local;
+      for (let i = 0; i < 6; i++) expect((await h.call(bad, 'GET', '/me')).status).toBe(401);
+    }
+  });
+
+  it('logs who made a successful read', async () => {
+    await withAddress(undefined);
+    expect((await h.call(h.ownerToken, 'GET', '/me')).status).toBe(200);
+    const line = h.logs.map((l) => JSON.parse(l)).find((l) => l.msg === 'admin request');
+    expect(line.userId).toMatch(/^usr_/);
+    expect(line.authId).toBe((await h.call(h.ownerToken, 'GET', '/me')).json.token.id);
+    expect(JSON.stringify(h.logs)).not.toContain(h.ownerToken);
+  });
+
   it('without a client address it never blocks, and still throttles the audit rows', async () => {
     await withAddress(undefined);
     for (let i = 0; i < 8; i++) expect((await h.call(bad, 'GET', '/me')).status).toBe(401);
