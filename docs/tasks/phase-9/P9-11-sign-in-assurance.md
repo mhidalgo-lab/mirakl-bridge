@@ -9,7 +9,8 @@ adr: [22]
 
 ## Scope
 
-Open rows of `docs/security/asvs-l2.md`: V6.3.3, V6.8.1, V6.8.4, V7.1.3, V7.6.1, V7.6.2.
+Open rows of `docs/security/asvs-l2.md`: V6.1.3, V6.3.3, V6.3.4, V6.8.1,
+V6.8.4, V7.1.1, V7.1.3, V7.5.1, V7.6.1, V7.6.2.
 
 ## Risk
 
@@ -21,7 +22,17 @@ Open rows of `docs/security/asvs-l2.md`: V6.3.3, V6.8.1, V6.8.4, V7.1.3, V7.6.1,
   live. The person signed in is the visitor, so the impact is low.
 - The guide does not say what happens to the server session when the provider session ends.
 
+- Sensitive actions accept a weak re-authentication: any valid Cloudflare Access assertion is stamped as recent,
+  and GitHub, and Google without `auth_time`, can return without prompting. A stolen open browser can then change
+  roles or credentials.
+- No one document lists the authentication pathways with their strength, and the longest session settings have no
+  stated justification.
+
 ## Proposed change
+
+- Require a fresh `iat` or `auth_time` for Access re-authentication, or say that Access cannot do it and refuse
+  sensitive actions there; offer a setting to require a provider that can prove re-authentication (ADR).
+- One table of pathways, strength and lifetimes in the admin panel guide, with the reason for the session limits.
 
 - Document the assumption (single factor unless the provider says otherwise) and tell operators to enforce MFA at the
   provider.

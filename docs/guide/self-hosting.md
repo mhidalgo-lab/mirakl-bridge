@@ -62,6 +62,15 @@ Then the database and the master key. The master key encrypts every stored Mirak
 environment, never in the database. Keep a copy in your secret manager, **separate from the database backups**: without
 it the stored secrets cannot be read, and with it next to a backup they can.
 
+The server reads its secrets (`MB_MASTER_KEY`, `MB_MASTER_KEY_PREVIOUS`, the sign-in client secrets) from the
+environment. Where you run a secret manager, keep them only there and inject them when the process starts, instead of
+writing them into a unit file, a compose file or a shell profile:
+
+- a process or systemd service: start `serve` through the manager's own run command, or a small wrapper that reads each
+  value from the manager into a variable and then `exec`s the server;
+- Kubernetes: a secret filled by the manager's operator, mapped to the variable with `secretKeyRef`;
+- Cloudflare: `wrangler secret put`, piping the value from the manager's command so that it never touches a file.
+
 <!-- check-guide -->
 ```sh
 export MB_DATABASE="${MB_DATABASE:-$PWD/bridge.db}"      # for example /var/lib/mirakl-bridge/bridge.db

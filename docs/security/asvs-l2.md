@@ -21,9 +21,9 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 
 | Level | Met | Partly | Not met | N/A | Total |
 |---|---|---|---|---|---|
-| 1 | 50 | 4 | 1 | 15 | 70 |
-| 2 | 108 | 22 | 1 | 52 | 183 |
-| 1 and 2 | 158 | 26 | 2 | 67 | 253 |
+| 1 | 47 | 7 | 1 | 15 | 70 |
+| 2 | 99 | 32 | 1 | 51 | 183 |
+| 1 and 2 | 146 | 39 | 2 | 66 | 253 |
 
 ## V1 Encoding and Sanitization
 
@@ -45,7 +45,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V1.3.3 | 2 | Data for a dangerous context is restricted to safe characters and length | Met | Client names are cleaned and ids are pattern-checked: `packages/auth/src/oauth`, `packages/core/src/tool.ts` |
 | V1.3.4 | 2 | Sanitise user SVG | N/A | No SVG input. |
 | V1.3.5 | 2 | Sanitise user Markdown, CSS, templates | N/A | No such input is rendered. |
-| V1.3.6 | 2 | SSRF: allow-list protocol, host and port of outbound requests | Met | `packages/core/src/outbound.ts`, `packages/auth/src/identity/http.ts`, `packages/http-app/src/oauth/clients.ts`, instance address policy `packages/http-app/src/admin/instances.ts`, DNS pinning `apps/cli/src/serve/dns-fetch.ts` |
+| V1.3.6 | 2 | SSRF: allow-list protocol, host and port of outbound requests | Partly | Outbound calls go to fixed or configured hosts, except the client-metadata fetch: any public https host unless `MB_OAUTH_CLIENT_HOSTS` is set. Accepted risk A8: `packages/core/src/outbound.ts`, `packages/auth/src/identity/http.ts`, `packages/auth/src/oauth/client-fetch.ts`, `packages/http-app/src/admin/instances.ts`, `apps/cli/src/serve/dns-fetch.ts` |
 | V1.3.7 | 2 | No templates built from input | Met | Compiled JSX only: `packages/admin-ui/src` |
 | V1.3.8 | 2 | JNDI injection | N/A | No Java. |
 | V1.3.9 | 2 | memcache injection | N/A | No memcache. |
@@ -83,7 +83,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V3.3.2 | 2 | `SameSite` set for each cookie's purpose | Met | `Lax` (the sign-in return is a cross-site GET): `packages/http-app/src/panel/http.ts` |
 | V3.3.3 | 2 | `__Host-` prefix unless shared with other hosts | Met | `packages/http-app/src/panel/http.ts` |
 | V3.3.4 | 2 | Cookies not read by scripts are `HttpOnly`, and not sent elsewhere | Met | `packages/http-app/src/panel/http.ts` |
-| V3.4.1 | 1 | HSTS on all responses, at least one year | Met | When the public URL is https: `packages/http-app/src/security.ts`, `apps/worker/src/headers.ts` |
+| V3.4.1 | 1 | HSTS on all responses, at least one year | Met | When the public URL is https; the Worker's and the Node adapter's own answers always: `packages/http-app/src/security.ts`, `apps/worker/src/headers.ts`, `apps/cli/src/serve/node-http.ts` |
 | V3.4.2 | 1 | CORS origin is fixed or validated; `*` only for non-sensitive answers | Partly | `*` only on OAuth metadata, token, revoke and register, never with cookies; token answers are sensitive. Accepted risk A1: `packages/http-app/src/oauth/http.ts` |
 | V3.4.3 | 2 | A CSP with at least `object-src 'none'`, `base-uri 'none'`, allow-list or nonces | Met | `default-src 'none'` (covers objects) everywhere; panel and bootstrap pages add their own: `packages/http-app/src/security.ts`, `packages/http-app/src/panel/http.ts`, `packages/http-app/src/admin/bootstrap-link.ts` |
 | V3.4.4 | 2 | `X-Content-Type-Options: nosniff` everywhere | Met | `packages/http-app/src/security.ts`, `apps/worker/src/headers.ts`, `apps/cli/src/serve/node-http.ts` |
@@ -132,7 +132,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 |---|---|---|---|---|
 | V6.1.1 | 1 | Anti-automation and lockout behaviour is documented | Met | `docs/guide/self-hosting.md`, `docs/guide/admin-panel.md` |
 | V6.1.2 | 2 | Context-specific words banned from passwords | N/A | The server has no passwords (ADR-0022). |
-| V6.1.3 | 2 | All authentication pathways and their strength are documented | Met | Sign-in providers, setup code, device, admin and OAuth tokens: `docs/guide/admin-panel.md`, `docs/guide/oauth.md`, `docs/THREAT_MODEL.md` |
+| V6.1.3 | 2 | All authentication pathways and their strength are documented | Partly | Each pathway is described in its own guide; no one place compares their strength. P9-11: `docs/guide/admin-panel.md`, `docs/guide/oauth.md`, `docs/THREAT_MODEL.md` |
 | V6.2.1 | 1 | Minimum password length | N/A | No passwords; people sign in at an identity provider. |
 | V6.2.2 | 1 | Users can change passwords | N/A | No passwords. |
 | V6.2.3 | 1 | Password change asks for the current one | N/A | No passwords. |
@@ -145,10 +145,10 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V6.2.10 | 2 | No forced rotation | N/A | No passwords. |
 | V6.2.11 | 2 | Context word list is used | N/A | No passwords. |
 | V6.2.12 | 2 | Check against breached passwords | N/A | No passwords. |
-| V6.3.1 | 1 | Controls against credential stuffing and brute force | Met | Failed sign-ins are counted per address (IPv6 by /64); tokens are 256-bit: `packages/http-app/src/mcp.ts`, `packages/http-app/src/admin/api.ts`, `packages/http-app/src/panel/routes.ts` |
+| V6.3.1 | 1 | Controls against credential stuffing and brute force | Met | Failed sign-ins are counted per address (public IPv6 by /64; private addresses one by one for admin and panel); tokens are 256-bit: `packages/http-app/src/mcp.ts`, `packages/http-app/src/admin/api.ts`, `packages/http-app/src/security.ts` |
 | V6.3.2 | 1 | No default accounts | Met | The first owner is made with a one-time code or by the host operator: `packages/http-app/src/admin/bootstrap.ts` |
 | V6.3.3 | 2 | Multi-factor authentication to use the application | Partly | Delegated to the identity provider and not checked. P9-11: `docs/adr/0022-identity-and-admin-panel.md` |
-| V6.3.4 | 2 | No undocumented pathways; same strength everywhere | Met | `docs/guide/admin-panel.md`, `docs/THREAT_MODEL.md` |
+| V6.3.4 | 2 | No undocumented pathways; same strength everywhere | Partly | Pathways are documented, but re-authentication strength differs by provider (see 7.5.1). P9-11: `docs/guide/admin-panel.md`, `docs/THREAT_MODEL.md` |
 | V6.4.1 | 1 | Activation codes are random and short-lived | Met | Setup and bootstrap codes: `packages/http-app/src/admin/bootstrap.ts`, `packages/http-app/src/admin/bootstrap-link.ts` |
 | V6.4.2 | 1 | No password hints or secret questions | N/A | No passwords. |
 | V6.4.3 | 2 | Secure password reset | N/A | No passwords. |
@@ -170,11 +170,11 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
-| V7.1.1 | 2 | Idle and absolute session lifetimes are documented | Met | `docs/guide/admin-panel.md` |
+| V7.1.1 | 2 | Idle and absolute session lifetimes are documented | Partly | Defaults are documented (30 minutes idle, 12 hours); longer settings up to 24 hours and 7 days are allowed without a stated justification. P9-11: `docs/guide/admin-panel.md` |
 | V7.1.2 | 2 | Concurrent session limit and behaviour are documented | Met | 20 per person, the oldest ends: `docs/guide/admin-panel.md` |
 | V7.1.3 | 2 | Federated session lifetime and termination are documented and coordinated | Partly | The guide says sessions are the server's own; it does not describe provider sign-out. P9-11: `docs/guide/admin-panel.md` |
 | V7.2.1 | 1 | Session tokens are verified on the server | Met | `packages/auth/src/identity/session.ts` |
-| V7.2.2 | 1 | Sessions use generated tokens, not static API keys | Met | `packages/auth/src/identity/session.ts` |
+| V7.2.2 | 1 | Sessions use generated tokens, not static API keys | Partly | Panel sessions use generated tokens; the admin API and MCP also accept long-lived bearer tokens. Accepted risk A9: `packages/auth/src/identity/session.ts`, `packages/auth/src/tokens.ts` |
 | V7.2.3 | 1 | Reference tokens have at least 128 bits from a CSPRNG | Met | 32 random bytes, stored hashed: `packages/auth/src/identity/session.ts` |
 | V7.2.4 | 1 | A new token at each sign-in; the old one ends | Met | `packages/auth/src/identity/session.ts`, `packages/http-app/src/panel/routes.ts` |
 | V7.3.1 | 2 | Inactivity timeout | Met | 30 minutes by default: `packages/auth/src/identity/session.ts` |
@@ -184,7 +184,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V7.4.3 | 2 | Offer to end other sessions after a factor change | N/A | Factors belong to the identity provider; unbinding ends all sessions. |
 | V7.4.4 | 2 | Logout is visible on every authenticated page | Partly | The layout has it; the OAuth consent page does not. P9-12: `packages/admin-ui/src` |
 | V7.4.5 | 2 | Administrators can end sessions of one user or of all | Partly | Per user only. P9-12: `packages/http-app/src/panel/screens/people.ts` |
-| V7.5.1 | 2 | Re-authentication before changing sensitive account attributes | Met | Role, identity and key changes require a recent sign-in: `packages/http-app/src/panel/middleware.ts`, `packages/http-app/src/panel/screens/people.ts` |
+| V7.5.1 | 2 | Re-authentication before changing sensitive account attributes | Partly | A recent sign-in is required, but any valid Cloudflare Access assertion counts as recent, and GitHub and Google can return silently. P9-11: `packages/http-app/src/panel/middleware.ts`, `packages/http-app/src/panel/routes.ts` |
 | V7.5.2 | 2 | Users see and end their sessions after authenticating again | Partly | They see and end them; no re-authentication, on purpose. Accepted risk A2: `packages/http-app/src/panel/screens/account.ts` |
 | V7.6.1 | 2 | Session lifetime between RP and IdP behaves as documented | Partly | See 7.1.3. P9-11: `docs/guide/admin-panel.md` |
 | V7.6.2 | 2 | No new session without user consent or action | Partly | `/auth/start/<provider>` is a GET: a link can sign in a person whose provider session is live. P9-11: `packages/http-app/src/panel/routes.ts` |
@@ -225,11 +225,11 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V10.3.2 | 2 | Authorization follows the delegated authorization in the token | Met | Grant and write scope of the device: `packages/http-app/src/mcp.ts`, `packages/auth/src/resolver.ts` |
 | V10.3.3 | 2 | The user is identified from data that cannot be reassigned | Met | Our own user id: `packages/storage/src/oauth.ts` |
 | V10.3.4 | 2 | The resource server checks authentication strength | N/A | It requires none. |
-| V10.4.1 | 1 | Redirect URIs match exactly against registered ones | Met | `packages/http-app/src/oauth/authorize.ts`, `packages/auth/src/oauth` |
+| V10.4.1 | 1 | Redirect URIs match exactly against registered ones | Partly | Exact match, except that a loopback redirect may use any port (RFC 8252). Accepted risk A6: `packages/http-app/src/oauth/authorize.ts`, `packages/auth/src/oauth` |
 | V10.4.2 | 1 | A code works once; reuse revokes what it issued | Met | `packages/storage/src/oauth.ts`, `packages/http-app/src/oauth/token.ts` |
 | V10.4.3 | 1 | Codes are short-lived | Met | 5 minutes: `packages/auth/src/oauth/tokens.ts` |
 | V10.4.4 | 1 | A client gets only the grants it needs | Met | `authorization_code` and `refresh_token` only: `packages/http-app/src/oauth/token.ts` |
-| V10.4.5 | 1 | Refresh token replay is mitigated | Met | Rotation, device revoked on replay, 30 s grace: `packages/http-app/src/oauth/token.ts`, `packages/storage/src/oauth.ts` |
+| V10.4.5 | 1 | Refresh token replay is mitigated | Partly | Rotation, device revoked on replay; within 30 seconds a rotated token gets the same new pair and nothing is revoked. Accepted risk A5: `packages/http-app/src/oauth/token.ts`, `packages/storage/src/oauth.ts` |
 | V10.4.6 | 2 | PKCE is required | Met | S256: `packages/http-app/src/oauth/authorize.ts`, `packages/http-app/src/oauth/token.ts` |
 | V10.4.7 | 2 | Unauthenticated dynamic registration is mitigated | Met | Off by default, capped, consent says "not verified": `packages/http-app/src/oauth/register.ts`, `packages/http-app/src/oauth/authorize.ts` |
 | V10.4.8 | 2 | Refresh tokens have an absolute expiry | Met | The device's 90 days cap rotation: `packages/auth/src/oauth/tokens.ts`, `packages/storage/src/oauth.ts` |
@@ -245,7 +245,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V10.6.2 | 2 | OpenID Provider forced logout | N/A | The server is not an OpenID Provider. |
 | V10.7.1 | 2 | The user consents to each authorization request | Met | `packages/http-app/src/oauth/authorize.ts` |
 | V10.7.2 | 2 | Consent shows what, which app and for how long | Met | Lifetime added in P9-06: `packages/admin-ui/src/screens/oauth.tsx` |
-| V10.7.3 | 2 | Consents can be reviewed and revoked | Met | Connected devices in the account page: `packages/http-app/src/panel/screens/account.ts` |
+| V10.7.3 | 2 | Consents can be reviewed and revoked | Partly | Consents are listed and revoked in the account page; they cannot be modified. Accepted risk A7: `packages/http-app/src/panel/screens/account.ts` |
 
 ## V11 Cryptography
 
@@ -285,11 +285,11 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
 | V13.1.1 | 2 | Communication needs are documented | Met | `docs/ARCHITECTURE.md`, `docs/guide/self-hosting.md` |
-| V13.2.1 | 2 | Authentication between backend components | N/A | The only store is a local SQLite file or a D1 binding. |
+| V13.2.1 | 2 | Authentication between backend components | Partly | Backend calls are to Mirakl (API key or OAuth client credentials) and to the optional telemetry collector (`MB_OTEL`, static `MB_OTEL_HEADERS` if set). Accepted risk A10: `packages/core/src/telemetry`, `docs/guide/self-hosting.md` |
 | V13.2.2 | 2 | Components run with least privilege | Met | Non-root, read-only image: `docker/Dockerfile` |
 | V13.2.3 | 2 | No default service credentials | Met | `packages/http-app/src/admin/bootstrap.ts`, `apps/cli/src/serve/env.ts` |
-| V13.2.4 | 2 | Allow-list of outbound destinations | Met | `packages/core/src/outbound.ts`, `packages/auth/src/identity/http.ts` |
-| V13.2.5 | 2 | The server is configured with that allow-list | Met | `packages/core/src/outbound.ts`, `packages/http-app/src/admin/instances.ts` |
+| V13.2.4 | 2 | Allow-list of outbound destinations | Partly | Allow-list for Mirakl and identity hosts; the client-metadata fetch is open unless `MB_OAUTH_CLIENT_HOSTS` is set. Accepted risk A8: `packages/core/src/outbound.ts`, `packages/auth/src/oauth/client-fetch.ts` |
+| V13.2.5 | 2 | The server is configured with that allow-list | Partly | Same as 13.2.4. Accepted risk A8: `packages/core/src/outbound.ts`, `packages/auth/src/oauth/client-fetch.ts` |
 | V13.3.1 | 2 | Secrets management solution | Partly | Master key and client secrets come from the environment or Worker secrets; no vault. Accepted risk A4: `docs/guide/self-hosting.md`, `docs/security/cryptography.md` |
 | V13.3.2 | 2 | Least privilege for secrets | Met | Only the server process reads them; no API returns them: `packages/http-app/src/admin/credentials.ts` |
 | V13.4.1 | 1 | No source control metadata deployed | Met | `.dockerignore`, `apps/cli/package.json` |
@@ -335,12 +335,12 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
 | V16.1.1 | 2 | Inventory of logging | Met | `docs/security/logging.md` |
-| V16.2.1 | 2 | Entries say when, where, who, what | Met | `docs/security/logging.md`, `packages/http-app/src/audit.ts` |
+| V16.2.1 | 2 | Entries say when, where, who, what | Met | Time, request id, person, token and action; the audit log holds no client address, on purpose. Admin log lines carry the ids since P9-06: `docs/security/logging.md`, `packages/http-app/src/audit.ts`, `packages/http-app/src/admin/api.ts` |
 | V16.2.2 | 2 | UTC or explicit offset | Met | ISO 8601 UTC and epoch milliseconds: `packages/core/src/logger.ts`, `packages/http-app/src/audit.ts` |
 | V16.2.3 | 2 | Logs go only to documented sinks | Met | `docs/security/logging.md` |
 | V16.2.4 | 2 | Common log format | Met | JSON lines: `packages/core/src/logger.ts` |
 | V16.2.5 | 2 | Sensitive data is logged by its protection level | Met | Redaction, `Secret`, argument names only: `packages/core/src/redact.ts`, `docs/security/logging.md` |
-| V16.3.1 | 2 | Authentication successes and failures are logged | Met | Audit and process log: `packages/http-app/src/panel/routes.ts`, `packages/http-app/src/mcp.ts`, `packages/http-app/src/admin/api.ts` |
+| V16.3.1 | 2 | Authentication successes and failures are logged | Partly | Sign-ins, refusals, admin requests and tool calls are logged; a successful token authentication that calls no tool, and a token refresh, are not. P9-13: `packages/http-app/src/panel/routes.ts`, `packages/http-app/src/mcp.ts`, `packages/http-app/src/admin/api.ts`, `packages/http-app/src/oauth/token.ts` |
 | V16.3.2 | 2 | Failed authorization is logged | Partly | MCP and admin changes are; a refused panel role check or admin read leaves no audit row. P9-13: `packages/http-app/src/panel/middleware.ts`, `docs/security/logging.md` |
 | V16.3.3 | 2 | Attempts to bypass controls are logged | Partly | Limits and grants are; CSRF, Origin and Host refusals are not. P9-13: `packages/http-app/src/panel/middleware.ts`, `packages/http-app/src/security.ts` |
 | V16.3.4 | 2 | Unexpected errors and control failures are logged | Met | `packages/core/src/logger.ts`, `packages/http-app/src/mcp.ts` |
@@ -369,17 +369,23 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 |---|---|---|---|
 | A1 | V3.4.2 | OAuth token answers carry `Access-Control-Allow-Origin: *`. | Browser-based public clients need it (ADR-0023). No cookie or other ambient credential is accepted there; a page needs the code and verifier, or the refresh token, to get anything. |
 | A2 | V7.5.2 | Ending one's other sessions does not ask to sign in again. | It only removes access. A person who suspects a stolen session should be able to act at once. |
-| A3 | V11.2.2 | Algorithms are fixed in code, not configurable. | Sealed records and keys are versioned, so a release can change algorithms and re-encrypt (`admin key rotate` shows the path). A configurable choice adds a downgrade surface. |
-| A4 | V13.3.1 | No key vault: the master key and client secrets come from the environment or Worker secrets. | A self-hosted server must run without a cloud service. The guide says to inject them from a secret manager where one exists. |
+| A3 | V11.2.2 | Algorithms are fixed in code, not configurable. | Sealed records carry a format version, so a release can introduce another algorithm. Key rotation only re-wraps the data key and leaves the content as it is (`rewrap` in `packages/auth/src/seal.ts`): changing the content cipher needs a migration that opens and seals each secret again. A configurable choice adds a downgrade surface. |
+| A4 | V13.3.1 | No key vault: the master key and client secrets come from the environment or Worker secrets. | A self-hosted server must run without a cloud service. The guide says how to inject them from a secret manager where one exists (section 6). |
+| A5 | V10.4.5 | A rotated refresh token used again within 30 seconds gets the same new pair, without revocation or an audit row. | Real clients send one refresh twice at once, and revoking would disconnect them (ADR-0023, T42). Limits: the same client id (a confidential client also needs its secret), 30 seconds, the same pair and never a new one, a later use revokes the whole device, the sealed pair is cleared after the window, and the device ends after 90 days. |
+| A6 | V10.4.1 | A loopback redirect URI matches on any port. | RFC 8252 section 7.3 requires it for native apps. Host and path must still match, the code needs the PKCE verifier and goes only to the person's own machine. |
+| A7 | V10.7.3 | A consent cannot be edited. | Revoking and approving again changes it, and a new approval shows the current choices. Access also follows the person's grant, which an admin can narrow. |
+| A8 | V1.3.6, V13.2.4, V13.2.5 | With OAuth on and `MB_OAUTH_CLIENT_HOSTS` unset, the client-metadata fetch can reach any public https host. | It is how client ID metadata documents work (ADR-0023). OAuth is off by default, the fetch is only for a signed-in person, https only, size and time limited, no redirects, and private addresses are refused. Set `MB_OAUTH_CLIENT_HOSTS` to restrict it. |
+| A9 | V7.2.2 | Admin and device tokens are long-lived bearer secrets. | The admin CLI and MCP clients without OAuth need them. They are 256-bit, stored hashed, expire and can be revoked; OAuth is the alternative for MCP clients. |
+| A10 | V13.2.1 | Mirakl API keys and the collector's headers are static credentials. | They are what those services issue. Mirakl OAuth client credentials give short-lived tokens where the instance offers them; the collector is optional, https only and receives no values. |
 
 ## Tasks for the open rows
 
 | Task | Theme | Rows |
 |---|---|---|
 | [P9-10](../tasks/phase-9/P9-10-transport-security.md) | Transport security at the edge | V4.1.2, V12.1.1, V12.1.2, V12.2.1, V12.3.1, V12.3.3 |
-| [P9-11](../tasks/phase-9/P9-11-sign-in-assurance.md) | Sign-in assurance and federated sessions | V6.3.3, V6.8.1, V6.8.4, V7.1.3, V7.6.1, V7.6.2 |
+| [P9-11](../tasks/phase-9/P9-11-sign-in-assurance.md) | Sign-in assurance and federated sessions | V6.1.3, V6.3.3, V6.3.4, V6.8.1, V6.8.4, V7.1.1, V7.1.3, V7.5.1, V7.6.1, V7.6.2 |
 | [P9-12](../tasks/phase-9/P9-12-session-termination.md) | Session termination | V7.4.4, V7.4.5 |
-| [P9-13](../tasks/phase-9/P9-13-security-logging.md) | Security event logging | V16.3.2, V16.3.3, V16.4.2, V16.4.3 |
+| [P9-13](../tasks/phase-9/P9-13-security-logging.md) | Security event logging | V16.3.1, V16.3.2, V16.3.3, V16.4.2, V16.4.3 |
 | [P9-14](../tasks/phase-9/P9-14-written-security-rules.md) | Written security rules | V2.1.2, V11.1.1, V14.1.2, V14.2.4, V15.1.1, V15.2.1 |
 
 ## Keeping it current

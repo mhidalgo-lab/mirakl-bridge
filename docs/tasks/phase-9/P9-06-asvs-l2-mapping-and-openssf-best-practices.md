@@ -17,8 +17,8 @@ ASVS 5.0 L2 rows mapped; OpenSSF badge; Scorecard items fixed.
 
 ## Done (2026-12-23)
 
-- `docs/security/asvs-l2.md`: the 253 requirements of ASVS 5.0.0 levels 1 and 2: 158 met, 26 partly, 2 not met,
-  67 not applicable. Every row that is partly or not met names a task (P9-10 to P9-14) or an accepted risk (A1 to A4).
+- `docs/security/asvs-l2.md`: the 253 requirements of ASVS 5.0.0 levels 1 and 2: 146 met, 39 partly, 2 not met,
+  66 not applicable (after an independent review). Every row that is partly or not met names a task (P9-10 to P9-14) or an accepted risk (A1 to A10).
 - Fixed on the way, each with its test: CSP and `X-Frame-Options` on MCP answers; admin and panel failed sign-ins
   counted by the same address bucket as MCP; the Worker refuses plain http when published over https and sends the
   security headers on its own answers; the `serve` adapter's own answers carry them; the consent
@@ -52,15 +52,13 @@ ASVS 5.0 L2 rows mapped; OpenSSF badge; Scorecard items fixed.
 
 ## Open (owner decisions and settings)
 
-- Turn on private vulnerability reporting (Settings, Advanced Security). It is off, and `SECURITY.md` sends reporters
-  to it.
-- Branch ruleset on `main`: block deletion and force pushes, require a pull request with 0 approvals, require the CI
-  and Security checks. A single maintainer can still merge own pull requests. Before requiring checks, confirm that
-  the release version pull request gets them, or it cannot merge. Requiring 1 approval would block every own pull
-  request (GitHub does not let an author approve), or need an admin bypass that Scorecard counts against the score:
-  `Code-Review` and the higher `Branch-Protection` tiers need a second maintainer.
+- Private vulnerability reporting: on since 2026-12-23 (it was off).
+- Branch ruleset on `main`, agreed by the owner, to be added after the Phase 9 merges (not active yet): no force push
+  or deletion, pull request with 0 approvals, CI and Security checks required, admin bypass on pull requests. Before
+  adding it, confirm that the release version pull request gets the checks, or it can only merge by bypass.
+  `Code-Review` and the higher `Branch-Protection` tiers stay unmet with one maintainer.
 - Release immutability (Settings, General, Releases): protects published assets and tags. Confirm first that the
   shared release workflow attaches every asset before it publishes.
-- Register at bestpractices.dev, after the two points in "Before registering" of the OpenSSF document.
+- Register at bestpractices.dev, after the points in "Before registering" of the OpenSSF document.
 - The DAST workflow had no run on 2026-12-23. A release published by the release workflow's `GITHUB_TOKEN` does not
   start its `release` trigger; check the first scheduled run.

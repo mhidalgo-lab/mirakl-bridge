@@ -9,7 +9,7 @@ adr: []
 
 ## Scope
 
-Open rows of `docs/security/asvs-l2.md`: V16.3.2, V16.3.3, V16.4.2, V16.4.3.
+Open rows of `docs/security/asvs-l2.md`: V16.3.1, V16.3.2, V16.3.3, V16.4.2, V16.4.3.
 
 ## Risk
 
@@ -19,6 +19,7 @@ stays on the same machine.
 
 ## Proposed change
 
+- Log a successful MCP authentication that calls no tool (throttled per token) and a token refresh.
 - Log one redacted `warn` line (and, for a known person, a throttled `refused` audit row) for those refusals. No
   addresses in the audit log, as today.
 - Decide on shipping: an opt-in export of audit rows as log lines or OTLP records, so the operator's log system holds a

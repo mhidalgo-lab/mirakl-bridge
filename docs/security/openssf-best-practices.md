@@ -13,9 +13,17 @@ same change works once it is on `main`.
 
 | Criterion | Level | What is missing | Who |
 |---|---|---|---|
-| `vulnerability_report_private` | MUST | Private vulnerability reporting is **off** in the repository (`gh api repos/mhidalgo-lab/mirakl-bridge/private-vulnerability-reporting` answered `{"enabled":false}`), so the button `SECURITY.md` names does not exist. Turn it on: Settings, Advanced Security, Private vulnerability reporting. | Owner |
 | `documentation_interface` | MUST | The admin HTTP API has no reference. P9-14. | Task |
 | `know_secure_design`, `know_common_errors` | MUST | A statement about the maintainer: only the maintainer can attest it. | Owner |
+
+Private vulnerability reporting was off when this was first checked. The owner turned it on the same day
+(`gh api repos/mhidalgo-lab/mirakl-bridge/private-vulnerability-reporting` answered `{"enabled":true}`).
+
+## Repository settings decided
+
+A ruleset for `main`, decided by the owner and **not yet active** (it is added after the Phase 9 merges): no force
+push or deletion, a pull request with 0 approvals, the CI and Security checks required, admins may bypass on pull
+requests. No passing criterion depends on it.
 
 ## Basics
 
@@ -59,7 +67,7 @@ same change works once it is on `main`.
 | `enhancement_responses` | Met: no request received yet | `R/issues` |
 | `report_archive` | Met | `R/issues?q=is%3Aissue` |
 | `vulnerability_report_process` | Met | `B/SECURITY.md` |
-| `vulnerability_report_private` | **Unmet** until private vulnerability reporting is on; then Met | `B/SECURITY.md` |
+| `vulnerability_report_private` | Met: GitHub private vulnerability reporting is on | `B/SECURITY.md`, `R/security/advisories/new` |
 | `vulnerability_report_response` | N/A: no report received. The policy says 7 days | `B/SECURITY.md` |
 
 ## Quality
