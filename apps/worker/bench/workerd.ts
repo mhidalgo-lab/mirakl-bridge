@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// node apps/worker/bench/workerd.ts [--calls N] [--json <file>] — CPU of one tool call under the local workerd (P9-03).
+// node apps/worker/bench/workerd.ts [--calls N] [--only <regex>] [--json <file>] — CPU of one tool call under the local workerd (P9-03).
 // Runs the staging bench Worker (bench/entry.ts) with `wrangler dev` and a local D1, then reads the CPU time of the
 // workerd process from /proc (Linux only) around the calls of each case. The figure includes the local D1, which runs
 // inside workerd, and the fake marketplace: it is not the CPU Cloudflare bills. Use it to compare two versions of the
@@ -15,8 +15,9 @@ import { parseArgs } from 'node:util';
 import { type BenchCase, benchCases, worstCases } from './cases.ts';
 
 const { values } = parseArgs({
-  options: { calls: { type: 'string', default: '30' }, json: { type: 'string' } },
+  options: { calls: { type: 'string', default: '30' }, only: { type: 'string' }, json: { type: 'string' } },
 });
+const only = new RegExp(values.only ?? '');
 const CALLS = Number(values.calls);
 const WARMUP = 5;
 /** Calls on one seeded credential: its pacing share per operation is 30 a minute, and a report asks one several times. */
@@ -77,7 +78,7 @@ async function session(worst: boolean, cases: readonly BenchCase[]): Promise<Rec
         MB_PUBLIC_URL: url,
         MB_PLAN: 'paid',
         MB_LOG_LEVEL: 'error',
-        MB_MASTER_KEY: randomBytes(32).toString('base64'),
+        MB_MASTER_KEY: `v1:${randomBytes(32).toString('base64url')}`,
         BENCH_TOKEN: benchToken,
         BENCH_WORST: String(worst),
       },
@@ -164,7 +165,13 @@ async function session(worst: boolean, cases: readonly BenchCase[]): Promise<Rec
 
 // The Worker keeps shop names for ten minutes and cannot be moved past them: the report by name is measured warm.
 const results = {
-  ...(await session(false, benchCases())),
-  ...(await session(true, worstCases(Date.now()))),
+  ...(await session(
+    false,
+    benchCases().filter((c) => only.test(c.name ?? c.tool)),
+  )),
+  ...(await session(
+    true,
+    worstCases(Date.now()).filter((c) => only.test(c.name ?? c.tool)),
+  )),
 };
 if (values.json !== undefined) writeFileSync(values.json, `${JSON.stringify(results, null, 2)}\n`);
