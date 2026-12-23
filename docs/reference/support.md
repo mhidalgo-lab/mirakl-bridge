@@ -36,6 +36,12 @@ Not covered: descriptions and other text written for the model, log text, the hu
 panel's pages, internal packages, and **experimental features** (today: writes and MCP Tasks), which can change or go
 in any release.
 
+Also not frozen: the minimum Node.js version (it may rise in a minor release, only past a version Node.js itself no
+longer supports) and telemetry names. Both changes get a changelog entry.
+
+**Exception.** When a security fix, or an API that Mirakl removes, cannot keep the old behaviour, the change may ship in
+a minor or patch release. It is as narrow as possible, with an ADR and a clear changelog entry.
+
 ## Deprecations
 
 A deprecated name keeps working for at least one minor release and at least 3 months after the release that announces
@@ -47,7 +53,8 @@ it. It is removed only in a new major. The changelog entry starts with `Deprecat
 
 ## Getting help
 
-- A security problem: [SECURITY.md](../../SECURITY.md) (private report).
+- A security problem: [report it privately](https://github.com/mhidalgo-lab/mirakl-bridge/security/advisories/new)
+  ([SECURITY.md](../../SECURITY.md)).
 - A bug or a question: an issue on GitHub. This is a volunteer open-source project with no response-time promise,
   apart from the 7 days in SECURITY.md.
 - Which clients and protocol versions were checked: [compatibility](compatibility.md).

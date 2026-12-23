@@ -42,13 +42,20 @@ The table layout itself is not a contract.
 - Anything labelled experimental in the release in question (today: writes, ADR-0024, and MCP Tasks, ADR-0030).
 - The `@mirakl-bridge/*` workspace packages. They are not published; only the `mirakl-bridge` package is.
 - The database table layout, and how many upstream requests a tool needs (its declared cost).
+- The minimum Node.js version. It may rise in a minor release, with a changelog entry, and only past a version that
+  Node.js itself no longer supports.
+- Telemetry metric, span and attribute names. They may change in a minor release, with a changelog entry.
 
 ### Breaking changes
 
 A change is breaking when something that worked stops working or means something else: a removed or renamed name; a
 new required argument; a value, range or length no longer accepted; a result field removed or changed in type or
 meaning; a changed default that widens access or changes what is returned; a removed role; an error code that changes.
-Breaking changes ship only in a new major version.
+Breaking changes ship only in a new major version, with one exception.
+
+**Exception.** When a security fix, or an API that Mirakl removes, cannot keep the old behaviour, the change may ship in
+a minor or patch release. It is as narrow as possible, and comes with an ADR and a clear changelog entry. The
+deprecation window below does not apply to it.
 
 ### Deprecation
 
@@ -73,12 +80,22 @@ branches ([releasing](../dev/releasing.md#backports)).
 an ADR and a changeset. It runs with `pnpm test`, so in CI and before every release. Before 1.0 it keeps the same
 discipline: the file changes on purpose.
 
-The guard does not see: admin API response fields, HTTP paths outside `/admin/api/v1`, accepted values of environment
-variables and of most CLI flags, `--json` output, the plugin's skill contents, and result fields that the fixture calls
-never produce. Result fields come from those calls, not from a declared schema. Reviews cover these.
+It records the defaults that a schema or `DEFAULT_LIMITS` declares. Result fields and their JSON types come from
+fixture calls of the read tools, not from a declared schema. The guard does not see the following; reviews cover them:
+
+- result fields, or types of a field, that those calls never produce; results of write tools; what is inside the
+  `mirakl-bridge/` metadata (only the two keys);
+- which arguments a tool refuses for a seller connection (the `operatorOnly` lists in the handlers);
+- custom validation rules (Zod refinements): the name, slug, e-mail and locale patterns; no repeated group or shop;
+  `clientId` with `oauth2` only; secrets without spaces; "at least one field" in patches; page `limit` 1 to 100; the
+  export format's `clientId` rule; and any check a handler makes itself;
+- defaults applied in code rather than declared: a tool's own row or date defaults, and the defaults of environment
+  variables, CLI flags and `MB_CONFIG` keys other than the limits above;
+- accepted values of environment variables and of most CLI flags, and `--json` output;
+- admin API response fields, and HTTP paths, parameters and scopes outside `/admin/api/v1` (MCP, OAuth, `/healthz`);
+- what the plugin's commands and skills contain, and Docker image tags and platforms.
 
 ## Consequences
 
 Renaming becomes expensive, so names are settled before 1.0. Adding a tool, argument or setting changes
-`contract.txt`. This ADR makes no exception for a security fix or for an API that Mirakl removes; a case that cannot
-keep the contract needs its own ADR.
+`contract.txt`.

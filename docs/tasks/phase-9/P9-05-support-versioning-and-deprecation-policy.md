@@ -26,7 +26,6 @@ What 1.0 freezes (tool names, arguments, output, env names), deprecation windows
 
 ## Open
 
-- The guard does not see admin API response fields, HTTP paths outside the admin API, accepted values of most settings
-  and flags, or result fields the fixture calls never produce (ADR-0035).
-- No decision yet on: a security fix or an upstream removal that breaks the contract; raising the minimum Node.js
-  version; telemetry metric and attribute names.
+- The guard's blind spots are listed in ADR-0035.
+- Decided by the owner on 2026-12-23 and written into ADR-0035: the exception for security fixes and removed Mirakl
+  APIs; neither the minimum Node.js version nor telemetry names are frozen.
