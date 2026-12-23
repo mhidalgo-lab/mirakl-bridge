@@ -471,8 +471,8 @@ unset MB_ADMIN_URL MB_ADMIN_TOKEN   # back to the local database
 
 An owner may create admin tokens for other owners and admins. Admin tokens last 30 days unless `--expires-days` says
 otherwise; revoke one with `token revoke`. Because the admin API is on the public listener, **restrict it at the proxy** if you can (an IP allow list for
-`/admin/`); the token is otherwise its only protection. Failed admin sign-ins are not counted or audited in this version
-([threat model T14](../THREAT_MODEL.md)).
+`/admin/`); the token is otherwise its only protection, with a limit on failed sign-ins per client address (the limit
+needs `MB_TRUSTED_PROXIES` behind a proxy) and an audit row for them ([threat model T14](../THREAT_MODEL.md)).
 
 ## 11. TLS and reverse proxy
 

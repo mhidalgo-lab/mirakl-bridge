@@ -158,8 +158,8 @@ minimisation), and it is also what limits the log's usefulness for investigating
   token, a code, a verifier, a client secret, a redirect address or a fetched document. The panel's Connected apps screen
   counts the `oauth.refused` rows of the last 24 hours by kind.
 
-**Not recorded:** reads of the admin API and of panel pages (who listed users, who read the audit log), failed admin-API
-sign-ins (see the threat model, T14), `/healthz`.
+**Not recorded:** reads of the admin API and of panel pages (who listed users, who read the audit log), `/healthz`. A failed
+admin-API sign-in leaves an `auth` / `admin.token.refused` row, at most one a minute per client address.
 
 **Retention and purge.** `MB_AUDIT_RETENTION_DAYS` (default 90, 1 to 3650). `serve` deletes older rows at start and every
 six hours, in batches of 1,000 (`purgeAudit`); `admin audit purge [--before ISO-date]` does it by hand (owners only). The

@@ -263,6 +263,23 @@ describe('admin authentication failures', () => {
     ).toHaveLength(2);
   });
 
+  it('counts an IPv6 client by its /64, so changing address inside it does not reset the count', async () => {
+    let n = 0;
+    h = await setup({
+      config: {
+        rateLimits: {
+          perUserPerMinute: 600,
+          perDevicePerMinute: 600,
+          perAdminPerMinute: 600,
+          authFailuresPerMinute: 3,
+        },
+      },
+      deps: { clientAddress: () => `2001:db8:1:2::${(++n).toString(16)}` },
+    });
+    for (let i = 0; i < 4; i++) expect((await h.call(bad, 'GET', '/me')).status).toBe(401);
+    expect((await h.call(h.ownerToken, 'GET', '/me')).status).toBe(429);
+  });
+
   it('without a client address it never blocks, and still throttles the audit rows', async () => {
     await withAddress(undefined);
     for (let i = 0; i < 8; i++) expect((await h.call(bad, 'GET', '/me')).status).toBe(401);
