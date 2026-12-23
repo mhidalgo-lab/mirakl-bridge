@@ -9,7 +9,8 @@ mirakl-bridge is an independent open-source project. It is not affiliated with, 
 See the [notice](https://github.com/mhidalgo-lab/mirakl-bridge/blob/main/NOTICE).
 :::
 
-This site documents version **%VERSION%**. Pages and tools that are newer than that release say so.
+This site documents version **%VERSION%**. It is built from `main`: pages of the documentation, tool pages and command
+pages say when they may be newer than that release.
 
 **Read-only by default.** It only reads: it cannot accept, ship, refund, cancel, import or change anything unless
 experimental writes are switched on.

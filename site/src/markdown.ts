@@ -23,24 +23,97 @@ function outsideFences(markdown: string, edit: (line: string) => string): string
     .join('\n');
 }
 
-/** Removes HTML comments: the site renders with raw HTML off, where a comment would show as text. */
+const fenceAt = (markdown: string, at: number): string | undefined => {
+  const [, marker, rest = ''] = /^[ \t]*(`{3,}|~{3,})([^\n]*)/.exec(markdown.slice(at)) ?? [];
+  // A backtick fence has no backtick after it: "```a```" is a code span.
+  return marker?.startsWith('`') && rest.includes('`') ? undefined : marker;
+};
+
+/** The end of the line `at` is in, after its newline. */
+const lineEnd = (markdown: string, at: number): number => {
+  const end = markdown.indexOf('\n', at);
+  return end === -1 ? markdown.length : end + 1;
+};
+
+/** Where the code span opened by the backticks at `at` ends, if it closes within its paragraph. */
+function spanEnd(markdown: string, at: number, width: number): number | undefined {
+  const rest = markdown.slice(at + width);
+  const paragraph = rest.slice(0, /\n[ \t]*\n|\n[ \t]*(`{3,}|~{3,})/.exec(rest)?.index);
+  for (const run of paragraph.matchAll(/`+/g))
+    if (run[0].length === width) return at + width + run.index + width;
+  return undefined;
+}
+
+/**
+ * Removes HTML comments: the site renders with raw HTML off, where a comment would show as text. Fenced blocks and
+ * code spans keep theirs, and a "<!--" that never closes is text unless it starts its line, as on GitHub.
+ */
 export function stripComments(markdown: string): string {
-  let open = false;
-  return outsideFences(markdown, (line) => {
-    let rest = line;
-    let out = '';
-    while (rest !== '') {
-      const at = rest.indexOf(open ? '-->' : '<!--');
-      if (at === -1) {
-        if (!open) out += rest;
-        break;
+  let out = '';
+  let at = 0;
+  const keep = (end: number): void => {
+    out += markdown.slice(at, end);
+    at = end;
+  };
+  while (at < markdown.length) {
+    const fence = at === 0 || markdown[at - 1] === '\n' ? fenceAt(markdown, at) : undefined;
+    if (fence !== undefined) {
+      keep(lineEnd(markdown, at));
+      while (at < markdown.length) {
+        const end = lineEnd(markdown, at);
+        const line = markdown.slice(at, end).trim();
+        keep(end);
+        if (line.startsWith(fence) && line === (fence[0] as string).repeat(line.length)) break;
       }
-      if (!open) out += rest.slice(0, at);
-      rest = rest.slice(at + (open ? 3 : 4));
-      open = !open;
-    }
-    return out;
+    } else if (markdown[at] === '\\') {
+      keep(Math.min(at + 2, markdown.length));
+    } else if (markdown[at] === '`') {
+      const width = (/^`+/.exec(markdown.slice(at)) as RegExpExecArray)[0].length;
+      keep(spanEnd(markdown, at, width) ?? at + width);
+    } else if (markdown.startsWith('<!--', at)) {
+      const close = markdown.indexOf('-->', at + 4);
+      const startsLine = markdown.slice(markdown.lastIndexOf('\n', at) + 1, at).trim() === '';
+      if (close === -1 && !startsLine) keep(at + 4);
+      else {
+        const end = close === -1 ? markdown.length : close + 3;
+        out += markdown.slice(at, end).replace(/[^\n]/g, '');
+        at = end;
+      }
+    } else keep(at + 1);
+  }
+  return out;
+}
+
+/**
+ * Front matter is configuration of the site: `head` adds scripts or a refresh, and `---js` is even run. No page of
+ * docs/ needs any, so a page that starts with it stops the build. Check the text that will be written.
+ */
+export function refuseFrontMatter(source: string, staged: string): string {
+  if (/^\s*---/.test(staged))
+    throw new Error(`${source}: a page may not start with "---" (front matter is refused, docs/dev/site.md)`);
+  return staged;
+}
+
+/** A plain title where HTML is expected: the theme writes sidebar entries and previous/next links with v-html. */
+export const escapeHtml = (text: string): string =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** A plain title inside a Markdown link. */
+export const escapeMarkdown = (text: string): string => text.replace(/[\\`*_[\]<>&]/g, '\\$&');
+
+/** The anchors GitHub gives the headings of a file. */
+export function headingAnchors(markdown: string): Set<string> {
+  const anchors = new Set<string>();
+  outsideFences(markdown, (line) => {
+    const heading = /^ {0,3}#{1,6} (.+?)\s*#*$/.exec(line)?.[1];
+    if (heading === undefined) return line;
+    const slug = githubSlug(heading.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'));
+    let anchor = slug;
+    for (let n = 1; anchors.has(anchor); n++) anchor = `${slug}-${n}`;
+    anchors.add(anchor);
+    return line;
   });
+  return anchors;
 }
 
 /** Gives every link and image target outside code to `map`. */

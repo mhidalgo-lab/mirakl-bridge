@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { CORE_TOOLS, type ToolDefinition } from '../../packages/core/src/index.ts';
 import { renderToolBody } from '../../scripts/tool-render.ts';
 import { parseCommands } from '../src/cli.ts';
-import { inlineScriptHashes, withPolicy } from '../src/csp.ts';
+import { hashOf, withPolicy } from '../src/csp.ts';
 import { brokenLinks, parsePage } from '../src/links.ts';
 import { MARKDOWN } from '../src/render.ts';
 
@@ -28,13 +28,14 @@ describe('text of a tool', () => {
 
 describe('policy of a page', () => {
   it('allows the inline scripts by hash and comes before them', () => {
-    const html = '<head><meta charset="utf-8"><script>a()</script><script src="/x.js"></script></head>';
-    expect(inlineScriptHashes(html)).toHaveLength(1);
-    const out = withPolicy(html);
+    const html =
+      '<head><meta charset="utf-8"><script id="s">a()</script><script src="/x.js"></script></head>';
+    const known = { s: hashOf('a()') };
+    const out = withPolicy(html, known);
     expect(out.indexOf('Content-Security-Policy')).toBeLessThan(out.indexOf('<script'));
-    expect(out).toContain(`script-src 'self' ${inlineScriptHashes(html)[0]};`);
+    expect(out).toContain(`script-src 'self' ${hashOf('a()')};`);
     expect(out).not.toMatch(/script-src[^;]*unsafe/);
-    expect(() => withPolicy('<head></head>')).toThrow('nowhere to put the policy');
+    expect(() => withPolicy('<head></head>', known)).toThrow('nowhere to put the policy');
   });
 });
 

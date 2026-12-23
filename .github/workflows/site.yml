@@ -36,6 +36,12 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm site:build
+      # Right after the build, before anything restored from a cache runs and could change the files. Nothing is
+      # published unless the whole job passes: deploy needs it.
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/dist
       - id: pw
         run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
       - id: cache
@@ -53,10 +59,6 @@ jobs:
         if: github.event_name != 'pull_request'
         continue-on-error: true
         run: pnpm --filter @mirakl-bridge/site run links:external
-      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        with:
-          path: site/dist
 
   deploy:
     name: Publish to GitHub Pages

@@ -22,6 +22,10 @@ export const MARKDOWN: MarkdownOptions = {
   // Raw HTML off: text such as a tool description is shown, never parsed. No `{...}` attributes for the same reason.
   html: false,
   attrs: false,
+  // `<!-- @include: path -->` (which also works inside a fence) and `<<< path` would publish files of the machine
+  // that builds. Both are off, so such text is only text.
+  include: false,
+  snippet: false,
   math: false,
   anchor: { slugify: githubSlug },
   theme: { light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' },

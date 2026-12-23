@@ -11,8 +11,11 @@ import { REFERENCE_INTRO, renderToolBody, renderToolTable } from '../../scripts/
 import { DETAILED_HELP, GUIDES, parseCommands } from './cli.ts';
 import {
   afterTitle,
+  escapeHtml,
+  escapeMarkdown,
   type LinkContext,
   mapLinks,
+  refuseFrontMatter,
   section,
   siteLink,
   stripComments,
@@ -20,7 +23,7 @@ import {
 } from './markdown.ts';
 import { type Doc, SECTIONS, selectDocs } from './nav.ts';
 import { GITHUB, NAV, REPO, SITE, STAGE } from './paths.ts';
-import { type Release, release } from './release.ts';
+import { type Release, release, toolState } from './release.ts';
 
 export interface NavItem {
   readonly text: string;
@@ -88,7 +91,10 @@ function docPages(docs: readonly Doc[], pageOf: ReadonlyMap<string, string>, sin
     const markdown = read(doc.source);
     titles.set(doc.page, titleOf(markdown, doc.page));
     const body = rewrite(markdown, contextFor(doc.source, doc.page, pageOf));
-    write(doc.page, afterTitle(body, newerNotice(since.changed.get(doc.source))));
+    write(
+      doc.page,
+      afterTitle(refuseFrontMatter(doc.source, body), newerNotice(since.changed.get(doc.source))),
+    );
   }
   return SECTIONS.map((s) => {
     const pages = docs.filter((d) => d.folder === s.folder);
@@ -109,20 +115,31 @@ function sectionIndexes(docs: readonly Doc[], groups: readonly NavGroup[]): void
     const list = items.map((item) => {
       const page = docs.find((d) => link(d.page) === item.link)?.page as string;
       const to = page.startsWith(`${s.folder}/`) ? `./${page.slice(s.folder.length + 1)}` : `../${page}`;
-      return `- [${item.text}](${to})`;
+      return `- [${escapeMarkdown(item.text)}](${to})`;
     });
     write(`${s.folder}/index.md`, `# ${s.text}\n\n${list.join('\n')}\n`);
   });
 }
 
+function toolNotice(state: 'new' | 'changed' | undefined): string {
+  if (state === undefined) return '';
+  const text =
+    state === 'new'
+      ? `This tool is newer than release ${VERSION}.`
+      : `This tool changed after release ${VERSION}. Its arguments or description differ from what that release has.`;
+  return notice('info', `Not in ${VERSION}`, text);
+}
+
 function toolPages(since: Release, pageOf: ReadonlyMap<string, string>): NavGroup {
-  const released = since.read('docs/reference/tools.md').split('\n');
-  const isNew = (t: ToolDefinition): boolean => !released.includes(`## ${t.name}`);
+  const released = since.read('docs/reference/tools.md');
+  const rows = renderToolTable((n) => `#${n}`);
+  const state = (t: ToolDefinition) =>
+    toolState(released, t.name, rows.find((r) => r.startsWith(`| [\`${t.name}\`]`)) ?? '', renderToolBody(t));
   const writes = (t: ToolDefinition): boolean => t.kind !== 'read';
   for (const t of CORE_TOOLS) {
     const page = `tools/${t.name}.md`;
     const notices = [
-      isNew(t) ? notice('info', `Not in ${VERSION}`, `This tool is newer than release ${VERSION}.`) : '',
+      toolNotice(state(t)),
       writes(t)
         ? notice(
             'warning',
@@ -184,7 +201,17 @@ function cliHelp(args: readonly string[], home: string): string {
   return text;
 }
 
-function commandPages(): NavGroup {
+function commandPages(since: Release): NavGroup {
+  const newer = since.commandLineChanged
+    ? [
+        notice(
+          'info',
+          `May differ from ${VERSION}`,
+          `The code of the command line changed after release ${VERSION}. This help is printed by the newer build.`,
+        ),
+        '',
+      ]
+    : [];
   const home = mkdtempSync(join(tmpdir(), 'mb-site-'));
   try {
     const help = cliHelp(['help'], home);
@@ -194,13 +221,14 @@ function commandPages(): NavGroup {
       const page = `cli/${name}.md`;
       const detail = DETAILED_HELP[name];
       const guides = (GUIDES[name] ?? []).map((source) => {
-        return `- [${titleOf(read(source), source)}](../${source.slice('docs/'.length)})`;
+        return `- [${escapeMarkdown(titleOf(read(source), source))}](../${source.slice('docs/'.length)})`;
       });
       write(
         page,
         [
           `# mirakl-bridge ${name}`,
           '',
+          ...newer,
           ...fence(usage),
           ...(detail === undefined ? [] : ['## Help', '', ...fence(cliHelp(detail, home))]),
           ...(guides.length === 0 ? [] : ['## See also', '', ...guides, '']),
@@ -212,6 +240,7 @@ function commandPages(): NavGroup {
       [
         '# Command line',
         '',
+        ...newer,
         `What \`mirakl-bridge help\` prints in ${VERSION}, built from this checkout.`,
         '',
         ...commands.map((c) => `- [mirakl-bridge ${c.name}](./${c.name}.md)`),
@@ -241,6 +270,10 @@ function landingPage(pageOf: ReadonlyMap<string, string>): void {
   );
 }
 
+/** Titles are plain text up to here. */
+export const sidebarHtml = (groups: readonly NavGroup[]): NavGroup[] =>
+  groups.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, text: escapeHtml(i.text) })) }));
+
 export function stage(): Manifest {
   rmSync(STAGE, { recursive: true, force: true });
   const since = release(REPO, VERSION);
@@ -251,10 +284,10 @@ export function stage(): Manifest {
   const [guides, reference, security, adr, project] = docPages(docs, pageOf, since);
   sectionIndexes(docs, [guides, reference, security, adr, project] as NavGroup[]);
   const tools = toolPages(since, pageOf);
-  const commands = commandPages();
+  const commands = commandPages(since);
   landingPage(pageOf);
   const sidebar = [guides, tools, commands, reference, security, adr, project] as NavGroup[];
-  const manifest = { version: VERSION, sidebar };
+  const manifest = { version: VERSION, sidebar: sidebarHtml(sidebar) };
   writeFileSync(NAV, `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;
 }

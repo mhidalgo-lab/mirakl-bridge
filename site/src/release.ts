@@ -7,6 +7,8 @@ export interface Release {
   readonly ref: string;
   /** Repository paths that differ from the release, and whether the release had them at all. */
   readonly changed: ReadonlyMap<string, 'new' | 'changed'>;
+  /** Whether code the command line is built from changed, so its help may differ from the release's. */
+  readonly commandLineChanged: boolean;
   /** A file as the release had it. */
   readonly read: (path: string) => string;
 }
@@ -39,5 +41,24 @@ export function release(root: string, version: string): Release {
   }
   for (const path of git('ls-files', '--others', '--exclude-standard', '--', 'docs').split('\n'))
     if (path !== '') changed.set(path, 'new');
-  return { ref, changed, read: (path) => git('show', `${ref}:${path}`) };
+  const code = ['apps/cli/src', 'packages/*/src', ':(exclude)packages/core/src/version.ts'];
+  const commandLineChanged =
+    git('diff', '--name-only', ref, '--', ...code) !== '' ||
+    git('ls-files', '--others', '--exclude-standard', '--', ...code) !== '';
+  return { ref, changed, commandLineChanged, read: (path) => git('show', `${ref}:${path}`) };
+}
+
+/** How a tool differs from the reference the release shipped: its row of the table and its section. */
+export function toolState(
+  released: string,
+  name: string,
+  row: string,
+  body: readonly string[],
+): 'new' | 'changed' | undefined {
+  const lines = released.split('\n');
+  const from = lines.indexOf(`## ${name}`);
+  if (from === -1) return 'new';
+  const length = lines.slice(from + 1).findIndex((l) => l.startsWith('## '));
+  const section = lines.slice(from + 1, length === -1 ? undefined : from + 1 + length).join('\n');
+  return lines.includes(row) && section.trim() === body.join('\n').trim() ? undefined : 'changed';
 }
