@@ -16,6 +16,7 @@ import {
   isLoopbackEndpoint,
   type Limits,
   MAX_CONCURRENCY,
+  parseCarrierDomains,
   parseRoleBackofficeLinks,
   parseTelemetrySettings,
   type RoleBackofficeLinks,
@@ -79,6 +80,7 @@ export const WORKER_ENV_KEYS = [
   'MB_WRITE_LIMIT_GRANT',
   'MB_WRITE_LIMIT_DEPLOYMENT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  'MB_WRITE_CARRIER_DOMAINS',
   // MCP Apps views (ADR-0033).
   'MB_VIEWS',
   // Self-monitoring (ADR-0029). MB_OTEL_HEADERS is a Worker secret (`wrangler secret put`), never a `var`.
@@ -297,7 +299,16 @@ function writesFrom(env: WorkerEnv, plan: PlanPreset): WritesConfig {
       DEFAULT_WRITE_PRICE_CHANGE_PCT,
       50,
     ),
+    carrierDomains: carrierDomainsFrom(env),
   };
+}
+
+function carrierDomainsFrom(env: WorkerEnv): readonly string[] {
+  try {
+    return parseCarrierDomains(text(env, 'MB_WRITE_CARRIER_DOMAINS'));
+  } catch (error) {
+    throw new WorkerConfigError((error as Error).message);
+  }
 }
 
 /** Self-monitoring (ADR-0029): nothing unless MB_OTEL is on. */

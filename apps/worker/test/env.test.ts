@@ -12,6 +12,14 @@ describe('parseWorkerEnv', () => {
     expect(() => parseWorkerEnv({ ...base, MB_VIEWS: 'maybe' })).toThrow(WorkerConfigError);
   });
 
+  it('reads MB_WRITE_CARRIER_DOMAINS and refuses a bad one (ADR-0036)', () => {
+    expect(parseWorkerEnv(base).app.writes?.carrierDomains).toEqual([]);
+    expect(
+      parseWorkerEnv({ ...base, MB_WRITE_CARRIER_DOMAINS: 'carrier.example' }).app.writes?.carrierDomains,
+    ).toEqual(['carrier.example']);
+    expect(() => parseWorkerEnv({ ...base, MB_WRITE_CARRIER_DOMAINS: 'carrier' })).toThrow(WorkerConfigError);
+  });
+
   it('keeps the public catalogue off unless MB_PUBLIC_CATALOGUE is true (ADR-0032)', () => {
     expect(parseWorkerEnv(base).app.publicCatalogue).toBe(false);
     expect(parseWorkerEnv({ ...base, MB_PUBLIC_CATALOGUE: 'true' }).app.publicCatalogue).toBe(true);

@@ -97,6 +97,8 @@ export interface WritesConfig {
   readonly maxCost?: number;
   /** `MB_WRITE_PRICE_CHANGE_PCT` (default 20): a larger price change needs its own confirmation. */
   readonly priceChangePct: number;
+  /** `MB_WRITE_CARRIER_DOMAINS` (ADR-0036): domains a tracking page may be on. Absent or empty: any. */
+  readonly carrierDomains?: readonly string[];
 }
 
 /** Both deployment switches of ADR-0024 are on. */

@@ -7,10 +7,8 @@ import type { ToolContext } from '../../context.ts';
 import { ErrorCode, MbError } from '../../errors.ts';
 import { obj, orderRow, str } from '../../mirakl/normalize.ts';
 import { UPDATE_TRACKING } from '../../mirakl/operations.ts';
-import { neutralise } from '../../output/envelope.ts';
-import { cleanText } from '../../output/text.ts';
 import { defineWriteTool, type ToolDefinition } from '../../tool.ts';
-import { APPROVAL_SENTENCE, approvalIdArg, EXPERIMENTAL_PREFIX } from '../../writes/common.ts';
+import { APPROVAL_SENTENCE, approvalIdArg, EXPERIMENTAL_PREFIX, isShownAsSent } from '../../writes/common.ts';
 import type { PreviewChange, WritePlan } from '../../writes/types.ts';
 import { assertShopGranted, codeArg, connectionArg, orderIdArg, resolveConnection } from '../common.ts';
 import { fetchOrderById } from '../orders/fetch.ts';
@@ -19,15 +17,29 @@ const ROLES = ['operator', 'seller'] as const;
 /** States in which the carrier of an order is still being set or corrected. */
 const TRACKABLE = ['SHIPPING', 'SHIPPED'];
 
+/** Printable ASCII without the backslash, which a URL parser reads as a slash. */
+const URL_CHARS_RE = /^[\x21-\x5b\x5d-\x7e]+$/;
+
+/**
+ * An https address whose host a person can read as written: ASCII only (a host in another script has to be given in
+ * its punycode form), and the typed authority is the host the URL parser finds, so no user name, percent-encoding or
+ * number that reads as another address.
+ */
 const httpsUrl = (s: string): boolean => {
-  // The approval shows the address as it is sent: no white space, and nothing the approval text would take out.
-  if (/\s/.test(s) || neutralise(cleanText(s)) !== s) return false;
+  if (!URL_CHARS_RE.test(s) || !isShownAsSent(s)) return false;
+  const authority = /^https:\/\/([^/?#]*)/i.exec(s)?.[1];
+  if (authority === undefined) return false;
   try {
-    const u = new URL(s);
-    return u.protocol === 'https:' && u.username === '' && u.password === '';
+    return new URL(s).host === authority.toLowerCase();
   } catch {
     return false;
   }
+};
+
+/** Whether the host of `url` is one of `domains` or below one. */
+const onDomain = (url: string, domains: readonly string[]): boolean => {
+  const host = new URL(url).hostname;
+  return domains.some((d) => host === d || host.endsWith(`.${d}`));
 };
 
 const input = z.object({
@@ -41,6 +53,11 @@ const input = z.object({
     .regex(
       /^[\p{L}\p{N} .,&'()_/-]{1,100}$/u,
       "a carrier name: letters, digits, spaces and . , & ' ( ) _ / -",
+    )
+    // The approval joins repeated spaces and trims them, so a name with those is not shown as sent.
+    .refine(
+      (s) => isShownAsSent(s) && s === s.trim() && !s.includes('  '),
+      'a carrier name without invisible characters and without leading, trailing or repeated spaces',
     )
     .optional()
     .describe(
@@ -105,6 +122,13 @@ export const updateOrderTracking: ToolDefinition = defineWriteTool({
         throw invalid(
           'carrier_url goes with carrier_name, not with carrier_code.',
           'A carrier from the list already has its tracking page; leave carrier_url out.',
+        );
+      }
+      const domains = ctx.writes?.carrierDomains ?? [];
+      if (args.carrier_url !== undefined && domains.length > 0 && !onDomain(args.carrier_url, domains)) {
+        throw invalid(
+          'The carrier_url is not on a carrier domain this server allows; nothing was sent.',
+          `Allowed domains and their subdomains (MB_WRITE_CARRIER_DOMAINS): ${domains.join(', ')}. Leave carrier_url out, or ask the administrator.`,
         );
       }
       const { conn, row, tracking } = await currentOrder(ctx, args);

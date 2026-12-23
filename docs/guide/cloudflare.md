@@ -136,7 +136,9 @@ address is `https://<your-worker>/auth/callback/<provider>`), who may sign in, r
 
 Writes are off. They need `MB_WRITES` and `MB_WRITES_EXPERIMENTAL` set to `"true"` as `vars`, plus the workspace, grant
 and device-token switches ([ADR-0024](../adr/0024-opt-in-writes.md)). `MB_WRITE_LIMIT_GRANT` (default 20 a day),
-`MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. The write path costs a call
+`MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. So is
+`MB_WRITE_CARRIER_DOMAINS` (none: any domain), the domains a tracking page set by a write may be on, subdomains included
+([ADR-0036](../adr/0036-carrier-domain-allow-list.md)). The write path costs a call
 up to 8 more D1 queries ([limits](cloudflare-limits.md#writes)) and the daily purge also deletes ended pending writes.
 
 ## Views (MCP Apps)

@@ -135,7 +135,7 @@ describe('loadConfig (env)', () => {
     const on = ready(loadConfig({ ...SELLER, MB_WRITES: 'true', MB_WRITES_EXPERIMENTAL: 'true' }));
     expect(on.connections[0]?.writes).toBe(true);
     expect(on.groups).toContain('writes');
-    expect(on.writes).toEqual({ dailyLimit: 20, priceChangePct: 20 });
+    expect(on.writes).toEqual({ dailyLimit: 20, priceChangePct: 20, carrierDomains: [] });
     expect(selectTools(on).map((t) => t.name)).toContain('confirm_order_shipment');
   });
 
@@ -151,6 +151,7 @@ describe('loadConfig (env)', () => {
     expect(ready(loadConfig({ ...w, MB_WRITE_LIMIT: '5', MB_WRITE_PRICE_CHANGE_PCT: '50' })).writes).toEqual({
       dailyLimit: 5,
       priceChangePct: 50,
+      carrierDomains: [],
     });
     for (const bad of ['0', '201', '1.5', 'many']) {
       expect(() => loadConfig({ ...w, MB_WRITE_LIMIT: bad })).toThrow(
@@ -161,6 +162,26 @@ describe('loadConfig (env)', () => {
       expect(() => loadConfig({ ...w, MB_WRITE_PRICE_CHANGE_PCT: bad })).toThrow(
         /MB_WRITE_PRICE_CHANGE_PCT must be an integer from 1 to 50/,
       );
+    }
+  });
+
+  it('reads MB_WRITE_CARRIER_DOMAINS and stops on anything else than domain names (ADR-0036)', () => {
+    const w = { ...SELLER, MB_WRITES: 'true', MB_WRITES_EXPERIMENTAL: 'true' };
+    const on = ready(loadConfig({ ...w, MB_WRITE_CARRIER_DOMAINS: ' Carrier.example, parcels.example ' }));
+    expect(on.writes?.carrierDomains).toEqual(['carrier.example', 'parcels.example']);
+    for (const bad of [
+      'https://carrier.example',
+      '*.carrier.example',
+      'example',
+      '10.0.0.1',
+      'a.example/x',
+      ',',
+    ]) {
+      expect(() => loadConfig({ ...w, MB_WRITE_CARRIER_DOMAINS: bad }), bad).toThrow(
+        /MB_WRITE_CARRIER_DOMAINS/,
+      );
+      // Also when no connection has writes on: a mistake never waits for the day they are turned on.
+      expect(() => loadConfig({ ...SELLER, MB_WRITE_CARRIER_DOMAINS: bad }), bad).toThrow(ConfigError);
     }
   });
 
@@ -323,7 +344,7 @@ defaultConnection: ops
       () => withWrites,
     );
     expect(c.kind === 'ready' && c.groups).toContain('writes');
-    expect(c.kind === 'ready' && c.writes).toEqual({ dailyLimit: 3, priceChangePct: 20 });
+    expect(c.kind === 'ready' && c.writes).toEqual({ dailyLimit: 3, priceChangePct: 20, carrierDomains: [] });
     expect(() =>
       loadConfig(
         { ...env, MB_WRITES: 'true', MB_WRITES_EXPERIMENTAL: 'true', MB_CONFIG: '/x.yaml' },
