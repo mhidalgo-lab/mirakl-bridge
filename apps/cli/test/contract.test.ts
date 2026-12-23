@@ -41,6 +41,16 @@ describe('public contract', () => {
     );
   });
 
+  it('reports a changed default', () => {
+    const limit = z.number().int().min(1).max(100);
+    const at = (value: number) =>
+      toolLines([{ ...search, inputSchema: z.object({ limit: limit.default(value) }) }]);
+    const diff = compareContract(at(20), at(50));
+    expect(diff.removed).toEqual([
+      'tool search_orders field limit type=integer minimum=1 maximum=100 default=20',
+    ]);
+  });
+
   it('reports a narrowed enum and a newly required argument', () => {
     const diff = withSchema(z.object({ ...search.inputSchema.shape, states: z.array(z.enum(['SHIPPING'])) }));
     expect(diff.removed).toContain('tool search_orders field states[] value "WAITING_ACCEPTANCE"');

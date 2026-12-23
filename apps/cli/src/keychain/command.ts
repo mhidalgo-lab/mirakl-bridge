@@ -24,6 +24,9 @@ export const KEYCHAIN_USAGE = `Usage:
 
 Then use keychain:<name> where the configuration expects the secret, e.g. MB_API_KEY=keychain:<name>.`;
 
+/** The verbs the parser accepts (besides `help`): part of the public contract (ADR-0035). */
+export const KEYCHAIN_VERBS = ['store', 'check', 'delete'] as const;
+
 export const STORE_FLAGS: FlagSpec = {
   url: 'string',
   kind: 'string',
@@ -34,12 +37,13 @@ export const STORE_FLAGS: FlagSpec = {
 
 async function run(args: readonly string[], io: KeychainIo, keychain: Keychain): Promise<number> {
   rejectSecretFlags(args);
-  const [verb, ...rest] = args;
-  if (verb === undefined || verb === 'help' || verb === '--help') {
+  const [word, ...rest] = args;
+  if (word === undefined || word === 'help' || word === '--help') {
     io.out(KEYCHAIN_USAGE);
     return 0;
   }
-  if (verb !== 'store' && verb !== 'check' && verb !== 'delete') throw new UsageError(KEYCHAIN_USAGE);
+  const verb = KEYCHAIN_VERBS.find((v) => v === word);
+  if (verb === undefined) throw new UsageError(KEYCHAIN_USAGE);
   const { flags, positionals } = parseFlags(rest, verb === 'store' ? STORE_FLAGS : {});
   // The message never repeats the arguments: an extra one may be a secret.
   if (positionals.length !== 1) throw new UsageError(`keychain ${verb} takes one name.\n${KEYCHAIN_USAGE}`);

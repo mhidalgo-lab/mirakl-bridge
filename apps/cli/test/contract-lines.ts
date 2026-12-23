@@ -7,10 +7,14 @@ import { z } from 'zod';
 import {
   CORE_TOOLS,
   DEFAULT_GROUPS,
+  DEFAULT_LIMITS,
+  ERROR_META_KEY,
   ErrorCode,
+  HARD_LIMITS,
   inputJsonSchema,
   PROMPT_MANIFEST,
   RESOURCES,
+  RESULT_META_KEY,
   TOOL_GROUPS,
   type ToolDefinition,
 } from '../../../packages/core/src/index.ts';
@@ -21,6 +25,7 @@ import {
 } from '../../../packages/core/test/harness/index.ts';
 import { connect } from '../../../packages/core/test/helpers.ts';
 import { CALLS, NOW } from '../../../packages/core/test/hostile-fixtures.ts';
+import { BootstrapBody } from '../../../packages/http-app/src/admin/bootstrap-link.ts';
 import { AdminCode } from '../../../packages/http-app/src/admin/errors.ts';
 import { adminApi } from '../../../packages/http-app/src/admin/index.ts';
 import * as adminSchemas from '../../../packages/http-app/src/admin/schemas.ts';
@@ -33,9 +38,9 @@ import { WORKER_ENV_KEYS } from '../../worker/src/env.ts';
 import { type FlagSpec, GLOBAL_FLAGS } from '../src/admin/args.ts';
 import { COMMANDS } from '../src/admin/commands.ts';
 import { LOCAL_COMMAND_FLAGS } from '../src/admin/local-flags.ts';
-import { DOCTOR_USAGE } from '../src/checks/command.ts';
+import { DOCTOR_FLAGS } from '../src/checks/command.ts';
 import { CONNECTION_KEYS, ENV_KEYS, FILE_KEYS, OAUTH_KEYS } from '../src/config.ts';
-import { STORE_FLAGS } from '../src/keychain/command.ts';
+import { KEYCHAIN_VERBS, STORE_FLAGS } from '../src/keychain/command.ts';
 import { KINDS } from '../src/keychain/keychain.ts';
 import { COMMAND_ALIASES, COMMAND_NAMES } from '../src/main.ts';
 import { ADMIN_ENV_KEYS, SERVE_ENV_KEYS } from '../src/serve/env.ts';
@@ -69,6 +74,8 @@ export function schemaLines(prefix: string, schema: Schema, path = ''): string[]
   const limits = LIMITS.filter((k) => schema[k] !== undefined && typeof schema[k] !== 'object').map(
     (k) => `${k}=${JSON.stringify(schema[k])}`,
   );
+  // A changed default changes what a caller gets, so it is part of the line.
+  if (schema['default'] !== undefined) limits.push(`default=${JSON.stringify(schema['default'])}`);
   out.push([`${prefix} field ${at} type=${String(schema['type'] ?? 'any')}`, ...limits].join(' '));
   for (const value of (schema['enum'] ?? []) as unknown[])
     out.push(`${prefix} field ${at} value ${JSON.stringify(value)}`);
@@ -95,7 +102,9 @@ export function toolLines(tools: readonly ToolDefinition[]): string[] {
   });
 }
 
-/** Key paths of `structuredContent`, as the fixture calls of the hostile test produce them. */
+/** Key paths of `structuredContent` with their JSON types, as the fixture calls of the hostile test produce them. */
+const jsonType = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
+
 function keyPaths(value: unknown, path: string, out: Set<string>): void {
   if (Array.isArray(value)) {
     for (const item of value) keyPaths(item, `${path}[]`, out);
@@ -104,7 +113,7 @@ function keyPaths(value: unknown, path: string, out: Set<string>): void {
   if (value === null || typeof value !== 'object') return;
   for (const [key, child] of Object.entries(value)) {
     const next = path === '' ? key : `${path}.${key}`;
-    out.add(next);
+    out.add(`${next} type=${jsonType(child)}`);
     keyPaths(child, next, out);
   }
 }
@@ -157,11 +166,10 @@ function cliLines(): string[] {
     ...flagLines('admin', GLOBAL_FLAGS),
     ...Object.entries(COMMANDS).flatMap(([name, c]) => flagLines(`admin ${name}`, c.flags)),
     ...Object.entries(LOCAL_COMMAND_FLAGS).flatMap(([name, spec]) => flagLines(`admin ${name}`, spec)),
-    ...['store', 'check', 'delete'].map((verb) => `cli keychain ${verb}`),
+    ...KEYCHAIN_VERBS.map((verb) => `cli keychain ${verb}`),
     ...flagLines('keychain store', STORE_FLAGS),
     ...KINDS.map((k) => `cli keychain store --kind value ${k}`),
-    // `doctor` parses by hand: its usage text is the list.
-    ...[...DOCTOR_USAGE.matchAll(/--[a-z-]+/g)].map((m) => `cli doctor ${m[0]}`),
+    ...flagLines('doctor', DOCTOR_FLAGS),
     'cli config snippet --remote',
     ...CLIENTS.map((c) => `cli config snippet ${c}`),
   ];
@@ -170,7 +178,7 @@ function cliLines(): string[] {
 function adminApiLines(): string[] {
   // Registering the routes reads one limit from the dependencies and nothing from the services.
   const app = adminApi({ config: { maxRequestBytes: 1 } } as never, {} as never);
-  const schemas = Object.entries(adminSchemas).flatMap(([name, schema]) =>
+  const schemas = Object.entries({ ...adminSchemas, BootstrapBody }).flatMap(([name, schema]) =>
     schema instanceof z.ZodType
       ? schemaLines(
           `admin-api request ${name}`,
@@ -219,6 +227,10 @@ export async function contractLines(): Promise<string[]> {
     ...TOOL_GROUPS.map((g) => `group ${g}${DEFAULT_GROUPS.includes(g) ? ' default' : ''}`),
     ...Object.values(ErrorCode).map((c) => `error ${c}`),
     ...Object.values(AdminCode).map((c) => `error admin-api ${c}`),
+    `result-meta ${RESULT_META_KEY}`,
+    `result-meta ${ERROR_META_KEY}`,
+    ...Object.entries(DEFAULT_LIMITS).map(([k, v]) => `limit default ${k}=${v}`),
+    ...Object.entries(HARD_LIMITS).map(([k, v]) => `limit maximum ${k}=${v}`),
     ...env('stdio', ENV_KEYS),
     ...env('serve', SERVE_ENV_KEYS),
     ...env('admin', ADMIN_ENV_KEYS),
@@ -226,10 +238,7 @@ export async function contractLines(): Promise<string[]> {
     ...cliLines(),
     ...PROMPT_MANIFEST.flatMap((p) => [
       `prompt ${p.id}`,
-      ...Object.entries(p.arguments.shape).map(
-        ([name, s]) =>
-          `prompt ${p.id} argument ${name}${z.safeParse(s, undefined).success ? '' : ' required'}`,
-      ),
+      ...schemaLines(`prompt ${p.id}`, z.toJSONSchema(p.arguments, { io: 'input' }) as Schema),
     ]),
     ...RESOURCES.map((r) => `resource ${r.uri}`),
     ...FILE_KEYS.map((k) => `config-file key ${k}`),
