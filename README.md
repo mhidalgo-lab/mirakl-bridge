@@ -113,9 +113,10 @@ runs on a Cloudflare Worker. Start with the [self-hosting guide](docs/guide/self
 
 ## Status and roadmap
 
-The local stdio server and the team server (self-hosted and on Cloudflare Workers) are on npm and as a container image
-(0.4.0). Sign-in and the admin panel are built and ready for 0.5.0. OAuth for web and mobile clients (Phase 5) is in
-progress; last come opt-in, human-approved writes. See [docs/ROADMAP.md](docs/ROADMAP.md).
+The local stdio server and the team server (self-hosted and on Cloudflare Workers, with the admin panel and OAuth for web
+and mobile clients) are on npm and as a container image. Writes, MCP Tasks, MCP Apps views and back-office links are off
+by default: they have not been checked against a real marketplace or a real client yet. What is left before 1.0 is
+hardening and those checks. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing and security
 
