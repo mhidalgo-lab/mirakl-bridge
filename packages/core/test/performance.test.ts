@@ -81,7 +81,13 @@ const SCENARIOS: readonly Scenario[] = [
     args: { updated_from: recent, limit: 100 },
     requests: 6,
     depth: [6, 3],
-    says: [/of 500 order\(s\)/, /first 100 are listed/, /more exist/, /more rows on the next page/],
+    says: [
+      /of 500 order\(s\)/,
+      /Read 100 shop\(s\) of 500/,
+      /first 100 are listed/,
+      /more exist/,
+      /more rows on the next page/,
+    ],
   },
   {
     name: 'diagnose a purchase',
