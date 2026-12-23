@@ -10,8 +10,9 @@ import type { Connection } from './connection.ts';
 export type Read<T> = () => Promise<T>;
 
 /**
- * Response bytes one call may hold by reading ahead: what was read ahead stays in memory until its turn, and the
- * parsed form takes several times the bytes. Reading ahead only when every read, each at `maxResponseBytes`, fits.
+ * Response bytes one call may hold by reading ahead, unless the host sets `readAheadBytes`: what was read ahead stays
+ * in memory until its turn, and the parsed form takes several times the bytes. Reading ahead only when every read, each
+ * at `maxResponseBytes`, fits.
  */
 export const READ_AHEAD_BYTES: number = 24 * 1024 * 1024;
 
@@ -52,7 +53,8 @@ export async function readAhead<T>(
   const out = [...reads];
   const width = ctx.services.callConcurrency ?? 1;
   if (width < 2 || reads.length < 2) return out;
-  if (reads.length * ctx.limits.maxResponseBytes > READ_AHEAD_BYTES) return out;
+  if (reads.length * ctx.limits.maxResponseBytes > (ctx.services.readAheadBytes ?? READ_AHEAD_BYTES))
+    return out;
   let next = 0;
   let failed = false;
   let proven = options.proven === true;

@@ -28,7 +28,13 @@ describe('a report on a shared credential', () => {
       }
     };
     // A wait shorter than one poll: the gate refuses at once when no slot is free (the harness clock stands still).
-    const h = await harness({ fetch, gate: { maxWaitMs: 50 }, queueAcrossRequests: false });
+    // A Worker reads side by side only under a response cap small enough for its memory bound.
+    const h = await harness({
+      fetch,
+      gate: { maxWaitMs: 50 },
+      queueAcrossRequests: false,
+      limits: { maxResponseBytes: 1_048_576 },
+    });
     const seeded = await h.seed();
     const client = await h.connect(seeded, 'legacy');
     const report = client.callTool({ name: 'report_shop_health', arguments: {} });
@@ -38,5 +44,25 @@ describe('a report on a shared credential', () => {
     expect(order.isError, JSON.stringify(order.content)).not.toBe(true);
     expect((await report).isError).not.toBe(true);
     expect(most).toBe(3);
+  });
+
+  it('reads one at a time on a Worker at the default response cap, to bound what it holds', async () => {
+    const upstream = new FakeMirakl();
+    let inFlight = 0;
+    let most = 0;
+    const fetch: FetchLike = async (input, init) => {
+      most = Math.max(most, ++inFlight);
+      try {
+        await after(20);
+        return await upstream.fetch(input, init);
+      } finally {
+        inFlight--;
+      }
+    };
+    const h = await harness({ fetch, queueAcrossRequests: false });
+    const client = await h.connect(await h.seed(), 'legacy');
+    const report = await client.callTool({ name: 'report_shop_health', arguments: {} });
+    expect(report.isError).not.toBe(true);
+    expect(most).toBe(1);
   });
 });

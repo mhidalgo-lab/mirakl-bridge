@@ -10,9 +10,9 @@ CPU. The tables between "Measured" and "How it was measured" are written by `scr
 - **Typical / worst:** two figures in one cell are the typical call, then the worst; one figure has no worst case.
   **Typical** is the call of `apps/worker/bench/cases.ts` on the small fake marketplace. **Worst** is every page full,
   more behind it, every optional read and nothing cached (`packages/core/test/harness/worst-case.ts`).
-- **Chain** is how many round trips to Mirakl the call waits for in turn: one by one, and then as the benched host (the
-  Worker) sends them with `MB_CONCURRENCY=3`, the default. A team server reads one fewer side by side than
-  `MB_CONCURRENCY`, so 2 here. stdio reads 3, so its chains can be shorter.
+- **Chain** is how many round trips to Mirakl the call waits for in turn: one by one, and then as a Worker sends them
+  with the default settings (4 MiB response cap, `MB_CONCURRENCY=3`). At that cap a Worker's reports read one at a time
+  ([Memory](#memory)). `serve` reads 2 side by side and stdio 3: see [Sharing a credential](#sharing-a-credential).
 - **D1 queries** are counted on the Node bench, where a driver counts what the Worker would send to D1.
 - **workerd CPU** is the CPU time of the local workerd process per call. It includes the local D1, which runs inside
   workerd, and the fake marketplace. It is not what Cloudflare bills. Use it to compare rows, not to size a plan.
@@ -116,17 +116,32 @@ Reads are sent side by side only when that cannot change the answer or spend mor
 - **Tight budgets stay one by one.** Side by side needs room for three attempts of each request, and one to spare. An
   OAuth token too short-lived to keep doubles that room. On the Free plan (budget 5) no report that is offered runs
   side by side.
-- **Large response limits stay one by one.** See below.
+- **Large response limits stay one by one**, which on a Worker includes the default 4 MiB. See [Memory](#memory).
 - **Held back by the shared gate.** A request refused for lack of a slot, or during the pause after another request's
-  429, is sent in its turn after the others have ended, if nothing of it was sent yet.
+  429, is sent in its turn after the others have ended, if nothing of it was sent yet. A retry that meets such a pause
+  waits it out once (at most 10 s).
 
 ## Memory
 
 What is read ahead stays in memory until the report uses it. A call reads ahead only when all its reads, each as large
-as `MB_MAX_RESPONSE_BYTES` allows, fit in 24 MiB of response bytes: with the default 4 MiB that is up to six reads, and
-with more than 4 MiB a report of six reads goes one at a time. Import triage keeps the lines it groups, not the report
-bodies. The parsed form of a body can take several times its bytes. The bound is per call: two reports running at once
-in one Worker isolate each have their own.
+as `MB_MAX_RESPONSE_BYTES` (on a Worker `MB_LIMITS_RESPONSE_BYTES`) allows, fit a bound on response bytes: 24 MiB over
+stdio and `serve`, 6 MiB on a Worker. Import triage keeps the lines it groups, not the report bodies.
+
+The parsed form of a body takes many times its bytes when it holds many small values. Measured live heap above idle,
+after a forced collection at each parsed body, Node 24, one report with 2 reads side by side allowed and every JSON
+body filled to the response cap:
+
+| Report, bound and response cap | Bodies of short strings | Bodies of small objects |
+|---|---|---|
+| shop health, 24 MiB (`serve`), 4 MiB | 43 MiB | 121 MiB |
+| what changed, 24 MiB (`serve`), 4 MiB | 37 MiB | 103 MiB |
+| shop health, 6 MiB (Worker), 4 MiB: one at a time | 13 MiB | 26 MiB |
+| what changed, 6 MiB (Worker), 4 MiB: one at a time | 13 MiB | 26 MiB |
+| shop health, 6 MiB (Worker), 1 MiB: side by side | 14 MiB | 31 MiB |
+| what changed, 6 MiB (Worker), 1 MiB: side by side | 12 MiB | 28 MiB |
+
+A Worker isolate has 128 MiB for everything it serves, so two such reports fit on a Worker. `serve` has no such limit,
+but give its container room for this. This is Node's heap, not a measurement of a deployed Worker.
 
 ## Sharing a credential
 
@@ -136,7 +151,7 @@ A report reads side by side, so it holds several of a credential's `MB_CONCURREN
 |---|---|---|
 | stdio | `MB_CONCURRENCY` | waits its turn in the process; it is not refused |
 | `serve`, one process | `MB_CONCURRENCY` - 1 (at least 1) | waits its turn in the process; it is not refused |
-| Worker, or several `serve` processes | `MB_CONCURRENCY` - 1 (at least 1) | waits at the shared gate for up to 3 s, then `MB_RATE_LIMITED` |
+| Worker, or several `serve` processes | `MB_CONCURRENCY` - 1 (at least 1); a Worker 1 at the default response cap | waits at the shared gate for up to 3 s, then `MB_RATE_LIMITED` |
 
 With the default of 3, one report leaves one slot free. **Two reports at once can hold all three.** A third call is then
 refused if no slot frees within 3 s, which takes Mirakl answering slowly. A report held back this way sends the read

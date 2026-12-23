@@ -71,6 +71,8 @@ async function server(concurrency: number) {
     storage: createSqlStorage(driver),
     limits: { callBudget: 20 },
     config: { concurrency },
+    // As the Worker reads: no in-process queue, and its smaller bound on what is read ahead.
+    queueAcrossRequests: false,
     fetch: (url, init) => upstream.fetch(url, init),
   });
   const seeded = await h.seed();

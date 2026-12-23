@@ -148,6 +148,8 @@ export interface SharedServices {
    * concurrency). Absent: one.
    */
   readonly callConcurrency?: number;
+  /** Response bytes one call may hold by reading ahead; absent: `READ_AHEAD_BYTES`. */
+  readonly readAheadBytes?: number;
 }
 
 /** What is left of one of the caller's quotas after this call was counted (ADR-0028). Numbers only. */
