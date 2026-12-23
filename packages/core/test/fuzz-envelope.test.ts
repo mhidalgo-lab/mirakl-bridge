@@ -10,8 +10,8 @@ import { FakeMirakl, testContext } from './harness/index.ts';
 
 const fold = (text: string): string =>
   text
-    .normalize('NFKC')
-    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .normalize('NFKD')
+    .replace(/[\p{M}\p{Default_Ignorable_Code_Point}\u2800]/gu, '')
     .replace(/\p{Pd}/gu, '-');
 
 const TAG_RE = /untrusted[\s_-]*data/gi;
@@ -29,6 +29,10 @@ const invisible = fc.constantFrom(
   '\u{e0041}',
   '\u2060',
   '\u0007',
+  '\u0301',
+  '\u030a',
+  '\u0323',
+  '\u2800',
 );
 const separator = fc.constantFrom('-', '_', ' ', '', '‐', '‑', '–', '—', '－', '\n', '\u00a0');
 

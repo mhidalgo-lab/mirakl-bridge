@@ -4,6 +4,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { buildUrl, definedOperations, MbError, type Operation, type Role } from '../src/index.ts';
+import type { ParamType } from '../src/mirakl/operations.ts';
 import { fuzz, fuzzTimeout, hostileText } from './fuzz.ts';
 
 const BASES = [
@@ -13,46 +14,71 @@ const BASES = [
   'http://127.0.0.1:8080/api',
 ];
 
-const plausible = fc.constantFrom(
-  'ORD-1001-A',
-  '2001',
-  '5002',
-  'a1:b.c_d-e',
-  '2026-01-31T00:00:00Z',
-  'en_GB',
-);
-const scalar = fc.oneof(
+const plausible = fc.constantFrom('ORD-1001-A', '2001', '5002', 'a1:b.c_d-e', 'en_GB');
+/** A value each parameter type accepts. */
+const VALID: Readonly<Record<ParamType, fc.Arbitrary<unknown>>> = {
+  int: fc.nat(),
+  bool: fc.boolean(),
+  datetime: fc.constantFrom('2026-01-31', '2026-01-31T00:00:00Z', '2026-01-31T10:20+02:00'),
+  string: plausible,
+  csv: fc.array(plausible, { minLength: 1, maxLength: 3 }),
+  multi: fc.array(plausible, { minLength: 1, maxLength: 3 }),
+};
+const hostileItem = fc.oneof(hostileText(), fc.constantFrom('a,b', 'a\nb', '\0', 'x'.repeat(129)));
+/** Anything a parameter should not take, lists that are too long or carry one bad item included. */
+const HOSTILE: fc.Arbitrary<unknown> = fc.oneof(
   hostileText(),
-  plausible,
+  hostileItem,
   fc.integer(),
   fc.double(),
   fc.boolean(),
-  fc.constant(undefined),
+  fc.constantFrom('yesterday', '2026-01-31T00:00:00Z&x=1', '2026-13', 'x'.repeat(257), ''),
+  fc.constant([]),
+  fc.constant(Array.from({ length: 101 }, () => 'a')),
+  fc.tuple(plausible, hostileItem).map(([a, b]) => [a, b]),
 );
-const value = fc.oneof(scalar, fc.array(fc.oneof(hostileText(), plausible, fc.integer()), { maxLength: 4 }));
 
+/** A call the operation accepts, and in two of three runs one hostile thing put into it. */
 function inputs(op: Operation) {
   const names = [...op.path.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1] as string);
-  const path = fc.record(
-    Object.fromEntries(names.map((n) => [n, fc.oneof(plausible, hostileText(), fc.integer())])),
-  );
-  const declared = Object.keys(op.params);
-  const query = fc
-    .tuple(
-      fc.record(Object.fromEntries(declared.map((n) => [n, value])), { requiredKeys: [] }),
-      // Now and then a parameter the operation does not define.
-      fc.option(fc.tuple(hostileText(), value), { nil: undefined, freq: 8 }),
-    )
-    .map(([known, extra]) =>
-      extra === undefined ? known : Object.fromEntries([...Object.entries(known), extra]),
-    );
-  return fc.record({
-    base: fc.constantFrom(...BASES),
-    role: fc.constantFrom<Role>('operator', 'seller'),
-    path,
-    query,
+  const declared = Object.entries(op.params);
+  return fc.constantFrom<Role>(...op.roles).chain((role) => {
+    const usable = declared.filter(([, spec]) => spec.roles?.includes(role) ?? true);
+    const valid = fc.record({
+      base: fc.constantFrom(...BASES),
+      role: fc.constant(role),
+      path: fc.record(Object.fromEntries(names.map((n) => [n, plausible]))),
+      query: fc.record(Object.fromEntries(usable.map(([n, spec]) => [n, VALID[spec.type]])), {
+        requiredKeys: [],
+      }),
+    });
+    const spoil = [
+      fc.constant(undefined),
+      ...names.map((n) => fc.oneof(hostileText(), fc.integer()).map((v) => ['path', n, v] as const)),
+      ...declared.map(([n]) => HOSTILE.map((v) => ['query', n, v] as const)),
+      // A parameter the operation does not define, and a role it may not have.
+      fc.tuple(hostileText(), HOSTILE).map(([n, v]) => ['query', n, v] as const),
+      fc.constantFrom<Role>('operator', 'seller').map((r) => ['role', 'role', r] as const),
+    ];
+    return fc
+      .tuple(
+        valid,
+        fc.oneof(
+          { arbitrary: spoil[0] as fc.Arbitrary<undefined>, weight: 1 },
+          { arbitrary: fc.oneof(...spoil.slice(1)), weight: 2 },
+        ),
+      )
+      .map(([call, change]) => {
+        if (change === undefined) return call;
+        const [where, name, value] = change;
+        if (where === 'role') return { ...call, role: value as Role };
+        return { ...call, [where]: { ...call[where], [name]: value } };
+      });
   });
 }
+
+/** What the operation may send for each type, said here independently of the code under test. */
+const DATETIME = /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/;
 
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -64,6 +90,7 @@ describe('fuzz: buildUrl over every operation', () => {
   it.each(definedOperations().map((op) => [op.code, op] as const))(
     '%s is refused or keeps the origin, path shape and parameters',
     (_code, op) => {
+      let accepted = 0;
       fc.assert(
         fc.property(inputs(op), ({ base, role, path, query }) => {
           let url: string;
@@ -77,6 +104,7 @@ describe('fuzz: buildUrl over every operation', () => {
               );
             return;
           }
+          accepted++;
           const want = new URL(base);
           const got = new URL(url);
           expect(url).not.toMatch(/[\s\p{Cc}\\#]/u);
@@ -111,10 +139,19 @@ describe('fuzz: buildUrl over every operation', () => {
               expected.map((v) => v.replace(/\p{Cs}/gu, '\ufffd')),
             );
             for (const v of expected) expect(v).not.toMatch(/\p{Cc}/u);
+            if (spec?.type === 'datetime') expect(String(given)).toMatch(DATETIME);
+            if (spec?.type === 'csv' || spec?.type === 'multi') {
+              const items = (given as unknown[]).map(String);
+              expect(items.length).toBeGreaterThan(0);
+              expect(items.length).toBeLessThanOrEqual(100);
+              for (const item of items) expect(item).toMatch(/^[^,]{1,128}$/);
+            }
           }
         }),
         fuzz(150),
       );
+      // A property over refused calls only proves nothing.
+      expect(accepted).toBeGreaterThan(0);
     },
     fuzzTimeout,
   );

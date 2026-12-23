@@ -12,6 +12,7 @@ import {
   isMbError,
   MbError,
   makeConnection,
+  noRedirects,
   normaliseApiBase,
   operations,
   Secret,
@@ -120,6 +121,28 @@ describe('callMirakl', () => {
       (x: unknown) => x,
     );
     expect(isMbError(e)).toBe(true);
+  });
+
+  it('never lets a request follow a redirect, whatever the caller asked for', async () => {
+    const modes: (RequestRedirect | undefined)[] = [];
+    const wrapped = noRedirects(async (_url, init) => {
+      modes.push(init.redirect);
+      return new Response();
+    });
+    await wrapped('https://harbor-lane.mirakl.net/api/shops', {});
+    await wrapped('https://harbor-lane.mirakl.net/api/shops', { redirect: 'follow' });
+    await wrapped('https://harbor-lane.mirakl.net/api/shops', { redirect: 'error' });
+    expect(modes).toEqual(['manual', 'manual', 'error']);
+    // And the fetch of every Mirakl call is wrapped this way.
+    const seen: (RequestRedirect | undefined)[] = [];
+    const ctx = testContext({
+      fetch: async (_url, init) => {
+        seen.push(init.redirect);
+        return new Response('{"shops":[]}', { headers: { 'content-type': 'application/json' } });
+      },
+    });
+    await callMirakl(ctx, operatorConnection(), operations.SHOPS, {}, noWait);
+    expect(seen).toEqual(['manual']);
   });
 
   it('adds the configured shop and locale', async () => {

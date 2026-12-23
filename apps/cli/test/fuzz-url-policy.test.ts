@@ -45,6 +45,7 @@ const host = fc.oneof(
     'evil.example',
     'acme.mirakl.net.evil.example',
     'market.example.com',
+    'evilmarket.example.com',
     'localhost',
     '127.1',
     '0x7f000001',
@@ -95,30 +96,36 @@ describe('fuzz: instance URL policy', () => {
     () => {
       fc.assert(
         fc.property(url, fc.boolean(), (raw, allowPrivateAddresses) => {
-          const base = normaliseApiBase(raw);
-          apiBaseProblems(base);
-          const problems = serverInstanceProblems(base, { allowedDomains: ALLOWED, allowPrivateAddresses });
-          if (problems.length > 0) return;
-          const u = new URL(base);
-          expect(u.protocol).toBe('https:');
-          expect([u.username, u.password, u.search, u.hash]).toEqual(['', '', '', '']);
-          expect(['', '443']).toContain(u.port);
-          expect(u.pathname.endsWith('/api')).toBe(true);
-          const name = bare(u.hostname);
-          if (isIP(name) === 0) {
-            expect(
-              name === 'market.example.com' ||
-                name.endsWith('.market.example.com') ||
-                name.endsWith('.mirakl.net'),
-              name,
-            ).toBe(true);
-          } else {
-            expect(allowPrivateAddresses).toBe(true);
-            expect(isPrivateAddress(name)).toBe(true);
+          // The policy also sees addresses nobody normalised first (a stored row, a file).
+          for (const base of [raw, normaliseApiBase(raw)]) {
+            apiBaseProblems(base);
+            const problems = serverInstanceProblems(base, { allowedDomains: ALLOWED, allowPrivateAddresses });
+            if (problems.length > 0) continue;
+            const u = new URL(base);
+            expect(u.protocol).toBe('https:');
+            expect([u.username, u.password, u.search, u.hash]).toEqual(['', '', '', '']);
+            expect(['', '443']).toContain(u.port);
+            expect(u.pathname.replace(/\/+$/, '').endsWith('/api'), base).toBe(true);
+            const name = bare(u.hostname);
+            if (isIP(name) === 0) {
+              expect(
+                name === 'market.example.com' ||
+                  name.endsWith('.market.example.com') ||
+                  name.endsWith('.mirakl.net'),
+                name,
+              ).toBe(true);
+            } else {
+              expect(allowPrivateAddresses).toBe(true);
+              expect(isPrivateAddress(name)).toBe(true);
+            }
+            expect(name === 'localhost' || name.startsWith('127.') || name === '::1').toBe(false);
           }
-          expect(name === 'localhost' || name.startsWith('127.') || name === '::1').toBe(false);
         }),
-        fuzz(3000),
+        // The host that only ends like an allowed domain is always tried.
+        {
+          ...fuzz(3000),
+          examples: [['https://evilmarket.example.com/api', false]],
+        },
       );
     },
     fuzzTimeout,

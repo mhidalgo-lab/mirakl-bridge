@@ -143,7 +143,23 @@ describe('fuzz: the body of the MCP route', () => {
             expect(h.fake.requests.length).toBe(before);
           }
         }),
-        fuzz(150),
+        // A batch of calls that would reach Mirakl is always tried, whatever the seed.
+        {
+          ...fuzz(150),
+          examples: [
+            [
+              JSON.stringify(
+                [1, 2].map((id) => ({
+                  jsonrpc: '2.0',
+                  id,
+                  method: 'tools/call',
+                  params: { name: 'search_orders', arguments: {} },
+                })),
+              ),
+              {},
+            ],
+          ],
+        },
       );
       expect(h.logs.join('\n')).not.toContain(s.token);
     },
