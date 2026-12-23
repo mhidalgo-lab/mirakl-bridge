@@ -2,7 +2,7 @@
 
 # Tool reference
 
-Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a call stops when the per-call budget (`MB_CALL_BUDGET`, default 20) runs out. "Shop scope" is how the tool honours a shop allowlist on a team grant (docs/dev/tool-conventions.md).
+Tools of the group `writes` change data: they are experimental and off by default (ADR-0024). Every other tool is read-only. "Cost" is the most Mirakl requests one call can make; a call stops when the per-call budget (`MB_CALL_BUDGET`, default 20) runs out. "Shop scope" is how the tool honours a shop allowlist on a team grant (docs/dev/tool-conventions.md).
 
 | Tool | Group | Roles | Shop scope | Cost |
 |---|---|---|---|---|

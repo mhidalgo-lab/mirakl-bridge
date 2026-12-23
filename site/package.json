@@ -1,0 +1,20 @@
+{
+  "name": "@mirakl-bridge/site",
+  "version": "0.0.0",
+  "description": "The documentation site (docs/dev/site.md). Not published.",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node src/build.ts",
+    "check": "node src/check.ts",
+    "preview": "node src/serve.ts",
+    "links:external": "node src/external.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.0",
+    "vitepress": "2.0.0-alpha.21"
+  }
+}

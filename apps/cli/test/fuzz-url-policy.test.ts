@@ -118,13 +118,20 @@ describe('fuzz: instance URL policy', () => {
               expect(allowPrivateAddresses).toBe(true);
               expect(isPrivateAddress(name)).toBe(true);
             }
-            expect(name === 'localhost' || name.startsWith('127.') || name === '::1').toBe(false);
+            // Only an address is loopback by its number: "127.a.mirakl.net" is a name like any other.
+            const loopback =
+              isIP(name) === 4 ? name.startsWith('127.') : name === '::1' || name === 'localhost';
+            expect(loopback, name).toBe(false);
           }
         }),
         // The host that only ends like an allowed domain is always tried.
         {
           ...fuzz(3000),
-          examples: [['https://evilmarket.example.com/api', false]],
+          examples: [
+            ['https://evilmarket.example.com/api', false],
+            ['https://127.a.aa.mirakl.net/api', false],
+            ['https://127.0.0.1/api', true],
+          ],
         },
       );
     },

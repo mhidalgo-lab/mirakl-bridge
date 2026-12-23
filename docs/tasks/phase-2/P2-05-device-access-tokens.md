@@ -1,7 +1,7 @@
 ---
 id: P2-05
 title: Device access tokens
-status: doing
+status: done
 priority: high
 depends: [P2-04]
 adr: []
@@ -14,7 +14,7 @@ Random, typed (`mbd_…`), hashed (SHA-256), shown once, bound to one user and o
 ## Acceptance
 
 - [x] Constant-time lookup by hash; revoked or expired tokens refused with one generic error (`mcp.ts`: `access` query, then `isLive` and `timingSafeEqualHex` again; every reason answers the same 401, tested for 13 reasons)
-- [ ] Per-user cap on live tokens (admin API, P2-09)
+- [x] Per-user cap on live tokens (admin API, P2-09)
 
 ## Done so far
 
@@ -22,7 +22,7 @@ Random, typed (`mbd_…`), hashed (SHA-256), shown once, bound to one user and o
 
 ## Remaining
 
-- Per-user cap check on create and the admin endpoints are P2-09 (other branch). Per-user cap: library constant exists (`MAX_LIVE_DEVICE_TOKENS_PER_USER`); the box stays open until the admin API enforces it.
+- Per-user cap check on create and the admin endpoints are P2-09 (other branch). Per-user cap: library constant exists (`MAX_LIVE_DEVICE_TOKENS_PER_USER`); the admin API, the panel and the OAuth consent enforce it (`packages/http-app/test/admin-resources.test.ts`).
 
 ## Done on branch `feat/p2-http-mcp`
 
