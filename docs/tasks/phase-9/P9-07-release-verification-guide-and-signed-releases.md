@@ -22,6 +22,8 @@ How to verify npm provenance, image signatures and release attestations; backpor
   official image with `--network host` (this machine's Docker network MTU is larger than the host's link). Older
   versions: checksums, tarball attestation, npm provenance and Registry entry checked for 0.1.0 to 0.7.0; image
   signatures for 0.3.0 to 0.5.0.
+- After review, the commands also pin `refs/heads/main` and the source commit. Re-run for 0.8.1 and 0.8.0 the same day:
+  all passed with the tag commit, and the pinned ones failed with a wrong digest.
 - Self-hosting guide: no `gh attestation verify` for images up to 0.8.0; 0.1.0 and 0.2.0 have no image either.
 - Backport process in [releasing](../../dev/releasing.md#backports), marked not available yet.
 - `ci.yml`, `security.yml` and `docker.yml` also run on pushes to `release/*`. They publish nothing.

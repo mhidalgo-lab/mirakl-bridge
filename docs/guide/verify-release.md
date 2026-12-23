@@ -24,16 +24,27 @@ own. That changes who signs, so some commands differ by version.
 
 There is no image for 0.1.0, 0.2.0, 0.6.0 or 0.7.0.
 
-The examples use one variable. Set it to the version you want:
+The examples use two variables: the version you want, and the commit its tag points at.
 
 ```sh
 VERSION=0.8.1
+COMMIT=$(gh api "repos/mhidalgo-lab/mirakl-bridge/commits/v$VERSION" --jq .sha)
+echo "$COMMIT"
 ```
+
+Without `gh`: `git ls-remote https://github.com/mhidalgo-lab/mirakl-bridge "refs/tags/v$VERSION*"` (take the line
+ending in `^{}` if there is one).
+
+The checks below require the build to have run on `refs/heads/main` at that commit. A backport of an older minor runs
+on its own branch: replace `refs/heads/main` with `refs/heads/release/x.y` (no backport has been released yet). If an
+interrupted release was finished by a later run, its attestations name that run's commit, not the tag's: the check
+then fails, and the run's history tells why. None of 0.1.0 to 0.8.1 needs that for npm or the release files.
 
 ## npm package
 
 `npm audit signatures` checks the registry signature and the provenance attestation of every package installed in a
-project. Run it in the project that installs mirakl-bridge, or in an empty one:
+project. It checks what the registry published: it does not compare the files in `node_modules` with it, and it does
+not tell you which repository or workflow built a package (the next step does). Run it in the project that installs mirakl-bridge, or in an empty one:
 
 ```sh
 mkdir verify-npm && cd verify-npm
@@ -47,17 +58,21 @@ Expected for 0.8.0 and 0.8.1: `8 packages have verified registry signatures` and
 attestations` (one dependency publishes no provenance). The exit code is 0. It does not cover a copy that `npx` keeps
 in its own cache.
 
-To see which repository, workflow and commit npm's provenance names:
+Then check that npm's provenance names this repository, its release workflow, `main` and the tag's commit. The command
+fails (exit code not 0) if any of them differs:
 
 ```sh
-curl -s "https://registry.npmjs.org/-/npm/v1/attestations/mirakl-bridge@$VERSION" |
-  jq -r '.attestations[].bundle.dsseEnvelope.payload | @base64d | fromjson
-    | .predicate.buildDefinition // empty
-    | "\(.externalParameters.workflow.repository) \(.externalParameters.workflow.path) \(.resolvedDependencies[0].digest.gitCommit)"'
+curl -fsS "https://registry.npmjs.org/-/npm/v1/attestations/mirakl-bridge@$VERSION" |
+  jq -e --arg commit "$COMMIT" '[.attestations[].bundle.dsseEnvelope.payload | @base64d | fromjson
+    | .predicate.buildDefinition // empty]
+    | length > 0 and all(.[];
+      .externalParameters.workflow.repository == "https://github.com/mhidalgo-lab/mirakl-bridge"
+      and .externalParameters.workflow.path == ".github/workflows/release.yml"
+      and .externalParameters.workflow.ref == "refs/heads/main"
+      and .resolvedDependencies[0].digest.gitCommit == $commit)'
 ```
 
-It must name `https://github.com/mhidalgo-lab/mirakl-bridge`, `.github/workflows/release.yml` and the commit of the tag
-`v<version>`. This reads the attestation; `npm audit signatures` is what verifies it.
+It prints `true`. This reads the attestation; `npm audit signatures` is what verifies its signature.
 
 ## GitHub Release files
 
@@ -75,13 +90,17 @@ build.
 **0.8.1 and later.** Every file except the provenance bundle is attested:
 
 ```sh
+failed=0
 for f in "mirakl-bridge-$VERSION.tgz" "mirakl-bridge-$VERSION.cdx.json" server.json SHA256SUMS; do
   gh attestation verify "$f" --repo mhidalgo-lab/mirakl-bridge \
-    --signer-workflow mhidalgo-lab/bridge-release/.github/workflows/release.yml || echo "FAILED: $f"
+    --signer-workflow mhidalgo-lab/bridge-release/.github/workflows/release.yml \
+    --source-ref refs/heads/main --source-digest "$COMMIT" || { echo "FAILED: $f"; failed=1; }
 done
+test "$failed" = 0
 ```
 
-`gh` prints nothing on success when its output is not a terminal: the exit code is the answer. `--signer-workflow` is
+`gh` prints nothing on success when its output is not a terminal: the exit code is the answer, and the last line makes
+it fail if any file did. `--signer-workflow` is
 required. Without it, `gh` expects this repository to have signed and fails with
 `Error: verifying with issuer "sigstore.dev"`.
 
@@ -89,7 +108,8 @@ The same check with the bundle from the release, instead of asking GitHub's atte
 
 ```sh
 gh attestation verify "mirakl-bridge-$VERSION.tgz" --bundle "mirakl-bridge-$VERSION.intoto.jsonl" \
-  --repo mhidalgo-lab/mirakl-bridge --signer-workflow mhidalgo-lab/bridge-release/.github/workflows/release.yml
+  --repo mhidalgo-lab/mirakl-bridge --signer-workflow mhidalgo-lab/bridge-release/.github/workflows/release.yml \
+  --source-ref refs/heads/main --source-digest "$COMMIT"
 ```
 
 `mirakl-bridge-<version>.cdx.json` is the SBOM of the package (CycloneDX 1.7). In 0.8.1 it is covered as a file, by the
@@ -98,7 +118,9 @@ loop above. There is no separate SBOM attestation for the tarball in 0.8.1.
 **Up to 0.8.0.** Only the tarball is attested, signed by this repository:
 
 ```sh
-gh attestation verify "mirakl-bridge-$VERSION.tgz" --repo mhidalgo-lab/mirakl-bridge
+gh attestation verify "mirakl-bridge-$VERSION.tgz" --repo mhidalgo-lab/mirakl-bridge \
+  --signer-workflow mhidalgo-lab/mirakl-bridge/.github/workflows/release.yml \
+  --source-ref refs/heads/main --source-digest "$COMMIT"
 ```
 
 The tarball is the same bytes as the one on npm. This prints the npm integrity of the downloaded file; compare it with
@@ -120,18 +142,26 @@ The image is `ghcr.io/mhidalgo-lab/mirakl-bridge`. It is public: `cosign` and `d
 cosign verify "ghcr.io/mhidalgo-lab/mirakl-bridge:$VERSION" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github\.com/mhidalgo-lab/bridge-release/\.github/workflows/release\.yml@' \
-  --certificate-github-workflow-repository mhidalgo-lab/mirakl-bridge
+  --certificate-github-workflow-repository mhidalgo-lab/mirakl-bridge \
+  --certificate-github-workflow-ref refs/heads/main \
+  --certificate-github-workflow-sha "$COMMIT"
 ```
 
-The last option matters: the shared workflow also signs other servers' images.
+The repository option matters: the shared workflow also signs other servers' images.
 
 **0.3.0 to 0.8.0:**
 
 ```sh
 cosign verify "ghcr.io/mhidalgo-lab/mirakl-bridge:$VERSION" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/mhidalgo-lab/mirakl-bridge/.github/workflows/docker.yml@refs/heads/main
+  --certificate-identity https://github.com/mhidalgo-lab/mirakl-bridge/.github/workflows/docker.yml@refs/heads/main \
+  --certificate-github-workflow-ref refs/heads/main \
+  --certificate-github-workflow-sha "$COMMIT"
 ```
+
+These images were built by a manual run on `main`, after the release, and the certificate names the commit of that run.
+It is the tag's commit for 0.3.0, 0.4.0 and 0.8.0. For 0.5.0 it is not: use `COMMIT=4d863df2190b7c467b093737ab2334c58de31b6c`
+(its BuildKit provenance names the tag's commit as the source).
 
 Without cosign installed, run its official image, pinned by digest, in place of `cosign`:
 
@@ -140,7 +170,9 @@ docker run --rm ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558
   verify "ghcr.io/mhidalgo-lab/mirakl-bridge:$VERSION" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github\.com/mhidalgo-lab/bridge-release/\.github/workflows/release\.yml@' \
-  --certificate-github-workflow-repository mhidalgo-lab/mirakl-bridge
+  --certificate-github-workflow-repository mhidalgo-lab/mirakl-bridge \
+  --certificate-github-workflow-ref refs/heads/main \
+  --certificate-github-workflow-sha "$COMMIT"
 ```
 
 If the container cannot reach the registry (`TLS handshake timeout`), Docker's network MTU may be larger than the
@@ -150,9 +182,11 @@ host's. On Linux, `docker run --rm --network host ...` avoids it.
 
 ```sh
 gh attestation verify "oci://ghcr.io/mhidalgo-lab/mirakl-bridge:$VERSION" --repo mhidalgo-lab/mirakl-bridge \
-  --signer-workflow mhidalgo-lab/bridge-release/.github/workflows/release.yml
+  --signer-workflow mhidalgo-lab/bridge-release/.github/workflows/release.yml \
+  --source-ref refs/heads/main --source-digest "$COMMIT"
 gh attestation verify "oci://ghcr.io/mhidalgo-lab/mirakl-bridge:$VERSION" --repo mhidalgo-lab/mirakl-bridge \
   --signer-workflow mhidalgo-lab/bridge-release/.github/workflows/release.yml \
+  --source-ref refs/heads/main --source-digest "$COMMIT" \
   --predicate-type https://cyclonedx.org/bom
 ```
 
@@ -182,14 +216,18 @@ Then use `ghcr.io/mhidalgo-lab/mirakl-bridge@$DIGEST` in the `cosign verify` com
 
 ## MCP Registry
 
-The registry stores no signature of ours. It accepts a version only from this repository's workflow (GitHub OIDC
-proves the `io.github.mhidalgo-lab/*` namespace). Check that the entry points at the npm package and version you
-verified:
+The registry stores no signature of ours. The `io.github.mhidalgo-lab/*` namespace belongs to the GitHub owner
+`mhidalgo-lab`: a workflow of any repository of that owner can publish to it, not only this one. Check that the entry
+points at the npm package and version you verified. The command fails if there is no entry or it names something else:
 
 ```sh
-curl -s "https://registry.modelcontextprotocol.io/v0.1/servers/io.github.mhidalgo-lab%2Fmirakl-bridge/versions/$VERSION" |
-  jq '.server | {name, version, packages: [.packages[] | {registryType, identifier, version}]}'
+curl -fsS "https://registry.modelcontextprotocol.io/v0.1/servers/io.github.mhidalgo-lab%2Fmirakl-bridge/versions/$VERSION" |
+  jq -e --arg v "$VERSION" '.server | .name == "io.github.mhidalgo-lab/mirakl-bridge" and .version == $v
+    and (.packages | length) > 0
+    and all(.packages[]; .registryType == "npm" and .identifier == "mirakl-bridge" and .version == $v)'
 ```
+
+It prints `true`.
 
 Backports of older minors are not listed there.
 

@@ -40,7 +40,8 @@ A fix for an older minor ships from a `release/x.y` branch with the same three a
 
 1. Create `release/x.y` from the newest `vX.Y.*` tag and protect it like `main`.
 2. Bring the release files up to date with `main` in a pull request to that branch: `.github/workflows/release.yml`
-   and `docker.yml` (with the new pin), and `scripts/release.ts`. A tag older than 0.8.1 also lacks the
+   and `docker.yml` (with the new pin), `ci.yml` and `security.yml` (an old tag's copies run on pushes to `main`
+   only: they need the `release/*` trigger), and `scripts/release.ts`. A tag older than 0.8.1 also lacks the
    `release:check` script in `package.json` and the `--platform=$BUILDPLATFORM` build stage in `docker/Dockerfile`,
    and still has `scripts/test/release.test.ts`, which tests the old script and must go.
 3. Cherry-pick the fix (`git cherry-pick -x -s <commit>`) with a patch changeset, and open a pull request to
