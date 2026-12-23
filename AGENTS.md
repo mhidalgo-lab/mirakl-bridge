@@ -85,7 +85,8 @@ pnpm docs:tools    # regenerate docs/reference/tools.md after changing a tool
 - Tests: `docs/dev/testing.md`. Every tool needs behaviour tests against `FakeMirakl`, an entry in the hostile test,
   and router eval cases.
 - Decisions: a change to a hard rule or a public contract (tool names, arguments, output shape, env names) needs an
-  ADR (`docs/adr/0001-tasks-and-adrs.md`). Work is tracked in `docs/tasks/`.
+  ADR (`docs/adr/0001-tasks-and-adrs.md`). Work is tracked in `docs/tasks/`. The public contract is recorded in
+  `docs/reference/contract.txt` and guarded by a test (ADR-0035).
 - Commits: Conventional Commits, signed off (`git commit -s`, DCO). Add a changeset (`pnpm changeset`) for any
   change a user of the npm package would notice.
 - Every source file starts with `// SPDX-License-Identifier: Apache-2.0`.

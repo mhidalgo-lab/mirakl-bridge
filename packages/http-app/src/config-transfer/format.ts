@@ -94,7 +94,8 @@ const grant = z.strictObject({
   quotas: allQuotas(z.union([quota, z.literal('unlimited'), z.literal('workspace')])),
 });
 
-const document = z.strictObject({
+/** The shape of the file: part of the public contract (ADR-0035). */
+export const CONFIG_FILE_SCHEMA = z.strictObject({
   format: z.literal(CONFIG_FILE_FORMAT),
   version: z.literal(CONFIG_FILE_VERSION),
   createdAt: z.number().int().min(0),
@@ -107,7 +108,7 @@ const document = z.strictObject({
   mac: z.string().max(100).optional(),
 });
 
-export type ConfigDocument = z.output<typeof document>;
+export type ConfigDocument = z.output<typeof CONFIG_FILE_SCHEMA>;
 export type FileCredential = ConfigDocument['credentials'][number];
 export type FileWorkspace = ConfigDocument['workspaces'][number];
 export type FileGrant = ConfigDocument['grants'][number];
@@ -121,7 +122,7 @@ export class ConfigFileError extends Error {
 }
 
 const KNOWN = new Set([
-  ...Object.keys(document.shape),
+  ...Object.keys(CONFIG_FILE_SCHEMA.shape),
   ...Object.keys(instance.shape),
   ...Object.keys(credential.shape),
   ...Object.keys(workspace.shape),
@@ -151,7 +152,7 @@ function duplicate(keys: readonly string[]): number {
 
 /** Shape, caps and references of a parsed file. Throws `ConfigFileError` on the first problem. */
 export function parseConfigDocument(value: unknown): ConfigDocument {
-  const result = document.safeParse(value);
+  const result = CONFIG_FILE_SCHEMA.safeParse(value);
   if (!result.success) {
     const issue = result.error.issues[0];
     const what =
