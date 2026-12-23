@@ -63,12 +63,12 @@ for (const t of CORE_TOOLS) {
   const typical = bench[t.name];
   const worst = worstOf(t.name);
   if (typical === undefined) {
-    rows.push(`| \`${t.name}\` | ${t.cost} | not in the bench | | | |`);
+    rows.push(`| \`${t.name}\` | ${t.cost} | not measured | | | |`);
     continue;
   }
   for (const [i, name] of (worst.length === 0 ? [undefined] : worst).entries()) {
     const w = name === undefined ? undefined : (bench[name] as Measured);
-    const label = name?.includes(', ') === true ? ` (${name.slice(name.indexOf(', ') + 2, -1)})` : '';
+    const label = name?.includes(', ') === true ? ` (worst ${name.slice(name.indexOf(', ') + 2, -1)})` : '';
     const both = (a: string, b: string | undefined): string => (b === undefined ? a : `${a} / ${b}`);
     rows.push(
       `| \`${t.name}\`${label} | ${t.cost} | ${both(i === 0 ? num(typical.upstream) : '-', w && num(w.upstream))} | ${both(

@@ -7,7 +7,8 @@ CPU. The tables between "Measured" and "How it was measured" are written by `scr
 
 - **Declared cost** is the most requests one call may make without retries and token exchanges
   ([ADR-0009](../adr/0009-budgets-retries-limits.md)). Retries spend the per-call budget, not the cost.
-- **Typical** is the call of `apps/worker/bench/cases.ts` on the small fake marketplace. **Worst** is every page full,
+- **Typical / worst:** two figures in one cell are the typical call, then the worst; one figure has no worst case.
+  **Typical** is the call of `apps/worker/bench/cases.ts` on the small fake marketplace. **Worst** is every page full,
   more behind it, every optional read and nothing cached (`packages/core/test/harness/worst-case.ts`).
 - **Chain** is how many round trips to Mirakl the call waits for in turn, with `MB_CONCURRENCY=1` and then with 3 (the
   default).
@@ -18,23 +19,82 @@ CPU. The tables between "Measured" and "How it was measured" are written by `scr
 ## Measured
 
 <!-- measured:start -->
+
+Measured 2026-12-23, version 0.8.1 at commit c53654b, Node 24.16.0, 3 x Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz, 12 GiB, linux. CPU: 2 run(s) of `bench/workerd.ts` over every case (median, lowest-highest).
+
+| Tool | Declared cost | Requests, typical / worst | Chain, one by one -> now | D1 queries | workerd CPU ms |
+|---|---|---|---|---|---|
+| `whoami` | 2 | 2 | 2 -> 2 | 17 | 27.5 (20-35) |
+| `search_orders` | 3 | 1 | 1 -> 1 | 11 | 21 (15-27) |
+| `get_order` | 5 | 2.1 / 5 | 3 -> 3 / 5 -> 5 | 17.4 / 35 | 27.5 (21-34) / 32 (28-36) |
+| `list_shipments` | 1 | 1 | 1 -> 1 | 11 | 21.5 (15-28) |
+| `list_returns` | 1 | 1 | 1 -> 1 | 11 | 19.5 (15-24) |
+| `diagnose_order` | 2 | 2 / 2 | 2 -> 2 / 2 -> 2 | 17 / 17 | 30 (22-38) / 27 (22-32) |
+| `list_shops` | 1 | 1 | 1 -> 1 | 11 | 19 (14-24) |
+| `get_shop` | 4 | 2 | 2 -> 2 | 17 | 24 (21-27) |
+| `get_product_offers` | 3 | 1 | 1 -> 1 | 11 | 21 (15-27) |
+| `get_offer` | 1 | 1 | 1 -> 1 | 11 | 19 (13-25) |
+| `list_offers` | 3 | 1 | 1 -> 1 | 11 | 16.5 (16-17) |
+| `list_hierarchies` | 1 | 1 | 1 -> 1 | 11 | 21 (17-25) |
+| `list_product_attributes` | 1 | 1 | 1 -> 1 | 11 | 18.5 (16-21) |
+| `list_value_lists` | 1 | 1 | 1 -> 1 | 11 | 19 (16-22) |
+| `list_reference_data` | 1 | 0.1 | 1 -> 1 | 5.4 | 10.5 (8-13) |
+| `list_product_imports` | 3 | 1 | 1 -> 1 | 11 | 18 (14-22) |
+| `get_import_status` | 2 | 1 | 1 -> 1 | 11 | 18 (15-21) |
+| `list_threads` | 1 | 1 | 1 -> 1 | 11 | 17.5 (14-21) |
+| `get_thread` | 1 | 1 | 1 -> 1 | 11 | 16 (14-18) |
+| `list_accounting_documents` | 3 | not measured | | | |
+| `report_shop_health` (worst by name) | 8 | 6 / 8 | 6 -> 3 / 8 -> 5 | 41 / 53 | 46 (43-49) / 48.5 (43-54) |
+| `report_shop_health` (worst ranking) | 8 | - / 6 | - / 6 -> 3 | - / 41 | - / 44.5 (44-45) |
+| `report_import_triage` | 8 | 2 / 7 | 2 -> 2 / 7 -> 4 | 17 / 47 | 21.5 (20-23) / 57.5 (53-62) |
+| `report_orders_at_risk` | 4 | 4 / 4 | 4 -> 2 / 4 -> 2 | 29 / 29 | 30 (26-34) / 38.5 (35-42) |
+| `report_what_changed` | 6 | 6 / 6 | 6 -> 3 / 6 -> 3 | 41 / 41 | 38.5 (38-39) / 37.5 (37-38) |
+| `confirm_order_shipment` | 3 | not measured | | | |
+| `reply_to_thread` | 2 | not measured | | | |
+| `open_order_incident` | 4 | not measured | | | |
+| `close_order_incident` | 4 | not measured | | | |
+| `update_offers` | 11 | not measured | | | |
+| `decide_order_lines` | 3 | not measured | | | |
+| `update_order_tracking` | 3 | not measured | | | |
+
+CPU before and after sending reads side by side, the same machine, 3 and 3 alternating runs (median, lowest-highest):
+
+| Case | before, ms | after, ms |
+|---|---|---|
+| report_shop_health | 77 (72-91) | 63 (61-68) |
+| report_orders_at_risk | 65 (51-73) | 50 (42-62) |
+| report_import_triage | 32 (30-43) | 33 (29-39) |
+| report_what_changed | 72 (68-82) | 71 (64-73) |
+| diagnose_order (worst) | 45 (39-48) | 40 (38-43) |
+| get_order (worst) | 57 (55-62) | 52 (51-55) |
+| report_shop_health (worst, by name) | 90 (79-100) | 76 (68-100) |
+| report_shop_health (worst, ranking) | 94 (74-110) | 68 (66-77) |
+| report_orders_at_risk (worst) | 66 (60-74) | 55 (51-63) |
+| report_import_triage (worst) | 96 (82-108) | 79 (78-90) |
+| report_what_changed (worst) | 71 (62-79) | 72 (60-77) |
+
 <!-- measured:end -->
 
 ## How it was measured
 
 ```sh
 BENCH_JSON=bench.json pnpm bench:worker                  # requests, chains, D1 queries
-node apps/worker/bench/workerd.ts --json after-1.json    # CPU under wrangler dev, Linux only, deploys nothing
-pnpm docs:performance --bench bench.json --after after-1.json,after-2.json
+node apps/worker/bench/workerd.ts --json full-1.json     # CPU under wrangler dev, Linux only, deploys nothing
+pnpm docs:performance --bench bench.json --cpu full-1.json,full-2.json
 ```
 
-For a before and after comparison, run `workerd.ts` in a checkout of each version, alternating, and pass the other
-one's files as `--before`.
+For a before and after comparison, run `workerd.ts --only '^report_|worst'` in a checkout of each version,
+alternating, and add `--before <files> --after <files>`. The published runs used `--calls 10`. The "before" side was
+the sources before this change with the same bench and fixtures. A comparison run warms fewer cases than a full run, so
+its figures are higher than the main table's: compare only within one table.
 
 ## Limits of these numbers
 
-- The development machine was shared and heavily loaded while they were taken. CPU time of one version varies from run
-  to run by the ranges shown. A difference inside those ranges is not a difference.
+- The development machine was shared and heavily loaded (load average 7 to 13 on 3 cores) while CPU was measured.
+  CPU time of one version varies from run to run by the ranges shown, and the clock ticks in 10 ms steps.
+- **No CPU gain is claimed.** The change sends the same requests and makes the same D1 queries. `get_order` and
+  `diagnose_order` did not change and are also 5 ms lower after, so a shift of that size is the machine. Most before
+  and after ranges overlap. The rows that are further apart are three runs each: not enough to call it a gain.
 - `report_shop_health` by name is measured under workerd with the shop names already cached: the Worker keeps them for
   ten minutes. Its requests and chain in the table are the cold ones.
 - A 429 makes one more attempt and, on a team server, one more D1 query. The worst-case tests cover a 429 on every
