@@ -140,8 +140,15 @@ export async function outputLines(): Promise<string[]> {
       { ...sellerConnection(), ...open },
     ],
   ]) {
-    for (const [tool, args] of calls) {
-      const t = await connect(new FakeMirakl(), connections, { now: NOW });
+    // Once more with one row of output allowed, for the fields a cut result carries (`truncated`, ADR-0037).
+    for (const [tool, args, limits] of calls.flatMap(([tool, args]) => [
+      [tool, args, undefined] as const,
+      [tool, args, { maxOutputRows: 1 }] as const,
+    ])) {
+      const t = await connect(new FakeMirakl(), connections, {
+        now: NOW,
+        ...(limits === undefined ? {} : { limits }),
+      });
       const result = await t.call(tool, args);
       // Accounting documents are refused unless the connection opts in.
       if (result.isError && connections === undefined && tool === 'list_accounting_documents') continue;

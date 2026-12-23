@@ -1084,6 +1084,10 @@ tool diagnose_order output counts.fail type=number
 tool diagnose_order output counts.pass type=number
 tool diagnose_order output counts.unknown type=number
 tool diagnose_order output notes type=array
+tool diagnose_order output truncated type=object
+tool diagnose_order output truncated.checks type=object
+tool diagnose_order output truncated.checks.shown type=number
+tool diagnose_order output truncated.checks.total type=number
 tool diagnose_order role operator
 tool diagnose_order role seller
 tool get_import_status field . requires import_id
@@ -1115,6 +1119,11 @@ tool get_import_status output fields[].value type=string
 tool get_import_status output importId type=number
 tool get_import_status output importId type=string
 tool get_import_status output kind type=string
+tool get_import_status output notes type=array
+tool get_import_status output truncated type=object
+tool get_import_status output truncated.fields type=object
+tool get_import_status output truncated.fields.shown type=number
+tool get_import_status output truncated.fields.total type=number
 tool get_import_status role operator
 tool get_import_status role seller
 tool get_offer field . requires offer_id
@@ -1129,6 +1138,7 @@ tool get_offer output fields[].field type=string
 tool get_offer output fields[].value type=boolean
 tool get_offer output fields[].value type=number
 tool get_offer output fields[].value type=string
+tool get_offer output notes type=array
 tool get_offer output offer type=object
 tool get_offer output offer.active type=boolean
 tool get_offer output offer.channels type=string
@@ -1143,6 +1153,10 @@ tool get_offer output offer.quantity type=number
 tool get_offer output offer.shop_id type=number
 tool get_offer output offer.shop_name type=string
 tool get_offer output offer.state type=string
+tool get_offer output truncated type=object
+tool get_offer output truncated.fields type=object
+tool get_offer output truncated.fields.shown type=number
+tool get_offer output truncated.fields.total type=number
 tool get_offer role operator
 tool get_offer role seller
 tool get_order field . type=object
@@ -1264,6 +1278,22 @@ tool get_order output shipments[].shipment_id type=string
 tool get_order output shipments[].shipped type=string
 tool get_order output shipments[].state type=string
 tool get_order output shipments[].tracking_number type=string
+tool get_order output truncated type=object
+tool get_order output truncated.customFields type=object
+tool get_order output truncated.customFields.shown type=number
+tool get_order output truncated.customFields.total type=number
+tool get_order output truncated.customers type=object
+tool get_order output truncated.customers.shown type=number
+tool get_order output truncated.customers.total type=number
+tool get_order output truncated.documents type=object
+tool get_order output truncated.documents.shown type=number
+tool get_order output truncated.documents.total type=number
+tool get_order output truncated.lines type=object
+tool get_order output truncated.lines.shown type=number
+tool get_order output truncated.lines.total type=number
+tool get_order output truncated.orders type=object
+tool get_order output truncated.orders.shown type=number
+tool get_order output truncated.orders.total type=number
 tool get_order role operator
 tool get_order role seller
 tool get_product_offers field . requires product_skus
@@ -1298,6 +1328,11 @@ tool get_product_offers output items[].quantity type=number
 tool get_product_offers output items[].shop_id type=number
 tool get_product_offers output items[].shop_name type=string
 tool get_product_offers output items[].state type=string
+tool get_product_offers output notes type=array
+tool get_product_offers output truncated type=object
+tool get_product_offers output truncated.items type=object
+tool get_product_offers output truncated.items.shown type=number
+tool get_product_offers output truncated.items.total type=number
 tool get_product_offers role operator
 tool get_product_offers role seller
 tool get_shop field . type=object
@@ -1336,6 +1371,10 @@ tool get_shop output shop.shop_id type=number
 tool get_shop output shop.shop_name type=string
 tool get_shop output shop.state type=string
 tool get_shop output shop.suspension_type type=undefined
+tool get_shop output truncated type=object
+tool get_shop output truncated.documents type=object
+tool get_shop output truncated.documents.shown type=number
+tool get_shop output truncated.documents.total type=number
 tool get_shop role operator
 tool get_shop role seller
 tool get_thread field . requires thread_id
@@ -1366,6 +1405,16 @@ tool get_thread output participants[].id type=undefined
 tool get_thread output participants[].name type=string
 tool get_thread output participants[].type type=string
 tool get_thread output threadId type=string
+tool get_thread output truncated type=object
+tool get_thread output truncated.fields type=object
+tool get_thread output truncated.fields.shown type=number
+tool get_thread output truncated.fields.total type=number
+tool get_thread output truncated.messages type=object
+tool get_thread output truncated.messages.shown type=number
+tool get_thread output truncated.messages.total type=number
+tool get_thread output truncated.participants type=object
+tool get_thread output truncated.participants.shown type=number
+tool get_thread output truncated.participants.total type=number
 tool get_thread role operator
 tool get_thread role seller
 tool list_accounting_documents field . type=object
@@ -1404,7 +1453,13 @@ tool list_accounting_documents output items[].state type=string
 tool list_accounting_documents output items[].total_excl_tax type=number
 tool list_accounting_documents output items[].total_incl_tax type=number
 tool list_accounting_documents output items[].type type=string
+tool list_accounting_documents output nextCursor type=string
+tool list_accounting_documents output notes type=array
 tool list_accounting_documents output totalCount type=number
+tool list_accounting_documents output truncated type=object
+tool list_accounting_documents output truncated.items type=object
+tool list_accounting_documents output truncated.items.shown type=number
+tool list_accounting_documents output truncated.items.total type=number
 tool list_accounting_documents role operator
 tool list_accounting_documents role seller
 tool list_hierarchies field . type=object
@@ -1425,6 +1480,11 @@ tool list_hierarchies output items[].label type=string
 tool list_hierarchies output items[].level type=number
 tool list_hierarchies output items[].parent_code type=string
 tool list_hierarchies output items[].parent_code type=undefined
+tool list_hierarchies output notes type=array
+tool list_hierarchies output truncated type=object
+tool list_hierarchies output truncated.items type=object
+tool list_hierarchies output truncated.items.shown type=number
+tool list_hierarchies output truncated.items.total type=number
 tool list_hierarchies role operator
 tool list_hierarchies role seller
 tool list_offers field . type=object
@@ -1457,10 +1517,16 @@ tool list_offers output items[].shop_name type=string
 tool list_offers output items[].state type=string
 tool list_offers output items[].state type=undefined
 tool list_offers output items[].updated type=string
+tool list_offers output nextCursor type=string
+tool list_offers output notes type=array
 tool list_offers output rowsMatched type=number
 tool list_offers output rowsRead type=number
 tool list_offers output rowsShown type=number
 tool list_offers output totalCount type=number
+tool list_offers output truncated type=object
+tool list_offers output truncated.items type=object
+tool list_offers output truncated.items.shown type=number
+tool list_offers output truncated.items.total type=number
 tool list_offers output unparsedPrices type=number
 tool list_offers role operator
 tool list_offers role seller
@@ -1486,6 +1552,11 @@ tool list_product_attributes output items[].type type=string
 tool list_product_attributes output items[].value_list type=string
 tool list_product_attributes output items[].value_list type=undefined
 tool list_product_attributes output items[].variant type=undefined
+tool list_product_attributes output notes type=array
+tool list_product_attributes output truncated type=object
+tool list_product_attributes output truncated.items type=object
+tool list_product_attributes output truncated.items.shown type=number
+tool list_product_attributes output truncated.items.total type=number
 tool list_product_attributes role operator
 tool list_product_attributes role seller
 tool list_product_imports field . type=object
@@ -1521,8 +1592,13 @@ tool list_product_imports output items[].reason type=undefined
 tool list_product_imports output items[].shop_id type=number
 tool list_product_imports output items[].status type=string
 tool list_product_imports output kind type=string
+tool list_product_imports output nextCursor type=string
 tool list_product_imports output notes type=array
 tool list_product_imports output totalCount type=number
+tool list_product_imports output truncated type=object
+tool list_product_imports output truncated.items type=object
+tool list_product_imports output truncated.items.shown type=number
+tool list_product_imports output truncated.items.total type=number
 tool list_product_imports role operator
 tool list_product_imports role seller
 tool list_reference_data field . requires kind
@@ -1550,6 +1626,11 @@ tool list_reference_data output items[].label type=string
 tool list_reference_data output items[].shop_right type=boolean
 tool list_reference_data output items[].type type=string
 tool list_reference_data output kind type=string
+tool list_reference_data output notes type=array
+tool list_reference_data output truncated type=object
+tool list_reference_data output truncated.items type=object
+tool list_reference_data output truncated.items.shown type=number
+tool list_reference_data output truncated.items.total type=number
 tool list_reference_data role operator
 tool list_reference_data role seller
 tool list_returns field . type=object
@@ -1588,7 +1669,12 @@ tool list_returns output items[].state type=string
 tool list_returns output items[].tracking_number type=string
 tool list_returns output items[].tracking_number type=undefined
 tool list_returns output items[].updated type=string
+tool list_returns output nextCursor type=string
 tool list_returns output notes type=array
+tool list_returns output truncated type=object
+tool list_returns output truncated.items type=object
+tool list_returns output truncated.items.shown type=number
+tool list_returns output truncated.items.total type=number
 tool list_returns role operator
 tool list_returns role seller
 tool list_shipments field . type=object
@@ -1629,6 +1715,12 @@ tool list_shipments output items[].shipped type=string
 tool list_shipments output items[].state type=string
 tool list_shipments output items[].tracking_number type=string
 tool list_shipments output items[].tracking_number type=undefined
+tool list_shipments output nextCursor type=string
+tool list_shipments output notes type=array
+tool list_shipments output truncated type=object
+tool list_shipments output truncated.items type=object
+tool list_shipments output truncated.items.shown type=number
+tool list_shipments output truncated.items.total type=number
 tool list_shipments role operator
 tool list_shipments role seller
 tool list_shops field . type=object
@@ -1657,7 +1749,13 @@ tool list_shops output items[].premium type=boolean
 tool list_shops output items[].shop_id type=number
 tool list_shops output items[].shop_name type=string
 tool list_shops output items[].state type=string
+tool list_shops output nextCursor type=string
+tool list_shops output notes type=array
 tool list_shops output totalCount type=number
+tool list_shops output truncated type=object
+tool list_shops output truncated.items type=object
+tool list_shops output truncated.items.shown type=number
+tool list_shops output truncated.items.total type=number
 tool list_shops role operator
 tool list_threads field . type=object
 tool list_threads field connection type=string pattern="^[a-z][a-z0-9_-]{0,31}$"
@@ -1690,6 +1788,10 @@ tool list_threads output items[].thread_id type=string
 tool list_threads output items[].topic type=string
 tool list_threads output nextCursor type=string
 tool list_threads output notes type=array
+tool list_threads output truncated type=object
+tool list_threads output truncated.items type=object
+tool list_threads output truncated.items.shown type=number
+tool list_threads output truncated.items.total type=number
 tool list_threads role operator
 tool list_threads role seller
 tool list_value_lists field . type=object
@@ -1707,6 +1809,11 @@ tool list_value_lists output items type=array
 tool list_value_lists output items[].code type=string
 tool list_value_lists output items[].label type=string
 tool list_value_lists output items[].list type=string
+tool list_value_lists output notes type=array
+tool list_value_lists output truncated type=object
+tool list_value_lists output truncated.items type=object
+tool list_value_lists output truncated.items.shown type=number
+tool list_value_lists output truncated.items.total type=number
 tool list_value_lists role operator
 tool list_value_lists role seller
 tool open_order_incident (experimental) field . requires line_id
@@ -1777,6 +1884,16 @@ tool report_import_triage output items[].lines_in_error type=number
 tool report_import_triage output items[].shop_id type=number
 tool report_import_triage output items[].status type=string
 tool report_import_triage output notes type=array
+tool report_import_triage output truncated type=object
+tool report_import_triage output truncated.coverage type=object
+tool report_import_triage output truncated.coverage.shown type=number
+tool report_import_triage output truncated.coverage.total type=number
+tool report_import_triage output truncated.groups type=object
+tool report_import_triage output truncated.groups.shown type=number
+tool report_import_triage output truncated.groups.total type=number
+tool report_import_triage output truncated.items type=object
+tool report_import_triage output truncated.items.shown type=number
+tool report_import_triage output truncated.items.total type=number
 tool report_import_triage output window type=object
 tool report_import_triage output window.since type=string
 tool report_import_triage role operator
@@ -1820,11 +1937,25 @@ tool report_orders_at_risk output items[].shop_id type=number
 tool report_orders_at_risk output items[].shop_name type=string
 tool report_orders_at_risk output items[].state type=string
 tool report_orders_at_risk output items[].who_must_act type=string
+tool report_orders_at_risk output nextCursor type=string
 tool report_orders_at_risk output notes type=array
 tool report_orders_at_risk output ordersAtRisk type=object
 tool report_orders_at_risk output ordersAtRisk.atLeast type=boolean
 tool report_orders_at_risk output ordersAtRisk.distinct type=number
 tool report_orders_at_risk output totalCount type=number
+tool report_orders_at_risk output truncated type=object
+tool report_orders_at_risk output truncated.byShop type=object
+tool report_orders_at_risk output truncated.byShop.shown type=number
+tool report_orders_at_risk output truncated.byShop.total type=number
+tool report_orders_at_risk output truncated.counts type=object
+tool report_orders_at_risk output truncated.counts.shown type=number
+tool report_orders_at_risk output truncated.counts.total type=number
+tool report_orders_at_risk output truncated.coverage type=object
+tool report_orders_at_risk output truncated.coverage.shown type=number
+tool report_orders_at_risk output truncated.coverage.total type=number
+tool report_orders_at_risk output truncated.items type=object
+tool report_orders_at_risk output truncated.items.shown type=number
+tool report_orders_at_risk output truncated.items.total type=number
 tool report_orders_at_risk role operator
 tool report_orders_at_risk role seller
 tool report_shop_health field . type=object
@@ -1859,6 +1990,13 @@ tool report_shop_health output items[].waiting_acceptance type=number
 tool report_shop_health output items[].who_must_act type=string
 tool report_shop_health output notes type=array
 tool report_shop_health output shopsWithIssues type=number
+tool report_shop_health output truncated type=object
+tool report_shop_health output truncated.coverage type=object
+tool report_shop_health output truncated.coverage.shown type=number
+tool report_shop_health output truncated.coverage.total type=number
+tool report_shop_health output truncated.items type=object
+tool report_shop_health output truncated.items.shown type=number
+tool report_shop_health output truncated.items.total type=number
 tool report_shop_health output window type=object
 tool report_shop_health output window.importsSince type=string
 tool report_shop_health role operator
@@ -1898,11 +2036,22 @@ tool report_what_changed output items[].shop_name type=undefined
 tool report_what_changed output items[].state type=string
 tool report_what_changed output items[].state type=undefined
 tool report_what_changed output items[].updated type=string
+tool report_what_changed output nextCursor type=string
 tool report_what_changed output notes type=array
 tool report_what_changed output ordersByState type=array
 tool report_what_changed output ordersByState[].orders type=number
 tool report_what_changed output ordersByState[].state type=string
 tool report_what_changed output totalCount type=number
+tool report_what_changed output truncated type=object
+tool report_what_changed output truncated.counts type=object
+tool report_what_changed output truncated.counts.shown type=number
+tool report_what_changed output truncated.counts.total type=number
+tool report_what_changed output truncated.coverage type=object
+tool report_what_changed output truncated.coverage.shown type=number
+tool report_what_changed output truncated.coverage.total type=number
+tool report_what_changed output truncated.items type=object
+tool report_what_changed output truncated.items.shown type=number
+tool report_what_changed output truncated.items.total type=number
 tool report_what_changed output window type=object
 tool report_what_changed output window.from type=string
 tool report_what_changed output window.to type=null
@@ -1967,8 +2116,13 @@ tool search_orders output items[].state_reason type=string
 tool search_orders output items[].state_reason type=undefined
 tool search_orders output items[].total_price type=number
 tool search_orders output items[].updated type=string
+tool search_orders output nextCursor type=string
 tool search_orders output notes type=array
 tool search_orders output totalCount type=number
+tool search_orders output truncated type=object
+tool search_orders output truncated.items type=object
+tool search_orders output truncated.items.shown type=number
+tool search_orders output truncated.items.total type=number
 tool search_orders role operator
 tool search_orders role seller
 tool update_offers (experimental) field . requires offers
@@ -2026,6 +2180,10 @@ tool whoami output connections[].role type=string
 tool whoami output hiddenByBudget type=array
 tool whoami output notes type=array
 tool whoami output tools type=array
+tool whoami output truncated type=object
+tool whoami output truncated.connections type=object
+tool whoami output truncated.connections.shown type=number
+tool whoami output truncated.connections.total type=number
 tool whoami output version type=string
 tool whoami role operator
 tool whoami role seller
