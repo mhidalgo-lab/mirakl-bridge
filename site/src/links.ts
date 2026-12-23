@@ -25,15 +25,16 @@ const unescapeHtml = (s: string): string =>
 const LOADING_REL = /\b(stylesheet|preload|modulepreload|prefetch|preconnect|dns-prefetch|icon|manifest)\b/;
 
 export function parsePage(path: string, html: string): Page {
-  const markup = html.replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/g, '$1</script>');
+  const markup = html.replace(/(<script\b[^>]*>)[\s\S]*?<\/script\b[^>]*>/gi, '$1</script>');
   const tags = [
-    ...markup.matchAll(/<(a|link|img|script|source|video|audio|track|iframe|embed|object)\b[^>]*>/g),
+    ...markup.matchAll(/<(a|link|img|script|source|video|audio|track|iframe|embed|object)\b[^>]*>/gi),
   ];
   const links: string[] = [];
   const resources: string[] = [];
-  for (const [tag, name] of tags) {
+  for (const [tag, written = ''] of tags) {
+    const name = written.toLowerCase();
     const attribute = (attr: string): string | undefined => {
-      const value = new RegExp(`\\s${attr}="([^"]*)"`).exec(tag)?.[1];
+      const value = new RegExp(`\\s${attr}="([^"]*)"`, 'i').exec(tag)?.[1];
       return value === undefined ? undefined : unescapeHtml(value);
     };
     const target = attribute('href') ?? attribute('src') ?? attribute('data');

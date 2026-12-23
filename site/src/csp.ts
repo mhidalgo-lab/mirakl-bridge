@@ -35,7 +35,9 @@ export function inlineScriptHashes(
   known: Readonly<Record<string, string>> = KNOWN_SCRIPTS,
 ): string[] {
   const hashes: string[] = [];
-  for (const [, attributes = '', body = ''] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+  for (const [, attributes = '', body = ''] of html.matchAll(
+    /<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi,
+  )) {
     if (/\ssrc\s*=/i.test(attributes) && body === '') continue;
     const id = /\sid="([^"]*)"/.exec(attributes)?.[1] ?? '';
     const hash = hashOf(body);

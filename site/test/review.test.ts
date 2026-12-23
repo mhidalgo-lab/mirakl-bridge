@@ -16,6 +16,17 @@ import { MARKDOWN } from '../src/render.ts';
 const dir = mkdtempSync(join(tmpdir(), 'mb-site-test-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+describe('the tag matching of the checks', () => {
+  it('sees upper-case tags and unusual end tags', () => {
+    const page = parsePage(
+      'a.html',
+      '<SCRIPT>const s = "<img src=no.png>"</SCRIPT x><IMG SRC="https://other.example/x.png"><A HREF="/dead">x</A>',
+    );
+    expect(page.resources).toEqual(['https://other.example/x.png']);
+    expect(page.links).toEqual(['https://other.example/x.png', '/dead']);
+  });
+});
+
 describe('titles', () => {
   it('reach the sidebar as text, shown in full', () => {
     const text = titleOf('# Using `<url>` & "quotes"', 'x');
@@ -28,6 +39,8 @@ describe('titles', () => {
     expect(inlineScriptHashes('<script id="check-mac-os">mac()</script>', known)).toEqual([hashOf('mac()')]);
     for (const html of [
       '<li><script>steal()</script></li>',
+      '<SCRIPT>steal()</SCRIPT>',
+      '<script>steal()</script\t\n bar>',
       '<script id="check-mac-os">steal()</script>',
       '<SCRIPT data-src="x">steal()</SCRIPT >',
     ])
