@@ -5,8 +5,10 @@ kept and how it is removed. This is a description of the software's behaviour fo
 answer for it (a data controller or their data-protection lead); it is not legal advice, and whether your use is lawful
 depends on your own purposes, agreements and jurisdiction.
 
-The server is **read-only** towards Mirakl and **keeps no copy of Mirakl data**. Its database holds configuration, who
-may use what, and a record of use.
+The server only reads from Mirakl unless the experimental writes are switched on, and keeps **no copy of Mirakl data**
+beyond two short-lived records: a task result (`MB_TASKS`, sealed) and a write waiting for approval (not sealed). Its
+database otherwise holds configuration, who may use what, and a record of use. The protection each thing needs is in
+[section 10](#10-protection-levels).
 
 See also: [cryptography](cryptography.md), [logging](logging.md), [threat model](../THREAT_MODEL.md),
 [ADR-0013](../adr/0013-customer-data-opt-in.md), [ADR-0017](../adr/0017-phase-6-groups-and-accounting.md).
@@ -132,6 +134,16 @@ turned off, and by the purge); a stopped server deletes nothing until it starts 
 by as long as it is down. Erasing a person or deleting a workspace deletes their rows at once. Not exported. Backups
 taken meanwhile hold the sealed result.
 
+### `pending_writes` (only with writes on)
+
+A change a person has to decide on ([ADR-0024](../adr/0024-opt-in-writes.md)): person, token, grant and workspace ids, the
+tool, a summary, the preview (values before and after, the reply text of `reply_to_thread`, the thread's topic and
+participants, order line titles, shop names), the exact request to send, status and times. **Stored as plain text.** It
+can hold personal data of customers where customer data is on, or whatever a person typed into a reply. Readers: the
+person, on the approval page; the host operator and backup holders through the file. An approval lasts 10 minutes. The
+row is deleted by the purge 24 hours after it ended or expired, so it can stay up to a day and one purge interval more.
+Erasing a person does not delete it early. Not exported.
+
 ### `tokens`
 
 | Field | Content | Sensitivity | Readers |
@@ -208,7 +220,7 @@ applied schema versions and times.
 
 | Data | Path | Stored? |
 |---|---|---|
-| **Mirakl responses** (orders, offers, shops, imports, threads, reference data, accounting documents) | Mirakl → server memory → the assistant, inside the `<untrusted-data>` envelope and `structuredContent` | **No**, with one opt-in exception: with `MB_TASKS=true` the result of a call run as a task rests sealed in the `tasks` table for 15 minutes (section 2), personal data included where it is allowed. Otherwise not in the database, and never in the audit log or the process log. Held in memory for the length of one request; a small in-memory cache holds completed *reference* answers (shop names, reference data, OAuth access tokens) for minutes, keyed by credential, and is lost at restart. With `MB_CACHE=true` (off by default, ADR-0025) the catalog model and the shop list (without bank, billing or contact details) are held the same way for 2 to 10 minutes; on a Worker behind a custom domain, reference data and the catalog model (never shop data, and nothing from a pass-through workspace) are also put in the Cloudflare location's Cache API for at most 10 minutes, under a digest. |
+| **Mirakl responses** (orders, offers, shops, imports, threads, reference data, accounting documents) | Mirakl → server memory → the assistant, inside the `<untrusted-data>` envelope and `structuredContent` | **No**, with two opt-in exceptions: the preview of a write waiting for approval (`pending_writes`, section 2), and with `MB_TASKS=true` the result of a call run as a task rests sealed in the `tasks` table for 15 minutes (section 2), personal data included where it is allowed. Otherwise not in the database, and never in the audit log or the process log. Held in memory for the length of one request; a small in-memory cache holds completed *reference* answers (shop names, reference data, OAuth access tokens) for minutes, keyed by credential, and is lost at restart. With `MB_CACHE=true` (off by default, ADR-0025) the catalog model and the shop list (without bank, billing or contact details) are held the same way for 2 to 10 minutes; on a Worker behind a custom domain, reference data and the catalog model (never shop data, and nothing from a pass-through workspace) are also put in the Cloudflare location's Cache API for at most 10 minutes, under a digest. |
 | **Tool arguments** | assistant → server → Mirakl | **No.** Only their *names* are audited. (Values such as an order id or a shop name are sent to Mirakl in the request and pass through the proxy; they appear in no server record.) |
 | **Customer personal data** (names, addresses, phone numbers, the notification email, customer-written messages and return descriptions) | as above | **No** (a sealed task result excepted, as above), and only **processed at all** when **both** the workspace (`customer_data`) **and** the person's grant (`customer_data`) allow it (ADR-0013). When either is off, the fields are replaced by a notice before the answer leaves the server. |
 | **Accounting documents** (invoices and credit notes: amounts, shop billing identity, payment state) | as above | **No**, and only offered when the connection, workspace **and** grant all allow it (ADR-0017). Documents cannot be downloaded. |
@@ -274,7 +286,8 @@ address**. It holds no name, identity, token or audit row. Retention and erasure
 | Grants, workspaces, credentials, instances | until removed | the matching `remove` command |
 | Limiter counters, client addresses, user ids in limiter keys | until their window ends, purged with the audit purge (start and every six hours) | clearing the tables by hand |
 | Process log | host's policy | the host (journald, container log driver) |
-| Mirakl responses and customer data | **not stored**, except a task result (above) | not applicable |
+| Writes waiting for approval | until 24 hours after they end or expire | the purge |
+| Mirakl responses and customer data | **not stored**, except a task result and a pending write (above) | not applicable |
 | Backups | your policy | you |
 
 ## 7. Subject access, correction and erasure
@@ -325,3 +338,51 @@ section). Agreements with the assistant provider and with the host are yours to 
 - Revoke tokens when a device is lost or a person leaves; disable the user.
 - Restrict `MB_OAUTH_CLIENT_HOSTS` to the clients you use, leave self-registration off and turn `MB_OAUTH` off if nobody
   needs it.
+
+## 10. Protection levels
+
+Four levels. Each thing the server handles has one. "Where" names the control. A requirement the software does not meet
+is a finding (10.3).
+
+### 10.1 What belongs to each level
+
+| Level | What |
+|---|---|
+| **1 Secret** | `credentials.sealed` (shared and personal keys), the pass-through key, the master key and the keys derived from it, device and admin tokens, session cookie and CSRF values, sign-in state, OAuth codes, access and refresh tokens and app secrets, the setup code, identity provider client secrets, telemetry header values, an export passphrase, keys and tokens of the local stdio mode |
+| **2 Marketplace content** | every Mirakl response, customer personal data and accounting documents included; `tasks.result`; `pending_writes` (summary, preview, request); the reply text of a write |
+| **3 Team personal data** | `users`, `identities`, `sessions`, `grants`, `quota_usage`, `tokens` (names and times), `credentials.user_id`, `audit`, the `user_id` and ids in `tasks`, client addresses (process log, `limit_*`), token hashes, session and OAuth hashes |
+| **4 Internal configuration** | `instances`, `credentials` metadata (`name`, `role`, `auth_kind`, `client_id`, `hint`, `shop_id`, `validation`, `kv`), `workspaces`, `oauth_clients`, `settings`, `schema_migrations`, `limit_*` keys without an address |
+
+### 10.2 Requirements and controls
+
+| Id | Requirement | Control |
+|---|---|---|
+| 1a | At rest: sealed with authenticated encryption under a key outside the database, or only a hash is stored, or not stored at all | `packages/auth/src/seal.ts`, `tokens.ts`, `identity/session.ts`, `oauth/tokens.ts`; the pass-through key stays in memory: `packages/http-app/src/mcp.ts` |
+| 1b | Never in a log, an audit row, a tool result or an API answer; a new token is shown once; at most the last four characters identify a secret | `packages/core/src/secret.ts`, `redact.ts`; `packages/http-app/src/admin/views.ts` |
+| 1c | In transit only over TLS; never in a URL, except the OAuth authorization code, as the protocol requires (single use, 5 minutes) | outbound: `packages/core/src/outbound.ts`, `packages/core/src/mirakl/endpoints.ts`; inbound: the reverse proxy (finding F3) |
+| 1d | Can be revoked or replaced; expires where the software issues it | [key lifecycle](cryptography.md#14-key-lifecycle) |
+| 2a | Not stored; where a feature has to keep it, sealed and for a bounded short time | `packages/http-app/src/tasks.ts` (sealed, 15 minutes); `packages/storage/src/pending-writes.ts` (bounded, **not sealed**: finding F1) |
+| 2b | Customer data and accounting documents leave only when the workspace and the grant both allow it | `packages/auth/src/resolver.ts`, `packages/core/src/tools` |
+| 2c | Never in the process log, the audit log or telemetry | `packages/http-app/src/audit.ts`, `packages/core/src/telemetry` |
+| 2d | Answers are not cached by clients or intermediaries; a cache shared between processes holds no personal or shop data | `packages/http-app/src/security.ts` (`no-store`); `packages/core/src/query-cache.ts` |
+| 3a | Read only by owners, admins and the person, through authenticated endpoints | `packages/http-app/src/admin/api.ts`, `panel/middleware.ts` |
+| 3b | A retention period, deleted automatically where the data is a record of activity | `packages/http-app/src/audit.ts` (`purgeAudit`); section 6 |
+| 3c | A person's data can be erased on request | `erase` in `packages/storage/src/sql-storage.ts` (finding F2) |
+| 3d | Not sent to any third party by the server | `packages/core/src/outbound.ts`; telemetry carries no person: `packages/core/src/telemetry` |
+| 3e | The database file is readable by the server's user only; encryption of disks and backups is the operator's | `packages/storage-sqlite/src` creates it with mode 0600 (finding F4); section 5 |
+| 4a | Changed only by an admin or owner, and each change is audited in the same transaction | `packages/http-app/src/admin`, `packages/storage/src/sql-storage.ts` |
+| 4b | Kept until removed by an admin | section 6 |
+
+Level 1 also meets 3e, and levels 2 and 3 are not encrypted by the application beyond what 1a and 2a say.
+
+### 10.3 Findings
+
+| Id | Requirement not met | Detail |
+|---|---|---|
+| F1 | 2a | `pending_writes` holds the preview and the request of a write, reply text and possibly customer data, as plain text, up to a day after it ended. Writes are experimental and off by default. |
+| F2 | 3c | Erasing a person leaves their pending writes until the purge. Backups and the host's logs are not reached (section 7). |
+| F3 | 1c | `serve` does not terminate TLS and does not refuse plain http: without a TLS proxy in front, tokens travel in clear text. It only warns at start. |
+| F4 | 3e | The mode 0600 applies to a database file the server creates. An existing file keeps its mode, and nothing checks it. |
+
+Rows that are deleted are not overwritten (SQLite `secure_delete` is not set), so copies can remain in the file, its
+write-ahead log and backups.
