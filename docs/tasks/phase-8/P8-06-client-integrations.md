@@ -17,8 +17,8 @@ Snippets and guides for VS Code/Copilot, Cursor, Windsurf, Codex and others; plu
 
 ## Notes
 
-- The plugin part was held until the npm release that has setup mode: the plugin on `main` is live when merged and
-  pins the published package. Merge it only after that release.
+- The plugin part was held until the npm release that has setup mode (0.8.0): the plugin on `main` is live when merged
+  and pins the published package.
 - Built: snippets for nine clients, local and remote (`config snippet <client> [--remote [url]]`), shared with the
   panel; `docs/guide/clients.md`; plugin skills `mirakl-servers` and `mirakl-setup`; setup mode for an address without
   a credential.

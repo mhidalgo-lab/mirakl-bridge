@@ -36,9 +36,10 @@ wants to do (`docs/dev/site.md`).
 - Screenshots of the landing page, a guide, the tool list, a tool, a command and a decision were looked at, both themes,
   desktop and phone.
 
+Published from `main` on 2026-12-24 (pull request 85). Eleven addresses of the first version answered 200, with and
+without `.html`; an unknown one answered 404; the search answered in a browser, with no request to another origin.
+
 ## Open
 
-- Not yet run in CI or published.
 - External links, report only: links to GitHub and npm that answered 429 or 403 were not confirmed.
-- The addresses without `.html` rest on how GitHub Pages serves files; check them after the first publication.
 - Not checked with a screen reader, nor in Firefox or Safari.
