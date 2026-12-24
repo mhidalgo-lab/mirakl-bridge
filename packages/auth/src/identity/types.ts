@@ -20,9 +20,14 @@ export interface VerifiedIdentity {
   readonly displayName: string | null;
   /**
    * When the person last authenticated at the provider (epoch ms), when it says so: the ID token's `auth_time`, or the
-   * issue time of a Cloudflare Access assertion. Absent for providers that do not report it (Google, GitHub).
+   * login time of the Cloudflare Access session (`get-identity`, ADR-0039). Absent when the provider does not report it
+   * (GitHub never, Google unless the project enables it).
    */
   readonly authenticatedAt?: number;
+  /** `amr` of the ID token or assertion (RFC 8176), when the provider sends it. */
+  readonly amr?: readonly string[];
+  /** `acr` of the ID token or assertion, when the provider sends it. */
+  readonly acr?: string;
 }
 
 /** What the sign-in route hands a redirect provider to build the authorization request. */

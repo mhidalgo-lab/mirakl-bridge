@@ -29,6 +29,7 @@ import { IdParam } from '../../admin/schemas.ts';
 import { createToken, revokeToken } from '../../admin/tokens.ts';
 import {
   createUser,
+  endAllSessions,
   endUserSessions,
   eraseUser,
   privileged,
@@ -36,7 +37,7 @@ import {
   updateUser,
 } from '../../admin/users.ts';
 import type { AppVariables } from '../../mcp.ts';
-import { htmlResponse, redirectResponse } from '../http.ts';
+import { clearCookie, htmlResponse, redirectResponse } from '../http.ts';
 import { type PanelGuards, type PanelKit, reauthRedirect, requestIdOf } from '../middleware.ts';
 
 type C = Context<{ Variables: AppVariables }>;
@@ -179,6 +180,7 @@ export function registerPeopleScreens(
         usersListPage({
           ...frame(c, invalid ? flashFromQuery('invalid') : undefined),
           rows: page.items.map(userRow),
+          canEndAllSessions: c.get('session').role === 'owner',
           filters: { q: emailPrefix, role, status },
           next: page.next,
         }),
@@ -194,6 +196,24 @@ export function registerPeopleScreens(
 
   app.get(`${USERS}/new`, ...admin, (c) =>
     htmlResponse(userCreatePage({ ...frame(c), roles: creatableRoles(c) })),
+  );
+
+  // The owner's own session ends too, so the answer is the sign-in page and a cleared cookie (ADR-0039).
+  app.post(
+    `${USERS}/end-all-sessions`,
+    g.requireSession,
+    g.requireRole('owner'),
+    g.requireCsrf,
+    g.requireRecentAuth,
+    async (c) => {
+      if (!(await confirmed(c))) return back(USERS, 'confirm_needed');
+      const ctx = await opContext(c);
+      if (ctx === undefined) return kit.errorPage(403, 'Not allowed', 'Your role does not allow this.');
+      await endAllSessions(ctx);
+      return redirectResponse('/auth/sign-in?notice=all-ended', [
+        clearCookie(kit.sessionCookie, kit.secureCookies),
+      ]);
+    },
   );
 
   app.post(USERS, ...change, async (c) => {

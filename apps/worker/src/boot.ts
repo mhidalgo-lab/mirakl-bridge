@@ -5,7 +5,7 @@
 // the same isolate is booting waits for the result by polling a plain field (its own timers, in its own context), then
 // boots by itself if none came. A failed boot is remembered with a growing pause, so a broken configuration costs one
 // attempt per pause and not one per request.
-import { KeyError, type Keyring, loadKeyring } from '@mirakl-bridge/auth';
+import { assuranceWarnings, KeyError, type Keyring, loadKeyring } from '@mirakl-bridge/auth';
 import {
   createLogger,
   createOtlpExporter,
@@ -175,6 +175,8 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     logger.info('the exact limiter is on: per-credential gate state lives in Durable Objects, not D1');
   if (config.app.testMode)
     logger.warn('MB_TEST_MODE is on: loopback instances are allowed. Never use this in production.');
+  if (config.app.identity !== undefined)
+    for (const warning of assuranceWarnings(config.app.identity)) logger.warn(warning);
   return { config, deps, storage, keyring, logger, app };
 }
 

@@ -147,14 +147,16 @@ describe('A5: re-authentication per provider', () => {
     expect((await b2.fetch('/auth/reauth')).location).toBe('/account');
   });
 
-  it('Cloudflare Access: a re-verified assertion is the re-authentication, whatever its iat', async () => {
+  it('Cloudflare Access: the login time counts, not the assertion iat (ADR-0039)', async () => {
     const p = await panel();
     await p.user('ada@example.com', 'owner');
     const b = p.browser();
-    p.idp.switches.issuedAgo = 3600; // Access's own session started an hour ago: the iat stays fixed
+    p.idp.switches.issuedAgo = 3600; // an old application token
+    p.idp.switches.accessLoginAgo = 3600;
     const header = { 'cf-access-jwt-assertion': await p.idp.accessAssertion(ADA) };
     expect((await b.fetch('/auth/start/cf-access', { headers: header })).location).toBe('/account');
     expect((await b.fetch('/auth/reauth')).status).toBe(200); // the session is already stale
+    p.idp.switches.accessLoginAgo = 0; // a new login at Access
     const again = await b.fetch('/auth/start/cf-access?reauth=1&return=%2Fadmin%2Fusers', {
       headers: header,
     });

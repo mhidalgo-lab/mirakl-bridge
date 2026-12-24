@@ -12,6 +12,7 @@
 import { type Clock, type Secret, systemClock } from '@mirakl-bridge/core';
 import type { JWTPayload } from 'jose';
 import { timingSafeEqualHex } from '../tokens.ts';
+import { assuranceClaims } from './assurance.ts';
 import { IdentityError } from './errors.ts';
 import { asRecord, checkEndpoint, type IdentityHttp, idpJson, isLoopbackHostname } from './http.ts';
 import { ASYMMETRIC_ALGORITHMS, type KeySource, remoteKeySource, verifyJwt } from './jwt.ts';
@@ -320,6 +321,7 @@ export function createOidcProvider(options: OidcProviderOptions): RedirectIdenti
         email,
         emailVerified: true,
         displayName: displayNameOf(source) ?? displayNameOf(claims as Record<string, unknown>),
+        ...assuranceClaims(claims as Record<string, unknown>),
         ...(typeof authTime === 'number' && Number.isFinite(authTime) && authTime > 0
           ? { authenticatedAt: Math.round(authTime * 1000) }
           : {}),

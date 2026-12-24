@@ -18,6 +18,7 @@ import {
   type LayoutUser,
   nextHref,
   PageHeader,
+  type PanelRole,
   Time,
 } from '../components.tsx';
 import type { FlashMessage } from '../flash.ts';
@@ -91,6 +92,8 @@ export interface ConsentPageProps {
   /** Operator grant narrowed to some shops. */
   readonly shopsNarrowed: boolean;
   readonly person: { readonly name: string; readonly email: string };
+  /** The signed-in person's role, for the page frame with its sign-out button. */
+  readonly role: PanelRole;
   /**
    * The app asked for `mirakl:write` and the grant, workspace and deployment all allow writes (ADR-0024): the page
    * shows an UNTICKED box. Consent is never remembered, so the box is unticked every time.
@@ -119,7 +122,7 @@ export function ConsentPage(props: ConsentPageProps): JSX.Element {
   const name = sanitizeClientName(client.name);
   const verified = client.verified;
   return (
-    <Layout title="Allow access">
+    <Layout title="Allow access" user={{ name: props.person.name, role: props.role, csrf: props.form.csrf }}>
       <PageHeader title="Allow an app to use this workspace?" />
       <section class="card consent-client" aria-labelledby="consent-client-h">
         <h2 id="consent-client-h" class="visually-label">
@@ -279,11 +282,13 @@ export interface OAuthReturnLink {
 export function OAuthErrorPage(props: {
   readonly code: OAuthPageError;
   readonly returnTo?: OAuthReturnLink | undefined;
+  /** The signed-in person, when there is one: the page offers sign-out. */
+  readonly user?: LayoutUser | undefined;
 }): JSX.Element {
   // An unknown code (a caller's mistake) falls back to the generic one rather than echoing anything.
   const copy = ERROR_COPY[props.code] ?? ERROR_COPY.invalid_request;
   return (
-    <Layout title={copy.title}>
+    <Layout title={copy.title} user={props.user}>
       <PageHeader title={copy.title} />
       <p>{copy.text}</p>
       {props.code === 'device_cap' ? (
@@ -481,8 +486,11 @@ export function OAuthAdminPage(props: OAuthAdminProps): JSX.Element {
 
 export const oauthPages = {
   consent: (p: ConsentPageProps): string => renderPage(<ConsentPage {...p} />),
-  error: (p: { readonly code: OAuthPageError; readonly returnTo?: OAuthReturnLink | undefined }): string =>
-    renderPage(<OAuthErrorPage {...p} />),
+  error: (p: {
+    readonly code: OAuthPageError;
+    readonly returnTo?: OAuthReturnLink | undefined;
+    readonly user?: LayoutUser | undefined;
+  }): string => renderPage(<OAuthErrorPage {...p} />),
   admin: (p: OAuthAdminProps): string => renderPage(<OAuthAdminPage {...p} />),
 };
 

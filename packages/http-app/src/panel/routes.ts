@@ -14,10 +14,12 @@ import {
   isRecentAuth,
   issueSession,
   loadSession,
+  meetsAssurance,
   openState,
   type RedirectIdentityProvider,
   resolveSignIn,
   sealState,
+  sessionAuthTime,
   timingSafeEqualHex,
   type VerifiedIdentity,
 } from '@mirakl-bridge/auth';
@@ -30,19 +32,30 @@ import { ApiError, isStorageError } from '../admin/errors.ts';
 import type { AppVariables } from '../mcp.ts';
 import { clearCookie, htmlResponse, readCookie, redirectResponse, safeReturn, setCookie } from './http.ts';
 import type { PanelKit } from './middleware.ts';
-import type { ProviderButton, SignInNotice } from './pages.ts';
+import type { PanelUser, ProviderButton, SignInNotice } from './pages.ts';
 
 const SIGNIN_COOKIE = '__Host-mb_signin';
 const SETUP_COOKIE = '__Host-mb_setup';
+const INTENT_COOKIE = '__Host-mb_intent';
 const INSECURE = (name: string): string => name.replace('__Host-', '');
 const STATE_SECONDS = 600;
-const NOTICES: readonly SignInNotice[] = ['refused', 'signed-out', 'expired', 'reauth'];
+const NOTICES: readonly SignInNotice[] = ['refused', 'signed-out', 'expired', 'reauth', 'all-ended'];
+const INTENT_RE = /^[A-Za-z0-9_-]{43}$/;
 const MAX_FORM_BYTES = 4096;
 /** Successful sign-ins per person: minting sessions in a loop is throttled whatever the provider. */
 export const SIGNIN_LIMIT = 10;
 export const SIGNIN_WINDOW_MS = 10 * 60_000;
 /** A re-authentication through an OIDC provider must carry an `auth_time` no older than this. */
 export const REAUTH_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * Whether a request to start a provider round trip came from this server's own page or from the person's own address
+ * bar or bookmark (`Sec-Fetch-Site`, ADR-0039). A missing header is allowed: every current browser sends it over https
+ * and another site cannot strip it, while refusing would trap an old browser on the sign-in page.
+ */
+const ownNavigation = (site: string | undefined): boolean =>
+  site === undefined || site === 'same-origin' || site === 'none';
+
 /** Clock skew allowed between the provider's `auth_time` and ours. */
 const REAUTH_SKEW_MS = 60_000;
 
@@ -67,7 +80,9 @@ export function registerAuthRoutes(
   const secure = kit.secureCookies;
   const signinCookie = secure ? SIGNIN_COOKIE : INSECURE(SIGNIN_COOKIE);
   const setupCookie = secure ? SETUP_COOKIE : INSECURE(SETUP_COOKIE);
+  const intentCookie = secure ? INTENT_COOKIE : INSECURE(INTENT_COOKIE);
   const config = deps.config.identity;
+  const requireProof = config?.requireProvenReauth === true;
   const identityFetch: FetchLike = deps.identityFetch ?? ((url, init) => fetch(url, init));
   const runtime: IdentityRuntime | undefined =
     config === undefined || config.providers.length === 0
@@ -92,14 +107,60 @@ export function registerAuthRoutes(
   };
   const refusedRedirect = (extra: string[] = []): Response => redirectResponse(signInUrl('refused'), extra);
 
-  const buttons = (returnTo: string | undefined, reauth: boolean): ProviderButton[] =>
+  const buttons = (returnTo: string | undefined, reauth: boolean, intent?: string): ProviderButton[] =>
     providers.map((p) => {
       const q = new URLSearchParams();
       if (reauth) q.set('reauth', '1');
       if (returnTo !== undefined) q.set('return', returnTo);
+      if (p.kind === 'header' && intent !== undefined) q.set('intent', intent);
       const s = q.toString();
       return { id: p.id, label: p.label, href: `/auth/start/${p.id}${s === '' ? '' : `?${s}`}` };
     });
+
+  /**
+   * The sign-in page. Cloudflare Access intercepts its button and comes back through the team's domain, so the browser
+   * calls that request cross-site: the page gives the button a random value that its cookie also holds, which another
+   * site can neither read nor set.
+   */
+  function signInPage(
+    c: Context,
+    o: {
+      returnTo?: string | undefined;
+      reauth?: boolean;
+      notice?: SignInNotice | undefined;
+      accessLogoutHref?: string | undefined;
+    },
+  ): Response {
+    const cookies: string[] = [];
+    let intent: string | undefined;
+    if (providers.some((p) => p.kind === 'header')) {
+      const held = readCookie(c.req.header('cookie'), intentCookie);
+      intent = held !== undefined && INTENT_RE.test(held) ? held : b64(deps.random.bytes(32));
+      cookies.push(setCookie(intentCookie, intent, cookieOpts(STATE_SECONDS)));
+    }
+    return htmlResponse(
+      kit.pages.signIn({
+        providers: buttons(o.returnTo, o.reauth === true, intent),
+        ...(o.notice === undefined ? {} : { notice: o.notice }),
+        ...(o.returnTo === undefined ? {} : { returnTo: o.returnTo }),
+        ...(o.accessLogoutHref === undefined ? {} : { accessLogoutHref: o.accessLogoutHref }),
+      }),
+      200,
+      cookies,
+    );
+  }
+
+  /** Why this session cannot make a sensitive change here, and what to do instead (MB_REAUTH_REQUIRE_PROOF). */
+  const unproven = (provider: IdentityProviderId, user: PanelUser): Response =>
+    kit.errorPage(
+      403,
+      'Your provider cannot confirm a recent sign-in',
+      `This server makes changes like this one only after a sign-in that the provider states is recent. ${
+        provider === 'github' ? 'GitHub cannot state that.' : 'Your provider did not say when you signed in.'
+      } Use a provider that does (an owner can unbind your identity, so that your next sign-in binds again), or make the change with the command line or the admin API.`,
+      {},
+      user,
+    );
 
   /** The 429 page of a blocked address, or undefined. */
   async function blocked(address: string | undefined, now: number): Promise<Response | undefined> {
@@ -159,6 +220,16 @@ export function registerAuthRoutes(
       clear: string[];
     },
   ): Promise<Response> {
+    // Before the policy: a sign-in that is not strong enough binds and creates nothing.
+    if (config !== undefined && !meetsAssurance(who, config)) {
+      deps.logger.info('sign-in refused', {
+        requestId: o.requestId,
+        provider: who.provider,
+        reason: 'assurance',
+      });
+      await failedSignIn(o.address, o.now, o.requestId);
+      return refusedRedirect(o.clear);
+    }
     const outcome = await resolveSignIn(
       deps.storage,
       who,
@@ -185,7 +256,7 @@ export function registerAuthRoutes(
           email: who.email,
           name: who.displayName ?? '',
           csrf: secret,
-          authAt: who.authenticatedAt ?? o.now,
+          authAt: sessionAuthTime(who, requireProof, o.now),
         },
         o.now,
       );
@@ -212,7 +283,7 @@ export function registerAuthRoutes(
     const issued = await issueSession(deps.storage, {
       user: outcome.user,
       identity: outcome.identity,
-      authenticatedAt: who.authenticatedAt ?? o.now,
+      authenticatedAt: sessionAuthTime(who, requireProof, o.now),
       now: o.now,
       limits: kit.limits,
       random: deps.random,
@@ -278,19 +349,14 @@ export function registerAuthRoutes(
         if (have.ok) return redirectResponse(returnTo);
       }
       if (providers.length === 0) notice = 'none-configured';
-      return htmlResponse(
-        kit.pages.signIn({
-          providers: buttons(query.has('return') ? returnTo : undefined, false),
-          ...(notice === undefined ? {} : { notice }),
-          ...(query.has('return') ? { returnTo } : {}),
-        }),
-      );
+      return signInPage(c, { notice, ...(query.has('return') ? { returnTo } : {}) });
     }),
   );
 
   app.get('/auth/reauth', (c) =>
     safely(c, async (_id, now) => {
-      const returnTo = safeReturn(new URL(c.req.url).searchParams.get('return'));
+      const query = new URL(c.req.url).searchParams;
+      const returnTo = safeReturn(query.get('return'));
       const have = await loadSession(
         deps.storage,
         readCookie(c.req.header('cookie'), kit.sessionCookie),
@@ -299,9 +365,24 @@ export function registerAuthRoutes(
       );
       if (!have.ok) return redirectResponse(signInUrl(undefined, returnTo));
       if (isRecentAuth(have.session.authenticatedAt, now)) return redirectResponse(returnTo);
-      return htmlResponse(
-        kit.pages.signIn({ providers: buttons(returnTo, true), notice: 'reauth', returnTo }),
-      );
+      const { session, user } = have;
+      // No round trip through GitHub can ever help.
+      if (requireProof && session.provider === 'github')
+        return unproven('github', { name: user.name, role: user.role, csrf: have.csrf });
+      // Access reuses its session without asking anything: the way to a new login is to leave Access first. Its logout
+      // is served by Cloudflare on this host and sends the person back to this page, where nothing redirects by itself.
+      const accessLogoutHref =
+        session.provider === 'cf-access'
+          ? `/cdn-cgi/access/logout?returnTo=${encodeURIComponent(
+              `${origin}/auth/reauth?return=${encodeURIComponent(returnTo)}`,
+            )}`
+          : undefined;
+      return signInPage(c, {
+        returnTo,
+        reauth: true,
+        notice: query.get('stale') === '1' ? 'reauth-stale' : 'reauth',
+        accessLogoutHref,
+      });
     }),
   );
 
@@ -315,6 +396,18 @@ export function registerAuthRoutes(
       const query = new URL(c.req.url).searchParams;
       const returnTo = safeReturn(query.get('return'));
       const reauth = query.get('reauth') === '1';
+      // Another site cannot start a sign-in for the person (ADR-0039): it gets the page with the buttons.
+      const intent = query.get('intent');
+      const fromOurPage =
+        provider.kind === 'header' &&
+        intent !== null &&
+        INTENT_RE.test(intent) &&
+        readCookie(c.req.header('cookie'), intentCookie) === intent;
+      if (!ownNavigation(c.req.header('sec-fetch-site')) && !fromOurPage) {
+        const back = returnTo === '/account' ? '' : `return=${encodeURIComponent(returnTo)}`;
+        const to = reauth ? '/auth/reauth' : '/auth/sign-in';
+        return redirectResponse(back === '' ? to : `${to}?${back}`);
+      }
       const oldCookie = readCookie(c.req.header('cookie'), kit.sessionCookie);
       if (provider.kind === 'header') {
         let who: VerifiedIdentity;
@@ -329,10 +422,17 @@ export function registerAuthRoutes(
           await failedSignIn(address, now, requestId);
           return refusedRedirect();
         }
-        // Access has no redirect flow to force a prompt: a freshly verified assertion is the re-authentication (the
-        // moment of this verification counts, not the assertion's `iat`, which stays fixed for Access's own session).
-        // Access's session policy is the real control over how long that can go on.
-        if (reauth) who = { ...who, authenticatedAt: now };
+        // Access has no redirect flow to force a prompt: a re-authentication needs an Access login made just now,
+        // however valid the assertion is (ADR-0039).
+        const at = who.authenticatedAt;
+        if (reauth && (at === undefined || now - at > REAUTH_MAX_AGE_MS)) {
+          deps.logger.info('re-authentication refused', {
+            requestId,
+            provider: provider.id,
+            code: at === undefined ? 'reauth_missing_auth_time' : 'reauth_stale',
+          });
+          return redirectResponse(`/auth/reauth?return=${encodeURIComponent(returnTo)}&stale=1`);
+        }
         return completeSignIn(who, { now, requestId, address, returnTo, oldCookie, clear: [] });
       }
       const state = b64(deps.random.bytes(32));
@@ -435,7 +535,30 @@ export function registerAuthRoutes(
       // GitHub's; documented), and a stale one is refused. Generic OIDC must send it (OIDC Core, `max_age`).
       if (reauth && (provider.id === 'oidc' || provider.id === 'google')) {
         const at = who.authenticatedAt;
-        const missingAllowed = provider.id === 'google';
+        const missingAllowed = provider.id === 'google' && !requireProof;
+        // Asking Google again would not help: it did not say when, so say what does.
+        if (at === undefined && provider.id === 'google' && requireProof) {
+          deps.logger.info('re-authentication refused', {
+            requestId,
+            provider: provider.id,
+            code: 'reauth_missing_auth_time',
+          });
+          const current = await loadSession(
+            deps.storage,
+            readCookie(c.req.header('cookie'), kit.sessionCookie),
+            now,
+            kit.limits,
+          );
+          if (current.ok) {
+            const page = unproven('google', {
+              name: current.user.name,
+              role: current.user.role,
+              csrf: current.csrf,
+            });
+            for (const x of clear) page.headers.append('set-cookie', x);
+            return page;
+          }
+        }
         if (
           (at === undefined && !missingAllowed) ||
           (at !== undefined && (now - at > REAUTH_MAX_AGE_MS || at - now > REAUTH_SKEW_MS))

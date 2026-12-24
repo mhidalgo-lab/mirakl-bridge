@@ -14,8 +14,11 @@ describe('the sign-in page', () => {
     const p = await panel();
     const res = await p.browser().fetch('/auth/sign-in');
     expect(res.status).toBe(200);
-    for (const id of ['google', 'github', 'oidc', 'cf-access'])
-      expect(res.text).toContain(`href="/auth/start/${id}"`);
+    for (const id of ['google', 'github', 'oidc']) expect(res.text).toContain(`href="/auth/start/${id}"`);
+    // Access comes back through its own domain: its button carries the value the page's cookie holds.
+    expect(res.text).toContain(
+      `href="/auth/start/cf-access?intent=${res.cookies.get('__Host-mb_intent')?.split(/[=;]/)[1]}"`,
+    );
     expect(res.text).toContain('Harbor Lane SSO');
   });
 
@@ -488,7 +491,8 @@ describe('sessions', () => {
     await b.signIn('oidc', ADA, { returnTo: '/admin' });
     const denied = await b.fetch('/admin');
     expect(denied.status).toBe(403);
-    expect(denied.text).not.toContain('Sign out');
+    expect(denied.text).not.toContain('href="/admin/users"');
+    expect(denied.text).toContain('action="/auth/sign-out"');
   });
 });
 

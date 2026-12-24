@@ -5,9 +5,10 @@
 // containing this application's AUD tag, `exp`. The `CF_Authorization` cookie is ignored (it is readable by any
 // application of the team domain). Service-token assertions carry no email and are refused.
 import { type Clock, systemClock } from '@mirakl-bridge/core';
+import { assuranceClaims } from './assurance.ts';
 import { IdentityError } from './errors.ts';
-import type { IdentityHttp } from './http.ts';
-import { type KeySource, remoteKeySource, verifyJwt } from './jwt.ts';
+import { asRecord, type IdentityHttp, idpJson } from './http.ts';
+import { CLOCK_SKEW_SECONDS, type KeySource, remoteKeySource, verifyJwt } from './jwt.ts';
 import { canonicalEmail, type HeaderIdentityProvider, type VerifiedIdentity } from './types.ts';
 
 export const CF_ACCESS_HEADER = 'cf-access-jwt-assertion';
@@ -44,6 +45,32 @@ export function createCloudflareAccessProvider(options: CloudflareAccessOptions)
   const clock = options.clock ?? systemClock;
   const keys: KeySource = remoteKeySource(new URL(`${issuer}/cdn-cgi/access/certs`), options.http);
 
+  /**
+   * When the person logged in to Access (epoch ms). The assertion's `iat` cannot say: Access issues a new application
+   * token from its global session without any login. The team's `get-identity` endpoint documents its `iat` as "when
+   * the user logged in" (ADR-0039). Undefined when it cannot be read or is about someone else: the sign-in still works
+   * and never counts as recent.
+   */
+  async function loginTime(assertion: string, email: string): Promise<number | undefined> {
+    try {
+      const res = await idpJson(
+        options.http,
+        `${issuer}/cdn-cgi/access/get-identity`,
+        { headers: { accept: 'application/json', cookie: `CF_Authorization=${assertion}` } },
+        'Access identity endpoint',
+      );
+      const body = asRecord(res.body);
+      if (res.status !== 200 || body === null || canonicalEmail(body['email']) !== email) return undefined;
+      const iat = body['iat'];
+      if (typeof iat !== 'number' || !Number.isFinite(iat) || iat <= 0) return undefined;
+      if (iat * 1000 > clock.now() + CLOCK_SKEW_SECONDS * 1000) return undefined;
+      return Math.round(iat * 1000);
+    } catch (error) {
+      if (error instanceof IdentityError) return undefined;
+      throw error;
+    }
+  }
+
   return {
     kind: 'header',
     id: 'cf-access',
@@ -77,9 +104,7 @@ export function createCloudflareAccessProvider(options: CloudflareAccessOptions)
         throw new IdentityError('invalid_token', 'the Access assertion has no subject');
       }
       // Access issued the assertion after its own IdP login for this email: Access is the email verifier here.
-      // The assertion is issued when Access authenticates the user (and again when it is refreshed): its `iat` is the
-      // best evidence of recency the header gives.
-      const iat = claims['iat'];
+      const authenticatedAt = await loginTime(token.trim(), email);
       return Object.freeze({
         provider: 'cf-access',
         // The team is part of the identity: another team's assertion with a colliding `sub` is another person.
@@ -87,9 +112,8 @@ export function createCloudflareAccessProvider(options: CloudflareAccessOptions)
         email,
         emailVerified: true,
         displayName: null,
-        ...(typeof iat === 'number' && Number.isFinite(iat) && iat > 0
-          ? { authenticatedAt: Math.round(iat * 1000) }
-          : {}),
+        ...(authenticatedAt === undefined ? {} : { authenticatedAt }),
+        ...assuranceClaims(claims),
       });
     },
   };

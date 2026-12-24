@@ -375,7 +375,11 @@ describe('Cloudflare Access', () => {
       emailVerified: true,
     });
     expect(out.authenticatedAt).toBe(Math.floor(T0 / 1000) * 1000);
-    expect(idp.requests.map((r) => new URL(r.url).host)).toEqual([`${FAKE_TEAM}.cloudflareaccess.com`]);
+    expect(idp.requests.map((r) => new URL(r.url).pathname).sort()).toEqual([
+      '/cdn-cgi/access/certs',
+      '/cdn-cgi/access/get-identity',
+    ]);
+    for (const r of idp.requests) expect(new URL(r.url).host).toBe(`${FAKE_TEAM}.cloudflareaccess.com`);
   });
 
   it.each<[string, Parameters<typeof Object.assign>[1], IdentityErrorCode]>([
@@ -404,5 +408,40 @@ describe('Cloudflare Access', () => {
     expect(
       await refused(access().verify(new Headers({ 'cf-access-jwt-assertion': 'x'.repeat(20_000) }))),
     ).toBe('invalid_token');
+  });
+});
+
+describe('what a sign-in proves (ADR-0039)', () => {
+  const header = async (over: Partial<FakePerson> = {}) =>
+    new Headers({ 'cf-access-jwt-assertion': await idp.accessAssertion({ ...ada, ...over }) });
+  const access = (): Extract<IdentityProvider, { kind: 'header' }> => {
+    const p = providers().get('cf-access');
+    if (p?.kind !== 'header') throw new Error('no cf-access provider');
+    return p;
+  };
+
+  it('Access reports the login of get-identity, not the iat of the assertion', async () => {
+    idp.switches.accessLoginAgo = 7200;
+    const who = await access().verify(await header({ amr: ['mfa'] }));
+    expect(Math.abs(Date.now() - 7_200_000 - (who.authenticatedAt ?? 0))).toBeLessThan(5_000);
+    expect(who.amr).toEqual(['mfa']);
+  });
+
+  it('Access reports none when the endpoint fails, answers junk or names someone else', async () => {
+    for (const how of ['error', 'no-iat', 'other-email'] as const) {
+      idp.switches.accessIdentity = how;
+      expect((await access().verify(await header())).authenticatedAt, how).toBeUndefined();
+    }
+    delete idp.switches.accessIdentity;
+    idp.switches.accessLoginAgo = -3600; // a login in the future
+    expect((await access().verify(await header())).authenticatedAt).toBeUndefined();
+  });
+
+  it('OpenID Connect passes amr and acr on only when the token carries them', async () => {
+    const oidc = providers().get('oidc') as RedirectIdentityProvider;
+    const who = await flow(oidc, { ...ada, amr: ['pwd', 'otp'], acr: '2' });
+    expect([who.amr, who.acr]).toEqual([['pwd', 'otp'], '2']);
+    const none = await flow(oidc, ada);
+    expect([none.amr, none.acr]).toEqual([undefined, undefined]);
   });
 });

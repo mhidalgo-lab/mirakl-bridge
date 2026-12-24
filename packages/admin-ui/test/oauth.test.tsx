@@ -22,6 +22,7 @@ const base: ConsentPageProps = {
   customerData: false,
   accounting: true,
   shopsNarrowed: true,
+  role: 'member',
   person: { name: 'Ada', email: 'ada@example.com' },
   form: { action: '/oauth/authorize', csrf: 'csrf-1', request: 'sealed.value' },
 };
@@ -82,8 +83,10 @@ describe('consent page', () => {
   it('has both buttons in one POST form with the CSRF and request fields, and no link for the name', () => {
     const m = consent();
     const forms = m.match(/<form[\s\S]*?<\/form>/g) ?? [];
-    expect(forms).toHaveLength(1);
-    const f = forms[0] as string;
+    // the consent form, and the sign-out button of the page's footer (ADR-0039)
+    expect(forms).toHaveLength(2);
+    expect(forms.filter((x) => x.includes('action="/auth/sign-out"'))).toHaveLength(1);
+    const f = forms.find((x) => x.includes('action="/oauth/authorize"')) as string;
     expect(f).toContain('method="post"');
     expect(f).toContain('action="/oauth/authorize"');
     expect(f).toContain('name="_csrf" value="csrf-1"');

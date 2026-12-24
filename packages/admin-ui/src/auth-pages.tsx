@@ -13,16 +13,27 @@ export interface ProviderButton {
   /** `/auth/start/<id>` */
   readonly href: string;
 }
-export type SignInNotice = 'refused' | 'signed-out' | 'expired' | 'none-configured' | 'reauth';
+export type SignInNotice =
+  | 'refused'
+  | 'signed-out'
+  | 'expired'
+  | 'none-configured'
+  | 'reauth'
+  | 'reauth-stale'
+  | 'all-ended';
 export interface PanelUser {
   readonly name: string;
   readonly role: 'owner' | 'admin' | 'member';
+  /** With it, a page can offer sign-out. */
+  readonly csrf?: string;
 }
 export interface AuthPages {
   signIn(p: {
     readonly providers: readonly ProviderButton[];
     readonly notice?: SignInNotice;
     readonly returnTo?: string;
+    /** Re-authentication of a Cloudflare Access session: where to leave Access, so that it asks for a new login. */
+    readonly accessLogoutHref?: string;
   }): string;
   /** POST /auth/setup with fields `_csrf` and `code`. */
   setup(p: {
@@ -31,7 +42,13 @@ export interface AuthPages {
     readonly name: string;
     readonly refused?: boolean;
   }): string;
-  error(p: { readonly status: number; readonly title: string; readonly message: string }): string;
+  error(p: {
+    readonly status: number;
+    readonly title: string;
+    readonly message: string;
+    /** Signed-in person: the page offers sign-out. */
+    readonly user?: PanelUser;
+  }): string;
   /** Placeholder home for /account and /admin until the screens exist. */
   home(p: { readonly user: PanelUser; readonly csrf: string; readonly area: 'account' | 'admin' }): string;
 }
@@ -56,6 +73,11 @@ const NOTICES: Readonly<Record<SignInNotice, { readonly kind: 'info' | 'error'; 
     text: 'No sign-in method is configured on this server. Ask whoever runs it.',
   },
   reauth: { kind: 'info', text: 'Confirm it is you: sign in again to continue.' },
+  'reauth-stale': {
+    kind: 'error',
+    text: 'Cloudflare Access still holds your earlier login. Sign out of Cloudflare Access, then sign in again.',
+  },
+  'all-ended': { kind: 'info', text: 'Every session on this server was ended. Sign in again.' },
 };
 
 export function SignInPage(props: Parameters<AuthPages['signIn']>[0]): JSX.Element {
@@ -82,6 +104,13 @@ export function SignInPage(props: Parameters<AuthPages['signIn']>[0]): JSX.Eleme
             </li>
           ))}
         </ul>
+      )}
+      {props.accessLogoutHref === undefined ? null : (
+        <p>
+          Cloudflare Access can reuse an earlier login without asking. If it does not ask you to sign in,{' '}
+          <a href={localHref(props.accessLogoutHref)}>sign out of Cloudflare Access</a> first. That ends your
+          Access session for every application behind it.
+        </p>
       )}
     </Layout>
   );
@@ -122,9 +151,13 @@ export function SetupPage(props: Parameters<AuthPages['setup']>[0]): JSX.Element
   );
 }
 
+/** The layout's person, when there is one to offer sign-out to. */
+const signedIn = (user: PanelUser | undefined) =>
+  user?.csrf === undefined ? undefined : { ...user, csrf: user.csrf };
+
 export function ErrorPage(props: Parameters<AuthPages['error']>[0]): JSX.Element {
   return (
-    <Layout title={props.title}>
+    <Layout title={props.title} user={signedIn(props.user)}>
       <PageHeader title={props.title} />
       <p>{props.message}</p>
       <p class="muted">

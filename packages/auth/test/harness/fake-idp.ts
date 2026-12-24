@@ -21,6 +21,8 @@ export interface FakePerson {
   /** Seconds since the epoch. */
   authTime?: number;
   githubId?: number;
+  amr?: string[];
+  acr?: string;
 }
 
 export interface Switches {
@@ -58,6 +60,9 @@ export interface Switches {
   /** Cloudflare Access assertion claim overrides. */
   accessType?: string;
   accessNoEmail?: boolean;
+  /** Cloudflare Access `get-identity`: seconds since the login (default 0), or a way it fails. */
+  accessLoginAgo?: number;
+  accessIdentity?: 'error' | 'no-iat' | 'other-email';
 }
 
 export interface Recorded {
@@ -205,6 +210,8 @@ export class FakeIdp {
     }
     if (g.person.name !== undefined) claims['name'] = g.person.name;
     if (g.person.hd !== undefined) claims['hd'] = g.person.hd;
+    if (g.person.amr !== undefined) claims['amr'] = g.person.amr;
+    if (g.person.acr !== undefined) claims['acr'] = g.person.acr;
     if (g.person.authTime !== undefined) claims['auth_time'] = g.person.authTime;
     else if (g.forced && s.noAuthTime !== true) claims['auth_time'] = now;
     return this.#sign(claims, s);
@@ -249,6 +256,7 @@ export class FakeIdp {
       type: s.accessType ?? 'app',
     };
     if (s.accessNoEmail !== true) claims['email'] = person.email;
+    if (person.amr !== undefined) claims['amr'] = person.amr;
     return this.#sign(claims, s, true);
   }
 
@@ -364,7 +372,23 @@ export class FakeIdp {
         kind: 'jwks',
         answer: async () => json({ keys: [(await this.#rsaKey()).jwk], public_cert: {}, public_certs: [] }),
       };
+    if (host === `${this.#team}.cloudflareaccess.com` && path === '/cdn-cgi/access/get-identity')
+      return { kind: 'userinfo', answer: (_u, h) => this.#accessIdentity(h) };
     return undefined;
+  }
+
+  /** Access's own endpoint: the identity of the `CF_Authorization` cookie, with the time of the login. */
+  #accessIdentity(headers: Record<string, string>): Response {
+    const token = /^CF_Authorization=([^;]+)$/.exec(headers['cookie'] ?? '')?.[1];
+    if (token === undefined || this.switches.accessIdentity === 'error')
+      return json({ err: 'no identity' }, 400);
+    const claims = JSON.parse(atob((token.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/')));
+    return json({
+      email: this.switches.accessIdentity === 'other-email' ? 'eve@example.com' : claims.email,
+      ...(this.switches.accessIdentity === 'no-iat'
+        ? {}
+        : { iat: Math.floor(this.#now() / 1000) - (this.switches.accessLoginAgo ?? 0) }),
+    });
   }
 
   async #token(
