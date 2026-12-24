@@ -39,11 +39,14 @@ to fix a vulnerable dependency, no key lifecycle, no protection levels for data,
 - Protection levels and findings F1 to F4: `docs/security/data-protection.md`, section 10.
 - Combined-input rules: `docs/reference/input-rules.md` (`packages/http-app/test/input-rules.test.ts`).
 - Admin API reference: `docs/reference/admin-api.md` (`packages/http-app/test/admin-api-docs.test.ts`).
+- F2 closed, F1 and F4 narrowed: an ended write keeps no text and erasure removes a person's writes
+  (`packages/storage/test/pending-writes-contract.ts`, on SQLite and D1); loose database file modes are warned about
+  (`packages/storage-sqlite/test/driver.test.ts`, `apps/cli/test/serve.test.ts`).
+- A reversed date range is refused before any request (`packages/core/test/date-ranges.test.ts`).
 
 ## Open
 
-- F1 to F4 of `data-protection.md`; V14.2.4 stays partly met. F3 is P9-10.
-- `search_orders`, `list_returns`, `list_shipments` and `list_accounting_documents` do not refuse a date range that ends
-  before it starts.
+- F1 (not sealed while a write can still be sent), F3 (P9-10) and F4 (warned, not enforced) of `data-protection.md`;
+  V14.2.4 stays partly met.
 - The weekly check has not run on GitHub yet. Medium and low findings in the base image have no scan.
 
