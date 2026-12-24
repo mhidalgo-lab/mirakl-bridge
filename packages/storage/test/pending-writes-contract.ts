@@ -483,6 +483,55 @@ export function describePendingWritesContract(name: string, make: () => Promise<
       });
     });
 
+    describe('the text of an ended write (P9-14, finding F1)', () => {
+      const cleared = { summary: '', changes: [], confirmations: [], notes: [], request: null };
+      const kept = { tool: 'confirm_order_shipment', fingerprint: 'f'.repeat(64), targets: ['HL-1'] };
+
+      it('goes in the step that declines it', async () => {
+        const w = await world();
+        await propose(w, 1);
+        await s.pendingWrites.decide(pid(1), w.scope, 'decline', 'panel', T0 + MIN, limits(w));
+        expect(await s.pendingWrites.get(pid(1), w.scope)).toMatchObject({
+          ...cleared,
+          ...kept,
+          status: 'declined',
+        });
+      });
+
+      it.each(['ok', 'error', 'unknown'] as const)(
+        'stays while it is approved or being sent, and goes with the outcome %s',
+        async (outcome) => {
+          const w = await world();
+          await propose(w, 1);
+          await approve(w, 1);
+          await s.pendingWrites.claim(pid(1), w.scope, 'f'.repeat(64), T0 + 2 * MIN, {
+            audit: wrote('write.intent'),
+          });
+          expect((await s.pendingWrites.get(pid(1), w.scope))?.summary).not.toBe('');
+          await s.pendingWrites.finish(pid(1), w.scope, outcome, null, T0 + 3 * MIN);
+          expect(await s.pendingWrites.get(pid(1), w.scope)).toMatchObject({
+            ...cleared,
+            ...kept,
+            status: 'done',
+            outcome,
+          });
+        },
+      );
+
+      it('goes with the purge once it expired, whatever its state, and not before', async () => {
+        const w = await world();
+        await propose(w, 1); // never decided
+        await propose(w, 2); // approved, never sent
+        await approve(w, 2);
+        await s.pendingWrites.purge(T0 + 10 * MIN - 1, 1);
+        expect((await s.pendingWrites.get(pid(1), w.scope))?.summary).not.toBe('');
+        // Every expired one goes, also when the batch of rows to delete is smaller.
+        expect(await s.pendingWrites.purge(T0 + 10 * MIN, 1)).toBe(0);
+        for (const n of [1, 2])
+          expect(await s.pendingWrites.get(pid(n), w.scope)).toMatchObject({ ...cleared, ...kept });
+      });
+    });
+
     describe('purge', () => {
       it('deletes writes 24 hours after they ended or expired, in bounded batches', async () => {
         const w = await world();

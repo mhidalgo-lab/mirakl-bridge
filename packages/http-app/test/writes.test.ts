@@ -210,6 +210,10 @@ describe('approval on the panel', () => {
     const used = await sc.ada.fetch(`/account/approvals/${id}`);
     expect(used.text).toContain('used: the agent has sent it');
     expect(used.text).not.toContain('Approve this change');
+    // Its preview is gone with it (P9-14): the page says so.
+    expect(used.text).toContain('The details of this change were removed');
+    expect(used.text).not.toContain('ORD-1002-A');
+    expect(used.text).not.toContain('What will change');
     const late = await sc.approve(sc.ada, id);
     expect(flashOf(late.location)).toBe('approval_gone');
   });

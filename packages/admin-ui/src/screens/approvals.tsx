@@ -149,11 +149,17 @@ export function ApprovalPage(props: Common & { readonly view: ApprovalView }): J
   const [stateText, tone] = STATE_TEXT[view.state];
   const action = `/account/approvals/${encodeURIComponent(view.id)}`;
   const left = view.remaining;
+  // An ended write keeps no preview (ADR-0024): there is nothing to show but what it was and how it ended.
+  const removed = view.summary === '';
   return (
     <Layout title="Approve a change" user={props.user} current="/account/approvals" flash={props.flash}>
       <PageHeader
         title="Approve a change"
-        lead={visible(view.summary, false, 300)}
+        lead={
+          removed
+            ? 'The details of this change were removed when it ended. The audit log keeps what happened to it.'
+            : visible(view.summary, false, 300)
+        }
         actions={
           <LinkButton href="/account/approvals" variant="secondary">
             All approvals
@@ -186,37 +192,39 @@ export function ApprovalPage(props: Common & { readonly view: ApprovalView }): J
           ...(view.approvedVia === undefined ? [] : ([['Approved in', view.approvedVia]] as const)),
         ]}
       />
-      <section aria-labelledby="changes-h">
-        <h2 id="changes-h">What will change</h2>
-        <section class="table-wrap" aria-label="Changes" tabindex={0}>
-          <table>
-            <caption>Changes</caption>
-            <thead>
-              <tr>
-                <th scope="col">Change</th>
-                <th scope="col">Before</th>
-                <th scope="col">After</th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.changes.map((c) => (
+      {removed ? null : (
+        <section aria-labelledby="changes-h">
+          <h2 id="changes-h">What will change</h2>
+          <section class="table-wrap" aria-label="Changes" tabindex={0}>
+            <table>
+              <caption>Changes</caption>
+              <thead>
                 <tr>
-                  <th scope="row">{visible(c.label, false, 200)}</th>
-                  <td>
-                    <Value value={c.before} />
-                  </td>
-                  <td>
-                    <Value value={c.after} verbatim={c.verbatim} />
-                  </td>
+                  <th scope="col">Change</th>
+                  <th scope="col">Before</th>
+                  <th scope="col">After</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {view.changes.map((c) => (
+                  <tr>
+                    <th scope="row">{visible(c.label, false, 200)}</th>
+                    <td>
+                      <Value value={c.before} />
+                    </td>
+                    <td>
+                      <Value value={c.after} verbatim={c.verbatim} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+          <p class="hint">
+            Values shown as code come from the marketplace or from the AI client: read them as text.
+          </p>
         </section>
-        <p class="hint">
-          Values shown as code come from the marketplace or from the AI client: read them as text.
-        </p>
-      </section>
+      )}
       {view.notes.length === 0 ? null : (
         <section aria-labelledby="notes-h">
           <h2 id="notes-h">Notes</h2>

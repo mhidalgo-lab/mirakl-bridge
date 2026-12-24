@@ -6,7 +6,7 @@ answer for it (a data controller or their data-protection lead); it is not legal
 depends on your own purposes, agreements and jurisdiction.
 
 The server only reads from Mirakl unless the experimental writes are switched on, and keeps **no copy of Mirakl data**
-beyond two short-lived records: a task result (`MB_TASKS`, sealed) and a write waiting for approval (not sealed). Its
+beyond two short-lived records: a task result (`MB_TASKS`, sealed) and a write waiting for approval (not sealed, at most until it ends or the next purge). Its
 database otherwise holds configuration, who may use what, and a record of use. The protection each thing needs is in
 [section 10](#10-protection-levels).
 
@@ -138,11 +138,17 @@ taken meanwhile hold the sealed result.
 
 A change a person has to decide on ([ADR-0024](../adr/0024-opt-in-writes.md)): person, token, grant and workspace ids, the
 tool, a summary, the preview (values before and after, the reply text of `reply_to_thread`, the thread's topic and
-participants, order line titles, shop names), the exact request to send, status and times. **Stored as plain text.** It
+participants, order line titles, shop names), the exact request to send, the ids it targets, status, outcome and times. **Stored as plain text.** It
 can hold personal data of customers where customer data is on, or whatever a person typed into a reply. Readers: the
-person, on the approval page; the host operator and backup holders through the file. An approval lasts 10 minutes. The
-row is deleted by the purge 24 hours after it ended or expired, so it can stay up to a day and one purge interval more.
-Erasing a person does not delete it early. Not exported.
+person, on the approval page; the host operator and backup holders through the file. Not exported.
+
+The text (summary, preview, notes, confirmations and request) is kept only while the write can still be sent. An
+approval lasts 10 minutes. Declining it, or recording the outcome of sending it (ok, refused by Mirakl or unknown),
+removes the text in the same statement. A write that only expired is cleared by the next purge: with `serve`, at start
+and every six hours, so up to 6 hours 10 minutes after it was proposed; on the Worker, in the daily run, so up to 24
+hours 10 minutes (longer only if the purge does not run). The row itself (ids, tool, operation, fingerprint, targets,
+status) is deleted 24 hours after it ended or expired, plus up to one purge interval. SQLite and D1 may keep removed
+bytes in free pages, their journals and backups.
 
 ### `tokens`
 
@@ -286,7 +292,8 @@ address**. It holds no name, identity, token or audit row. Retention and erasure
 | Grants, workspaces, credentials, instances | until removed | the matching `remove` command |
 | Limiter counters, client addresses, user ids in limiter keys | until their window ends, purged with the audit purge (start and every six hours) | clearing the tables by hand |
 | Process log | host's policy | the host (journald, container log driver) |
-| Writes waiting for approval | until 24 hours after they end or expire | the purge |
+| Writes waiting for approval: text (preview and request) | until declined or sent; an expired one until the next purge | the change of state; the purge |
+| Writes waiting for approval: the row without text | until 24 hours after they end or expire | the purge; erasure |
 | Mirakl responses and customer data | **not stored**, except a task result and a pending write (above) | not applicable |
 | Backups | your policy | you |
 
@@ -361,7 +368,7 @@ is a finding (10.3).
 | 1b | Never in a log, an audit row, a tool result or an API answer; a new token is shown once; at most the last four characters identify a secret | `packages/core/src/secret.ts`, `redact.ts`; `packages/http-app/src/admin/views.ts` |
 | 1c | In transit only over TLS; never in a URL, except the OAuth authorization code, as the protocol requires (single use, 5 minutes) | outbound: `packages/core/src/outbound.ts`, `packages/core/src/mirakl/endpoints.ts`; inbound: the reverse proxy (finding F3) |
 | 1d | Can be revoked or replaced; expires where the software issues it | [key lifecycle](cryptography.md#14-key-lifecycle) |
-| 2a | Not stored; where a feature has to keep it, sealed and for a bounded short time | `packages/http-app/src/tasks.ts` (sealed, 15 minutes); `packages/storage/src/pending-writes.ts` (bounded, **not sealed**: finding F1) |
+| 2a | Not stored; where a feature has to keep it, sealed and for a bounded short time | `packages/http-app/src/tasks.ts` (sealed, 15 minutes); `packages/storage/src/pending-writes.ts` (**not sealed**, text removed when the write ends: finding F1) |
 | 2b | Customer data and accounting documents leave only when the workspace and the grant both allow it | `packages/auth/src/resolver.ts`, `packages/core/src/tools` |
 | 2c | Never in the process log, the audit log or telemetry | `packages/http-app/src/audit.ts`, `packages/core/src/telemetry` |
 | 2d | Answers are not cached by clients or intermediaries; a cache shared between processes holds no personal or shop data | `packages/http-app/src/security.ts` (`no-store`); `packages/core/src/query-cache.ts` |
@@ -379,7 +386,7 @@ Level 1 also meets 3e, and levels 2 and 3 are not encrypted by the application b
 
 | Id | Requirement not met | Detail |
 |---|---|---|
-| F1 | 2a | `pending_writes` holds the preview and the request of a write, reply text and possibly customer data, as plain text, up to a day after it ended. Writes are experimental and off by default. |
+| F1 | 2a | `pending_writes` holds the preview and the request of a write, reply text and possibly customer data, as plain text while the write can still be sent, and an expired one until the next purge (section 2). Writes are experimental and off by default. |
 | F2 | 3c | Erasing a person leaves their pending writes until the purge. Backups and the host's logs are not reached (section 7). |
 | F3 | 1c | `serve` does not terminate TLS and does not refuse plain http: without a TLS proxy in front, tokens travel in clear text. It only warns at start. |
 | F4 | 3e | The mode 0600 applies to a database file the server creates. An existing file keeps its mode, and nothing checks it. |
