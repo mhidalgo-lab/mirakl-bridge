@@ -2,7 +2,7 @@
 // MB_TRUSTED_PROXIES: which address the app throttles on (audit: behind a proxy, one bad client must not lock everyone out).
 import { describe, expect, it } from 'vitest';
 import { ConfigError } from '../src/config.ts';
-import { clientAddress, parseTrustedProxies } from '../src/serve/client-address.ts';
+import { clientAddress, parseTrustedProxies, proxyReportsHttp } from '../src/serve/client-address.ts';
 import { parseServeEnv } from '../src/serve/env.ts';
 
 const proxies = parseTrustedProxies(['10.0.0.0/8', '192.0.2.7', 'fd00::/8', '2001:db8:ffff::1']);
@@ -104,5 +104,21 @@ describe('clientAddress', () => {
       expect(clientAddress(a, null, none), a).toBeUndefined();
     // with proxies configured, a private client address behind them is a real address
     expect(clientAddress('10.0.0.2', '192.168.1.20', proxies)).toBe('192.168.1.20');
+  });
+});
+
+describe('proxyReportsHttp (ADR-0038)', () => {
+  it('believes a trusted proxy only', () => {
+    expect(proxyReportsHttp('10.0.0.2', 'http', proxies)).toBe(true);
+    expect(proxyReportsHttp('::ffff:10.0.0.2', ' HTTP ', proxies)).toBe(true);
+    expect(proxyReportsHttp('8.8.4.4', 'http', proxies)).toBe(false);
+    expect(proxyReportsHttp('10.0.0.2', 'http', none)).toBe(false);
+    expect(proxyReportsHttp(undefined, 'http', proxies)).toBe(false);
+  });
+  it('takes http anywhere in several values, and nothing else', () => {
+    for (const header of ['http, https', 'https, http', 'https,http,https'])
+      expect(proxyReportsHttp('10.0.0.2', header, proxies), header).toBe(true);
+    for (const header of [null, undefined, '', 'https', 'https, https', 'http/1.1', 'ws', ',,'])
+      expect(proxyReportsHttp('10.0.0.2', header, proxies), String(header)).toBe(false);
   });
 });

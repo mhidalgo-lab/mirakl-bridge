@@ -184,6 +184,23 @@ export function unofferedPromptRow(
   };
 }
 
+/**
+ * The second copy of the audit log (`MB_AUDIT_LOG`, ADR-0040): one line per stored row, for the operator's log system.
+ * Give it a logger whose level lets `info` through whatever `MB_LOG_LEVEL` says. The row's `token_id` is written as
+ * `authId`, because the logger redacts any field named like a token.
+ */
+export function auditLogLine(logger: Logger): (row: NewAuditRecord) => void {
+  return (row) => {
+    const { at, tokenId, argNames, ...rest } = row;
+    logger.info('audit', {
+      at: new Date(at).toISOString(),
+      ...rest,
+      ...(tokenId === undefined ? {} : { authId: tokenId }),
+      ...(argNames === undefined ? {} : { argNames: [...argNames] }),
+    });
+  };
+}
+
 /** Appends a row; a failure is logged (redacted) and swallowed. */
 export async function appendAudit(storage: Storage, logger: Logger, row: NewAuditRecord): Promise<void> {
   try {

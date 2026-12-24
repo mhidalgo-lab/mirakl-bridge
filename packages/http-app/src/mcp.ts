@@ -55,6 +55,8 @@ import { toolContext } from './services.ts';
 import { storageWriteApprovals } from './writes.ts';
 
 const WINDOW_MS = 60_000;
+/** One `authenticated` line per device token in this time, per process. */
+const AUTH_LINE_MS = 10 * WINDOW_MS;
 /** How long after a request that was cut off its tool call may still report what it did (ADR-0029). */
 const LATE_RECORD_MS = 5_000;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
@@ -178,6 +180,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
   const { storage, config, clock, logger } = deps;
   // Completed values only: when a token was last touched by this process.
   const touched = new TtlCache<true>({ max: 5_000, ttlMs: WINDOW_MS, clock });
+  const announced = new TtlCache<true>({ max: 5_000, ttlMs: AUTH_LINE_MS, clock });
 
   const refuse = async (
     reason: string,
@@ -450,6 +453,12 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
           { who: access, grantId: row.grant.id, tool: called.name, requestId },
           clock.now(),
         );
+    }
+    // A successful authentication that calls no tool leaves no audit row: say so in the log (ASVS 16.3.1), once in a
+    // while per token. A line and not a row: clients list tools all day, and every row is a database write.
+    if (called === undefined && announced.get(row.token.id) === undefined) {
+      announced.set(row.token.id, true);
+      logger.info('authenticated', { userId, authId: row.token.id, workspace: slug, requestId });
     }
     // Tasks (ADR-0030): bound to this person, token, grant, workspace and what the caller can reach right now. Never
     // for pass-through workspaces, whose key is not kept beyond the request.

@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: Apache-2.0
+// Security event logging (P9-13) and the plain-http refusal (ADR-0038): every refusal leaves a line, a known person
+// also a row, and neither grows with the number of attempts. ADR-0040: the second copy of the audit log.
+import { createLogger } from '@mirakl-bridge/core';
+import type { AuditRecord, NewAuditRecord, Storage } from '@mirakl-bridge/storage';
+import { openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
+import { Hono } from 'hono';
+import { describe, expect, it } from 'vitest';
+import { createRouter } from '../src/admin/api.ts';
+import { auditLogLine, createApp } from '../src/index.ts';
+import { setup } from './admin-harness.ts';
+import { harness, PUBLIC_URL, rpc } from './helpers.ts';
+import { exchange, grant, refresh, scene } from './oauth-harness.ts';
+import { ADA, type Panel, panel } from './panel-harness.ts';
+
+const MIN = 60_000;
+
+interface Line {
+  readonly level: string;
+  readonly msg: string;
+  readonly [field: string]: unknown;
+}
+
+const lines = (logs: readonly string[]): Line[] => logs.map((l) => JSON.parse(l) as Line);
+const events = (logs: readonly string[], event: string): Line[] =>
+  lines(logs).filter((l) => l['event'] === event);
+const rows = async (storage: Storage, action: string): Promise<AuditRecord[]> =>
+  (await storage.audit.list({ limit: 100 })).items.filter((r) => r.action === action);
+
+async function member(p: Panel) {
+  await p.user('owner@example.com', 'owner');
+  const user = await p.user('ada@example.com', 'member');
+  const b = p.browser();
+  await b.signIn('oidc', ADA);
+  return { b, user };
+}
+
+describe('Host and Origin refusals', () => {
+  it('leave one warn line a minute however many, with nothing of the request, and no database write', async () => {
+    const h = await harness();
+    const before = (await h.storage.audit.list({ limit: 100 })).items.length;
+    for (let i = 0; i < 25; i++) {
+      await h.request(`https://evil-${i}.test/w/x/mcp`, { method: 'POST' });
+      await h.request('/w/x/mcp', { method: 'POST', headers: { origin: `https://bad-${i}.test` } });
+    }
+    for (const event of ['host', 'origin']) {
+      expect(events(h.logs, event), event).toHaveLength(1);
+      expect(events(h.logs, event)[0]?.level).toBe('warn');
+    }
+    expect(h.logs.join('\n')).not.toMatch(/evil-|bad-/);
+    expect((await h.storage.audit.list({ limit: 100 })).items).toHaveLength(before);
+    h.clock.advance(MIN);
+    await h.request('https://evil.test/w/x/mcp', { method: 'POST' });
+    expect(events(h.logs, 'host')).toHaveLength(2);
+  });
+
+  it('write nothing for a request that is accepted', async () => {
+    const h = await harness();
+    await h.request('/healthz');
+    await h.request('/nothing', { headers: { origin: PUBLIC_URL } });
+    expect(lines(h.logs).filter((l) => l.level === 'warn')).toEqual([]);
+  });
+});
+
+describe('panel refusals of a signed-in person', () => {
+  it('a role refusal leaves one line and one row a minute, naming the route and not the typed path', async () => {
+    const p = await panel();
+    const { b, user } = await member(p);
+    for (let i = 0; i < 10; i++) expect((await b.fetch('/admin/audit')).status).toBe(403);
+    expect(events(p.logs, 'role.refused')).toEqual([
+      expect.objectContaining({ level: 'warn', userId: user.id, required: 'admin', route: '/admin/audit' }),
+    ]);
+    const found = await rows(p.storage, 'role.refused');
+    expect(found).toEqual([
+      expect.objectContaining({
+        kind: 'auth',
+        outcome: 'refused',
+        userId: user.id,
+        errorCode: 'MB_FORBIDDEN',
+      }),
+    ]);
+    p.clock.advance(MIN);
+    await b.fetch('/admin/audit');
+    expect(await rows(p.storage, 'role.refused')).toHaveLength(2);
+  });
+
+  it('a wrong CSRF token on sign-out leaves a line and a row, without the token', async () => {
+    const p = await panel();
+    const { b, user } = await member(p);
+    for (let i = 0; i < 5; i++)
+      expect(
+        (await b.fetch('/auth/sign-out', { method: 'POST', form: { _csrf: 'attacker-text' } })).status,
+      ).toBe(403);
+    expect(events(p.logs, 'csrf.refused')).toEqual([
+      expect.objectContaining({ level: 'warn', userId: user.id }),
+    ]);
+    expect(await rows(p.storage, 'csrf.refused')).toEqual([
+      expect.objectContaining({ outcome: 'refused', userId: user.id }),
+    ]);
+    expect(p.logs.join('\n')).not.toContain('attacker-text');
+  });
+
+  it('a wrong CSRF token on a guarded screen is refused and recorded; a right one is not', async () => {
+    const p = await panel();
+    await p.user('ada@example.com', 'owner');
+    const b = p.browser();
+    await b.signIn('oidc', ADA);
+    const csrf = /name="_csrf" value="([^"]+)"/.exec((await b.fetch('/account')).text)?.[1] ?? '';
+    expect((await b.fetch('/admin/audit.csv', { method: 'POST', form: { _csrf: csrf } })).status).toBe(200);
+    expect(await rows(p.storage, 'csrf.refused')).toEqual([]);
+    expect((await b.fetch('/admin/audit.csv', { method: 'POST', form: {} })).status).toBe(403);
+    expect(events(p.logs, 'csrf.refused')[0]).toMatchObject({ route: '/admin/audit.csv' });
+    expect(await rows(p.storage, 'csrf.refused')).toHaveLength(1);
+  });
+
+  it('a wrong CSRF token on the consent page is recorded', async () => {
+    const { p } = await scene();
+    const b = p.browser();
+    await b.signIn('oidc', ADA);
+    const res = await b.fetch('/oauth/authorize', { method: 'POST', form: { _csrf: 'wrong' } });
+    expect(res.status).toBe(403);
+    expect(await rows(p.storage, 'csrf.refused')).toHaveLength(1);
+  });
+});
+
+describe('admin API refusals', () => {
+  it('name the person behind a real token that may no longer read; the answer is that of an unknown token', async () => {
+    const h = await setup();
+    const admin = await h.storage.users.create(
+      { name: 'Adm', email: 'adm@example.com', role: 'admin' },
+      h.clock.t,
+    );
+    const made = await h.call(h.ownerToken, 'POST', '/tokens', {
+      kind: 'admin',
+      userId: admin.id,
+      name: 'adm',
+    });
+    const token = made.json.token as string;
+    expect((await h.call(token, 'GET', '/users')).status).toBe(200);
+    expect(await rows(h.storage, 'admin.access.refused')).toEqual([]);
+    await h.storage.users.update(admin.id, { role: 'member' });
+    const refused = await h.call(token, 'GET', '/users');
+    const unknown = await h.call(`mba_${'a'.repeat(43)}`, 'GET', '/users');
+    expect([refused.status, refused.json]).toEqual([401, unknown.json]);
+    for (let i = 0; i < 5; i++) await h.call(token, 'GET', '/users');
+    expect(await rows(h.storage, 'admin.access.refused')).toEqual([
+      expect.objectContaining({ kind: 'auth', outcome: 'refused', userId: admin.id, tokenId: made.json.id }),
+    ]);
+    const said = events(h.logs, 'admin.access.refused');
+    expect(said).toEqual([expect.objectContaining({ level: 'warn', userId: admin.id, route: '/users' })]);
+    expect(h.logs.join('\n')).not.toContain(token);
+  });
+
+  it('a read the role does not allow leaves a line and a throttled row named after the resource', async () => {
+    // No read of the API is owner-only today; the frame records one that is.
+    const h = await setup();
+    const admin = await h.storage.users.create(
+      { name: 'Adm', email: 'adm@example.com', role: 'admin' },
+      h.clock.t,
+    );
+    const made = await h.call(h.ownerToken, 'POST', '/tokens', {
+      kind: 'admin',
+      userId: admin.id,
+      name: 'adm',
+    });
+    const app = new Hono();
+    createRouter(app, h.deps, h.services).route('GET', '/secrets/:id', { ownerOnly: true }, async () => ({
+      body: {},
+    }));
+    for (let i = 0; i < 5; i++) {
+      const res = await app.request('/secrets/attacker-text', {
+        headers: { authorization: `Bearer ${made.json.token}` },
+      });
+      expect(res.status).toBe(403);
+    }
+    expect(await rows(h.storage, 'secrets.read')).toEqual([
+      expect.objectContaining({
+        kind: 'admin',
+        outcome: 'refused',
+        userId: admin.id,
+        errorCode: 'MB_FORBIDDEN',
+      }),
+    ]);
+    expect(events(h.logs, 'secrets.read')).toEqual([
+      expect.objectContaining({ level: 'warn', route: '/secrets/:id' }),
+    ]);
+  });
+});
+
+describe('a successful MCP authentication that calls no tool', () => {
+  it('is logged once per token and ten minutes, without the token, and writes no row', async () => {
+    const h = await harness();
+    const s = await h.seed();
+    for (let i = 0; i < 5; i++)
+      expect((await h.mcp(`/w/${s.slug}/mcp`, s.token, rpc('tools/list'))).status).toBe(200);
+    const said = () => lines(h.logs).filter((l) => l.msg === 'authenticated');
+    expect(said()).toEqual([
+      expect.objectContaining({ level: 'info', userId: s.userId, authId: s.tokenId, workspace: s.slug }),
+    ]);
+    expect(h.logs.join('\n')).not.toContain(s.token);
+    expect((await h.storage.audit.list({ limit: 100 })).items).toEqual([]);
+    h.clock.advance(10 * MIN);
+    await h.mcp(`/w/${s.slug}/mcp`, s.token, rpc('ping'));
+    expect(said()).toHaveLength(2);
+  });
+
+  it('is not said for a tool call, which has its own row, nor for a refused token', async () => {
+    const h = await harness();
+    const s = await h.seed();
+    await h.mcp(`/w/${s.slug}/mcp`, s.token, rpc('tools/call', { name: 'whoami', arguments: {} }));
+    await h.mcp(`/w/${s.slug}/mcp`, `${s.token}x`, rpc('tools/list'));
+    expect(lines(h.logs).filter((l) => l.msg === 'authenticated')).toEqual([]);
+  });
+});
+
+describe('OAuth token refresh', () => {
+  it('leaves a row per rotation, none for a grace repeat', async () => {
+    const { p } = await scene();
+    const b = p.browser();
+    await b.signIn('oidc', ADA);
+    const issued = await exchange(p, await grant(b));
+    const refreshToken = String(issued.json['refresh_token']);
+    const next = await refresh(p, refreshToken);
+    expect(next.status).toBe(200);
+    expect(await rows(p.storage, 'oauth.refresh')).toEqual([
+      expect.objectContaining({ kind: 'auth', outcome: 'ok', userId: expect.any(String) }),
+    ]);
+    expect((await refresh(p, refreshToken)).status).toBe(200); // grace
+    expect(await rows(p.storage, 'oauth.refresh')).toHaveLength(1);
+    expect((await p.everything()).includes(refreshToken)).toBe(false);
+  });
+});
+
+describe('a trusted proxy reports plain http', () => {
+  const marked = async (options: { publicUrl?: string; on?: boolean } = {}) => {
+    const h = await harness(
+      options.publicUrl === undefined ? {} : { config: { publicUrl: options.publicUrl } },
+    );
+    const s = await h.seed();
+    const app = createApp({ ...h.deps, reportsPlainHttp: () => options.on ?? true });
+    const base = options.publicUrl ?? PUBLIC_URL;
+    return { h, s, call: (path: string, init?: RequestInit) => app.request(`${base}${path}`, init) };
+  };
+
+  it('answers API, MCP, OAuth and browser paths with an error, never a redirect', async () => {
+    const { h, s, call } = await marked();
+    for (const [method, path] of [
+      ['POST', `/w/${s.slug}/mcp`],
+      ['GET', '/admin/api/v1/users'],
+      ['POST', '/oauth/token'],
+      ['GET', '/.well-known/oauth-authorization-server'],
+      ['GET', '/'],
+      ['GET', '/admin'],
+      ['GET', '/auth/sign-in'],
+      ['GET', '/assets/panel.css'],
+    ] as const) {
+      const res = await call(path, { method, headers: { authorization: `Bearer ${s.token}` } });
+      expect(res.status, path).toBe(421);
+      expect(res.headers.get('location'), path).toBeNull();
+      const body = (await res.json()) as { error: { code: string; hint: string } };
+      expect(body.error.code).toBe('MB_HOST_REFUSED');
+      expect(body.error.hint).toContain('X-Forwarded-Proto');
+    }
+    expect((await h.storage.audit.list({ limit: 100 })).items).toEqual([]);
+    const said = events(h.logs, 'plain-http');
+    expect(said).toHaveLength(1);
+    expect(said[0]?.msg).toContain('proxy_set_header X-Forwarded-Proto $scheme');
+  });
+
+  it('leaves /healthz alone', async () => {
+    const { call } = await marked();
+    expect((await call('/healthz')).status).toBe(200);
+  });
+
+  it('changes nothing when the proxy says nothing, or when the public URL is http', async () => {
+    const silent = await marked({ on: false });
+    expect((await silent.call(`/w/${silent.s.slug}/mcp`, { method: 'POST' })).status).toBe(401);
+    const plain = await marked({ publicUrl: 'http://mcp.example.test' });
+    expect((await plain.call(`/w/${plain.s.slug}/mcp`, { method: 'POST' })).status).toBe(401);
+  });
+});
+
+describe('the second copy of the audit log', () => {
+  it('writes every stored row as a line, batched and guarded ones included, and no row that was not stored', async () => {
+    const written: string[] = [];
+    const logger = createLogger({ level: 'info', sink: (line) => void written.push(line) });
+    const storage = openSqliteStorage(':memory:', { onAudit: auditLogLine(logger) });
+    const h = await harness({ storage });
+    const s = await h.seed();
+    const row: NewAuditRecord = {
+      at: h.clock.now(),
+      kind: 'tool',
+      action: 'whoami',
+      outcome: 'ok',
+      userId: s.userId,
+      tokenId: s.tokenId,
+      argNames: ['shop_id'],
+    };
+    await h.storage.audit.append(row);
+    // A batch with its audit row.
+    await h.storage.tokens.revoke(s.tokenId, h.clock.now(), {
+      audit: { at: h.clock.now(), kind: 'admin', action: 'token.revoke', outcome: 'ok' },
+    });
+    // A guarded write of a record that is gone stores no row.
+    await h.storage.instances
+      .delete('ins_aaaaaaaaaaaaaaaaaaaaaaaaaa', {
+        audit: { at: h.clock.now(), kind: 'admin', action: 'instance.delete', outcome: 'ok' },
+      })
+      .catch(() => undefined);
+    const stored = (await h.storage.audit.list({ limit: 100 })).items;
+    const copied = lines(written).filter((l) => l.msg === 'audit');
+    expect(copied.map((l) => l['action']).sort()).toEqual(stored.map((r) => r.action).sort());
+    expect(copied.find((l) => l['action'] === 'whoami')).toMatchObject({
+      at: new Date(h.clock.now()).toISOString(),
+      userId: s.userId,
+      authId: s.tokenId,
+      argNames: ['shop_id'],
+    });
+    expect(written.join('\n')).not.toContain('REDACTED');
+  });
+
+  it('cannot fail the write', async () => {
+    const storage = openSqliteStorage(':memory:', {
+      onAudit: () => {
+        throw new Error('no');
+      },
+    });
+    await storage.migrate();
+    await expect(
+      storage.audit.append({ at: 1, kind: 'admin', action: 'x', outcome: 'ok' }),
+    ).resolves.toMatchObject({ action: 'x' });
+  });
+});

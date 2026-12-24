@@ -5,6 +5,7 @@ import { createExecutionContext, createScheduledController, waitOnExecutionConte
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
+import { bootRuntime } from '../src/boot.ts';
 import { SCHEDULE_CRON } from '../src/crons.ts';
 import type { WorkerEnv } from '../src/env.ts';
 import worker from '../src/index.ts';
@@ -109,6 +110,36 @@ describe('worker fetch', () => {
     expect((msg.result as { isError?: boolean }).isError).not.toBe(true);
     const audit = await world.storage.audit.list({ workspaceId: world.workspaceId, limit: 10 });
     expect(audit.items.some((a) => a.action === 'search_orders' && a.outcome === 'ok')).toBe(true);
+  });
+});
+
+describe('worker security events (ADR-0038, ADR-0040)', () => {
+  it('ignores X-Forwarded-Proto: the platform’s own URL says how the request came', async () => {
+    const request = mcpRequest(world, { method: 'ping', params: {} });
+    request.headers.set('x-forwarded-proto', 'http');
+    expect((await self.fetch(request)).status).toBe(200);
+  });
+
+  it('copies audit rows to the log with MB_AUDIT_LOG, and only then', async () => {
+    mockMirakl();
+    const said: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((line) => void said.push(String(line)));
+    const call = () => mcpRequest(world, { method: 'tools/call', params: { name: 'whoami', arguments: {} } });
+    for (const [on, expected] of [
+      [undefined, 0],
+      ['true', 1],
+    ] as const) {
+      said.length = 0;
+      const runtime = await bootRuntime({
+        ...(env as unknown as WorkerEnv),
+        MB_LOG_LEVEL: 'error',
+        ...(on === undefined ? {} : { MB_AUDIT_LOG: on }),
+      });
+      expect((await runtime.app.fetch(call(), env, createExecutionContext())).status).toBe(200);
+      const copies = said.map((l) => JSON.parse(l)).filter((l) => l.msg === 'audit');
+      expect(copies).toHaveLength(expected);
+      if (expected === 1) expect(copies[0]).toMatchObject({ action: 'whoami', authId: expect.any(String) });
+    }
   });
 });
 

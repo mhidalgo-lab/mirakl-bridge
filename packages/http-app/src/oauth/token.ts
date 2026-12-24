@@ -276,6 +276,9 @@ export function mountToken(app: OAuthApp, kit: OAuthKit): void {
       );
       if (out.outcome === 'rotated') {
         await storage.oauth.clients.touch(client.id, now);
+        // A successful authentication (ASVS 16.3.1). Bounded by the limits of this endpoint and by the rotation itself:
+        // it takes the refresh token of the last answer. A grace repeat is the same rotation and adds no row.
+        await appendAudit(storage, logger, authRow(now, OAuthAudit.refresh, 'ok', device, requestId));
         return tokenResponse(minted.grace, now, device.writes);
       }
       if (out.outcome === 'grace') {
