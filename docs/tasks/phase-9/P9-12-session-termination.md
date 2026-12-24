@@ -1,10 +1,10 @@
 ---
 id: P9-12
 title: Session termination
-status: todo
+status: done
 priority: low
 depends: [P9-06]
-adr: []
+adr: [39]
 ---
 
 ## Scope
@@ -24,5 +24,13 @@ no sign-out control.
 
 ## Acceptance
 
-- [ ] An owner can end all sessions, with an audit row
-- [ ] Every page that needs a session has sign-out
+- [x] An owner can end all sessions, with an audit row
+- [x] Every page that needs a session has sign-out
+
+## Done
+
+- Owner action "end every session": Users page, `POST /admin/api/v1/sessions/end-all`, `admin session end-all`; audit
+  `session.revoke-all` in the same batch. The acting owner's session ends too (ADR-0039).
+- Sign-out on the consent page, and on panel and OAuth error pages shown to a signed-in person.
+- Evidence: `packages/http-app/test/end-all-sessions.test.ts` (Node and Worker), the storage contract (SQLite and D1),
+  `apps/cli/test/admin-oauth.test.ts`, `e2e/panel.spec.ts`. The repository has no axe check; none was added.

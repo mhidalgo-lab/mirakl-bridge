@@ -1,10 +1,10 @@
 ---
 id: P9-11
 title: Sign-in assurance and federated sessions
-status: todo
+status: done
 priority: medium
 depends: [P9-06]
-adr: [22]
+adr: [22, 39]
 ---
 
 ## Scope
@@ -44,4 +44,21 @@ V6.8.4, V7.1.1, V7.1.3, V7.5.1, V7.6.1, V7.6.2.
 
 ## Acceptance
 
-- [ ] Each row is met, or recorded as an accepted risk with its reason
+- [x] Each row is met, or recorded as an accepted risk with its reason
+
+## Done
+
+- ADR-0039. Access re-authentication reads the login time from `get-identity`; the assertion's `iat` is not used.
+- `MB_REAUTH_REQUIRE_PROOF`, `MB_LOGIN_REQUIRE_AMR`, `MB_LOGIN_REQUIRE_ACR` (off by default), with boot warnings.
+- `/auth/start/<provider>` starts only for `Sec-Fetch-Site` `same-origin`, `none` or absent; Access also accepts the
+  value the sign-in page gave its button.
+- Admin panel guide: pathways, strength, lifetimes, the reason for the limits, provider sessions.
+- Evidence: `packages/http-app/test/panel-assurance.test.ts` (Node and Worker), `packages/auth/test/identity`.
+- Met: V6.1.3, V6.8.4, V7.1.1, V7.1.3, V7.6.1, V7.6.2. Partly, as accepted risk or owner decision (ADR-0039): V6.3.3,
+  V6.3.4, V6.8.1, V7.5.1.
+
+## Open
+
+- Not tried against a live Cloudflare Access: `get-identity` with the application token from a server, the meaning of
+  its `iat` after a silent token renewal, the logout link, and `amr` in the assertion.
+- Not tried against live Google: `amr` and `auth_time` through the `claims` parameter.

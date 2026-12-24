@@ -213,6 +213,9 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
   a key derived from the master key (not the data key of any credential). It is single-use, bound to the browser that
   started the flow and expires in ten minutes. A master-key rotation that drops the old key cancels only sign-ins in
   progress.
+- **Access sign-in value.** With Cloudflare Access enabled, the sign-in page puts 32 random bytes in its Access button
+  and in the cookie `__Host-mb_intent` (`HttpOnly`, `SameSite=Lax`, ten minutes); it only shows that the click came from
+  this server's page (ADR-0039) and authenticates nobody.
 - **Client secrets of providers** (`MB_*_CLIENT_SECRET`) are read as `Secret` and never logged or stored; they are
   environment variables or Worker secrets, not database rows.
 - **Personal Mirakl keys** are sealed exactly like shared credentials (section 1), with the credential id as associated

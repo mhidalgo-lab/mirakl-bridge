@@ -132,7 +132,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 |---|---|---|---|---|
 | V6.1.1 | 1 | Anti-automation and lockout behaviour is documented | Met | `docs/guide/self-hosting.md`, `docs/guide/admin-panel.md` |
 | V6.1.2 | 2 | Context-specific words banned from passwords | N/A | The server has no passwords (ADR-0022). |
-| V6.1.3 | 2 | All authentication pathways and their strength are documented | Partly | Each pathway is described in its own guide; no one place compares their strength. P9-11: `docs/guide/admin-panel.md`, `docs/guide/oauth.md`, `docs/THREAT_MODEL.md` |
+| V6.1.3 | 2 | All authentication pathways and their strength are documented | Met | One table of pathways, strength and lifetimes: `docs/guide/admin-panel.md` |
 | V6.2.1 | 1 | Minimum password length | N/A | No passwords; people sign in at an identity provider. |
 | V6.2.2 | 1 | Users can change passwords | N/A | No passwords. |
 | V6.2.3 | 1 | Password change asks for the current one | N/A | No passwords. |
@@ -147,8 +147,8 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V6.2.12 | 2 | Check against breached passwords | N/A | No passwords. |
 | V6.3.1 | 1 | Controls against credential stuffing and brute force | Met | Failed sign-ins are counted per address (public IPv6 by /64; private addresses one by one for admin and panel); tokens are 256-bit: `packages/http-app/src/mcp.ts`, `packages/http-app/src/admin/api.ts`, `packages/http-app/src/security.ts` |
 | V6.3.2 | 1 | No default accounts | Met | The first owner is made with a one-time code or by the host operator: `packages/http-app/src/admin/bootstrap.ts` |
-| V6.3.3 | 2 | Multi-factor authentication to use the application | Partly | Delegated to the identity provider and not checked. P9-11: `docs/adr/0022-identity-and-admin-panel.md` |
-| V6.3.4 | 2 | No undocumented pathways; same strength everywhere | Partly | Pathways are documented, but re-authentication strength differs by provider (see 7.5.1). P9-11: `docs/guide/admin-panel.md`, `docs/THREAT_MODEL.md` |
+| V6.3.3 | 2 | Multi-factor authentication to use the application | Partly | Delegated to the identity provider. `MB_LOGIN_REQUIRE_AMR` / `ACR` can require it, off by default; a single factor is otherwise assumed: `packages/auth/src/identity/assurance.ts`, `docs/guide/admin-panel.md`. Accepted risk, ADR-0039 |
+| V6.3.4 | 2 | No undocumented pathways; same strength everywhere | Partly | Every pathway and its strength is documented. Re-authentication still differs by provider unless `MB_REAUTH_REQUIRE_PROOF` is on (owner decision, ADR-0039): `docs/guide/admin-panel.md` |
 | V6.4.1 | 1 | Activation codes are random and short-lived | Met | Setup and bootstrap codes: `packages/http-app/src/admin/bootstrap.ts`, `packages/http-app/src/admin/bootstrap-link.ts` |
 | V6.4.2 | 1 | No password hints or secret questions | N/A | No passwords. |
 | V6.4.3 | 2 | Secure password reset | N/A | No passwords. |
@@ -161,18 +161,18 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V6.6.1 | 2 | Restrictions on SMS or phone OTP | N/A | Not offered. |
 | V6.6.2 | 2 | Out-of-band codes bound to the request | N/A | Not offered. |
 | V6.6.3 | 2 | Rate limit out-of-band codes | N/A | Not offered. |
-| V6.8.1 | 2 | One identity provider cannot spoof a user of another | Partly | A bound identity is `(provider, subject)`; the first binding trusts a verified email from any enabled provider. P9-11: `packages/auth/src/identity/policy.ts` |
+| V6.8.1 | 2 | One identity provider cannot spoof a user of another | Partly | A bound identity is `(provider, subject)`; the first binding trusts a verified email from any enabled provider. Accepted risk, ADR-0039: `packages/auth/src/identity/policy.ts`, `docs/guide/admin-panel.md` |
 | V6.8.2 | 2 | Assertion signatures are always validated | Met | ID tokens and Access assertions: `packages/auth/src/identity/jwt.ts` |
 | V6.8.3 | 2 | SAML replay protection | N/A | No SAML. |
-| V6.8.4 | 2 | Required authentication strength or recency is verified from the IdP | Partly | `auth_time` is checked for re-authentication (Google may omit it, GitHub cannot force it); `acr`/`amr` are not read. P9-11: `packages/http-app/src/panel/routes.ts` |
+| V6.8.4 | 2 | Required authentication strength or recency is verified from the IdP | Met | Recency from `auth_time` or the Access login time, strength from `amr` / `acr` when required; what is assumed without them is documented: `packages/auth/src/identity/assurance.ts`, `packages/http-app/src/panel/routes.ts` |
 
 ## V7 Session Management
 
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
-| V7.1.1 | 2 | Idle and absolute session lifetimes are documented | Partly | Defaults are documented (30 minutes idle, 12 hours); longer settings up to 24 hours and 7 days are allowed without a stated justification. P9-11: `docs/guide/admin-panel.md` |
+| V7.1.1 | 2 | Idle and absolute session lifetimes are documented | Met | Defaults, bounds and the reason for them: `docs/guide/admin-panel.md` |
 | V7.1.2 | 2 | Concurrent session limit and behaviour are documented | Met | 20 per person, the oldest ends: `docs/guide/admin-panel.md` |
-| V7.1.3 | 2 | Federated session lifetime and termination are documented and coordinated | Partly | The guide says sessions are the server's own; it does not describe provider sign-out. P9-11: `docs/guide/admin-panel.md` |
+| V7.1.3 | 2 | Federated session lifetime and termination are documented and coordinated | Met | Panel and provider sessions, no single logout, ending every session: `docs/guide/admin-panel.md` |
 | V7.2.1 | 1 | Session tokens are verified on the server | Met | `packages/auth/src/identity/session.ts` |
 | V7.2.2 | 1 | Sessions use generated tokens, not static API keys | Partly | Panel sessions use generated tokens; the admin API and MCP also accept long-lived bearer tokens. Accepted risk A9: `packages/auth/src/identity/session.ts`, `packages/auth/src/tokens.ts` |
 | V7.2.3 | 1 | Reference tokens have at least 128 bits from a CSPRNG | Met | 32 random bytes, stored hashed: `packages/auth/src/identity/session.ts` |
@@ -182,12 +182,12 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V7.4.1 | 1 | A terminated session cannot be used | Met | The row is deleted or refused: `packages/auth/src/identity/session.ts` |
 | V7.4.2 | 1 | Disabling or deleting an account ends its sessions | Met | `packages/storage/src/sql-storage.ts`, `packages/http-app/src/admin/users.ts` |
 | V7.4.3 | 2 | Offer to end other sessions after a factor change | N/A | Factors belong to the identity provider; unbinding ends all sessions. |
-| V7.4.4 | 2 | Logout is visible on every authenticated page | Partly | The layout has it; the OAuth consent page does not. P9-12: `packages/admin-ui/src` |
-| V7.4.5 | 2 | Administrators can end sessions of one user or of all | Partly | Per user only. P9-12: `packages/http-app/src/panel/screens/people.ts` |
-| V7.5.1 | 2 | Re-authentication before changing sensitive account attributes | Partly | A recent sign-in is required, but any valid Cloudflare Access assertion counts as recent, and GitHub and Google can return silently. P9-11: `packages/http-app/src/panel/middleware.ts`, `packages/http-app/src/panel/routes.ts` |
+| V7.4.4 | 2 | Logout is visible on every authenticated page | Met | The layout, the consent page and error pages shown to a signed-in person: `packages/admin-ui/src`, `packages/http-app/src/panel/middleware.ts` |
+| V7.4.5 | 2 | Administrators can end sessions of one user or of all | Met | Per user, and every session at once (owner): `packages/http-app/src/admin/users.ts` |
+| V7.5.1 | 2 | Re-authentication before changing sensitive account attributes | Partly | A recent sign-in is required; Access needs a new Access login. GitHub, and Google or OpenID Connect without `auth_time`, still count a silent round trip unless `MB_REAUTH_REQUIRE_PROOF` is on (owner decision, ADR-0039): `packages/http-app/src/panel/routes.ts` |
 | V7.5.2 | 2 | Users see and end their sessions after authenticating again | Partly | They see and end them; no re-authentication, on purpose. Accepted risk A2: `packages/http-app/src/panel/screens/account.ts` |
-| V7.6.1 | 2 | Session lifetime between RP and IdP behaves as documented | Partly | See 7.1.3. P9-11: `docs/guide/admin-panel.md` |
-| V7.6.2 | 2 | No new session without user consent or action | Partly | `/auth/start/<provider>` is a GET: a link can sign in a person whose provider session is live. P9-11: `packages/http-app/src/panel/routes.ts` |
+| V7.6.1 | 2 | Session lifetime between RP and IdP behaves as documented | Met | Documented and tested: `docs/guide/admin-panel.md`, `packages/http-app/test/panel-assurance.test.ts` |
+| V7.6.2 | 2 | No new session without user consent or action | Met | Another site cannot start a sign-in; a browser without `Sec-Fetch-Site` is allowed, documented in ADR-0039: `packages/http-app/src/panel/routes.ts` |
 
 ## V8 Authorization
 

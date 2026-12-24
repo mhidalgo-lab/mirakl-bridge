@@ -41,3 +41,4 @@ See ADR-0001 for when an ADR is needed.
 | [0035](0035-public-contract-and-support.md) | Public contract and support after 1.0 |
 | [0036](0036-carrier-domain-allow-list.md) | An optional allow-list of carrier domains for tracking addresses |
 | [0037](0037-structured-content-row-cap.md) | `structuredContent` holds the same rows as the text (amends 0008) |
+| [0039](0039-sign-in-assurance-and-ending-every-session.md) | What counts as a recent sign-in, required claims, and ending every session (amends 0022) |

@@ -143,7 +143,7 @@ minimisation), and it is also what limits the log's usefulness for investigating
 - Panel sign-in and sessions (kind `auth`): `signin.ok` (with the person and the provider; the same moment updates the
   identity's last sign-in), `signin.refused` (no person, provider or email in the row; throttled like other refusals),
   `signout` and `setup.redeem` (the first owner made with a code). Panel changes use the admin kind and the same
-  one-transaction rule: `identity.bind`, `identity.unbind`, `session.revoke`, `personal-key.set`, `personal-key.delete`
+  one-transaction rule: `identity.bind`, `identity.unbind`, `session.revoke`, `session.revoke-all`, `personal-key.set`, `personal-key.delete`
   and every `instance.*`, `credential.*`, `workspace.*`, `grant.*`, `user.*` and `token.*` action of the admin API.
   A refused panel change (a role or switch the person may not touch, a device token for someone else) is a `refused` row.
   Rows hold ids, provider names and codes only: never an email from a refused sign-in, a setup code, a cookie or any
