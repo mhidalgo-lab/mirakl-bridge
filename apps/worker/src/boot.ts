@@ -17,7 +17,7 @@ import {
   type TelemetrySource,
   webCryptoRandom,
 } from '@mirakl-bridge/core';
-import { type AppDeps, createApp } from '@mirakl-bridge/http-app';
+import { type AppDeps, auditLogLine, createApp } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
 import { type D1DriverOptions, openD1Storage } from '@mirakl-bridge/storage-d1';
 import { cacheApiTier } from './cache.ts';
@@ -105,7 +105,11 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     if (error instanceof KeyError) throw new WorkerConfigError(`${error.message} ${error.hint}`);
     throw error;
   }
-  const storage = openD1Storage(env.DB, options.onUsage === undefined ? {} : { onUsage: options.onUsage });
+  const storage = openD1Storage(env.DB, {
+    ...(options.onUsage === undefined ? {} : { onUsage: options.onUsage }),
+    // Its own logger: the copy does not depend on MB_LOG_LEVEL.
+    ...(config.auditLog ? { onAudit: auditLogLine(createLogger({ level: 'info' })) } : {}),
+  });
   try {
     await storage.migrate();
   } catch (error) {

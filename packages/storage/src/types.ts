@@ -16,6 +16,8 @@ export type SqlValue = string | number | null;
 export interface SqlStatement {
   readonly sql: string;
   readonly params?: readonly SqlValue[];
+  /** Set on a statement that inserts one audit row: what it inserts, for `SqlStorageOptions.onAudit`. */
+  readonly auditRow?: NewAuditRecord;
 }
 
 export type SqlRow = Readonly<Record<string, SqlValue>>;

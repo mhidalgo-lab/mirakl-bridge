@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The client address the app throttles and blocks on (ADR-0018, MB_TRUSTED_PROXIES). Behind a reverse proxy every
 // connection comes from the proxy, so the socket address alone would lock every user out after a few bad requests.
+// The same proxies, and only they, are believed about plain http (ADR-0038, `proxyReportsHttp`).
 // The rule: a request whose socket is NOT a configured proxy is judged by its socket (X-Forwarded-For is the client's to
 // set and is ignored); one whose socket IS a proxy is judged by the first untrusted hop of X-Forwarded-For, read from
 // the right. When nothing trustworthy is known, or the address is loopback/private and no proxy is configured (so it
@@ -105,4 +106,21 @@ export function clientAddress(
   const text = canonicalAddress(result);
   if (trusted.length === 0 && isPrivateAddress(text)) return undefined; // shared by everyone: never block on it
   return text;
+}
+
+/**
+ * Whether a trusted proxy says the client used plain http (ADR-0038). Read only when the socket is a configured proxy.
+ * No header, or any other value, says nothing. The header may hold several values (repeated headers, or a chain that
+ * appends): `http` anywhere counts, because which value a chain means is not known and a client that adds its own can
+ * only get its own request refused.
+ */
+export function proxyReportsHttp(
+  socketAddress: string | undefined,
+  forwardedProto: string | null | undefined,
+  trusted: readonly Cidr[],
+): boolean {
+  if (forwardedProto === null || forwardedProto === undefined) return false;
+  const socket = socketAddress === undefined ? undefined : ipBytes(socketAddress);
+  if (socket === undefined || !trusted.some((c) => inCidr(socket, c))) return false;
+  return forwardedProto.split(',').some((value) => value.trim().toLowerCase() === 'http');
 }

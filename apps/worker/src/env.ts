@@ -53,6 +53,8 @@ export const WORKER_ENV_KEYS = [
   'MB_PUBLIC_URL',
   'MB_ALLOWED_INSTANCE_DOMAINS',
   'MB_AUDIT_RETENTION_DAYS',
+  // Audit rows also as log lines (ADR-0040): they reach Workers Logs.
+  'MB_AUDIT_LOG',
   'MB_PASS_THROUGH',
   'MB_TEST_MODE',
   'MB_TEST_ENDPOINT',
@@ -106,6 +108,8 @@ export interface WorkerConfig {
   readonly masterKey: string | undefined;
   readonly masterKeyPrevious: string | undefined;
   readonly endpointOverride: string | undefined;
+  /** `MB_AUDIT_LOG` (default false): every audit row also goes to the Worker's log (ADR-0040). */
+  readonly auditLog: boolean;
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
 }
 
@@ -388,6 +392,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     masterKey: text(env, 'MB_MASTER_KEY'),
     masterKeyPrevious: text(env, 'MB_MASTER_KEY_PREVIOUS'),
     endpointOverride,
+    auditLog: flag('MB_AUDIT_LOG', text(env, 'MB_AUDIT_LOG')),
     logLevel: level as WorkerConfig['logLevel'],
   };
 }

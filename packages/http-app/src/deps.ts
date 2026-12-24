@@ -147,6 +147,12 @@ export interface AppDeps {
    */
   readonly clientAddress?: (request: Request, env: unknown) => string | undefined;
   /**
+   * Host hook (ADR-0038): a proxy the host trusts says the client sent this request over plain http. Never true on the
+   * word of anyone else, and false when the proxy says nothing. Refused when the public URL is https. Absent: never.
+   * The Worker refuses http by its own request URL, before the app.
+   */
+  readonly reportsPlainHttp?: (request: Request, env: unknown) => boolean;
+  /**
    * Host hook: whether a request may wait in an in-process queue until another request's upstream call ends. Node:
    * yes (the default). Workers: no, because a promise must not cross a request boundary (L-201); there every upstream
    * request runs at once and the shared gate's leases in storage keep the per-credential concurrency cap.

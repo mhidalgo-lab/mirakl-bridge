@@ -563,6 +563,11 @@ describe('the first owner by the setup code', () => {
       (await b.fetch('/auth/setup', { method: 'POST', form: { _csrf: 'x'.repeat(43), code: SETUP_CODE } }))
         .status,
     ).toBe(403);
+    // Both leave one line between them, with nothing of the request.
+    const said = p.logs.filter((l) => l.includes('"setup-csrf"'));
+    expect(said).toHaveLength(1);
+    expect(JSON.parse(said[0] ?? '{}')).toMatchObject({ level: 'warn', event: 'setup-csrf' });
+    expect(said[0]).not.toContain(SETUP_CODE);
     // the token of another visitor's pending setup
     const c = await pending(p, BEN);
     const theirs = csrfOf((await c.fetch('/auth/setup')).text);

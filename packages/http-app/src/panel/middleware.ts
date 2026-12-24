@@ -12,8 +12,10 @@ import {
 } from '@mirakl-bridge/auth';
 import { newRequestId, type SharedServices } from '@mirakl-bridge/core';
 import type { Context, MiddlewareHandler } from 'hono';
+import { routePath } from 'hono/route';
 import type { AppDeps } from '../deps.ts';
 import type { AppVariables } from '../mcp.ts';
+import { createSecurityLog, type SecurityLog } from '../security-log.ts';
 import { createSharedServices } from '../services.ts';
 import type { PanelSession } from './context.ts';
 import { clearCookie, htmlResponse, readCookie, redirectResponse, safeReturn } from './http.ts';
@@ -33,6 +35,8 @@ export interface PanelKit {
   readonly secureCookies: boolean;
   readonly limits: SessionLimits;
   readonly sessionCookie: string;
+  /** Where refusals leave their trace (P9-13). */
+  readonly security: SecurityLog;
   /** A full-page error through the injected renderer. */
   errorPage(status: number, title: string, message: string, headers?: Record<string, string>): Response;
 }
@@ -66,6 +70,7 @@ export function createPanelKit(
     secureCookies,
     limits,
     sessionCookie: cookieNameFor(secureCookies),
+    security: createSecurityLog(deps),
     errorPage(status, title, message, headers = {}) {
       const res = htmlResponse(pages.error({ status, title, message }), status);
       for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
@@ -75,6 +80,10 @@ export function createPanelKit(
 }
 
 export const requestIdOf = (deps: AppDeps): string => newRequestId(deps.random);
+
+/** A panel refusal of a signed-in person, for `SecurityLog.refused`. */
+export const refusalOf = (deps: AppDeps, action: 'role.refused' | 'csrf.refused', userId: string) =>
+  ({ action, kind: 'auth', userId, errorCode: 'MB_FORBIDDEN', requestId: requestIdOf(deps) }) as const;
 
 /** The path and query of a request, for `?return=`. */
 const here = (c: Context): string => {
@@ -199,8 +208,15 @@ export function createGuards(kit: PanelKit): PanelGuards {
   const requireRole: PanelGuards['requireRole'] = (minimum) => async (c, next) => {
     const role = c.get('session').role;
     const ok = minimum === 'owner' ? role === 'owner' : role === 'owner' || role === 'admin';
-    if (!ok)
+    if (!ok) {
+      await kit.security.refused(
+        refusalOf(deps, 'role.refused', c.get('session').userId),
+        'panel request refused: the role does not allow it',
+        // The route's pattern, never the path the caller typed.
+        { role, required: minimum, route: routePath(c) },
+      );
       return kit.errorPage(403, 'Not allowed', 'Your role does not allow this. Ask an owner of this server.');
+    }
     await next();
     return undefined;
   };
@@ -225,12 +241,18 @@ export function createGuards(kit: PanelKit): PanelGuards {
     const cookie = readCookie(c.req.header('cookie'), kit.sessionCookie);
     const secret = cookie?.slice(cookie.indexOf('.') + 1);
     // The token is the HMAC of this session's secret, so a token of another session never matches.
-    if (secret === undefined || !(await csrfMatches(secret, presented)))
+    if (secret === undefined || !(await csrfMatches(secret, presented))) {
+      await kit.security.refused(
+        refusalOf(deps, 'csrf.refused', c.get('session').userId),
+        'panel request refused: missing or wrong CSRF token',
+        { route: routePath(c) },
+      );
       return kit.errorPage(
         403,
         'Request refused',
         'This form is no longer valid. Go back, reload the page and try again.',
       );
+    }
     await next();
     return undefined;
   };

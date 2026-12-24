@@ -253,14 +253,18 @@ describe('CSV export', () => {
     return b.fetch('/admin/audit.csv', { method: 'POST', form: { _csrf: csrf ?? csrfOf(page), ...filters } });
   };
 
-  it('is a POST with a CSRF token: GET does nothing, a missing or wrong token is refused, and nothing is written', async () => {
+  it('is a POST with a CSRF token: GET does nothing, a missing or wrong token is refused, and nothing is exported', async () => {
     const { as, p } = await setup();
     const b = await as(ADA);
     const before = await auditCount(p);
     expect((await b.fetch('/admin/audit.csv')).status).toBe(404);
     for (const form of [{}, { _csrf: '' }, { _csrf: 'x'.repeat(43) }])
       expect((await b.fetch('/admin/audit.csv', { method: 'POST', form })).status).toBe(403);
-    expect(await auditCount(p)).toBe(before);
+    // One throttled `csrf.refused` row for the three of them, and no export.
+    expect(await auditCount(p)).toBe(before + 1);
+    expect((await p.storage.audit.list({ limit: 100 })).items.map((r) => r.action)).not.toContain(
+      'audit.export',
+    );
     // The viewer offers the export as a form with the person's own token and the current filters.
     const page = (await b.fetch('/admin/audit?kind=tool&outcome=ok')).text;
     expect(page).toMatch(/<form method="post" action="\/admin\/audit\.csv"/);

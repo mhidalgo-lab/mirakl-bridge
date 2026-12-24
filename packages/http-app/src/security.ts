@@ -48,6 +48,17 @@ export function checkHostAndOrigin(
   return undefined;
 }
 
+/**
+ * The answer to a request a trusted proxy says came over plain http (ADR-0038): an error, never a redirect, on every
+ * path. A redirect would hide a client that sends its token in clear, and would loop when the proxy reports http for
+ * https requests. Same status and code as the Worker's own refusal.
+ */
+export function plainHttpRefusal(): Response {
+  return errorResponse(421, HttpCode.HostRefused, 'This server only answers over https.', {
+    hint: 'Use the https address; a token sent over http should be revoked and replaced. If you did use https, tell the administrator: the reverse proxy reports http in X-Forwarded-Proto and must send the scheme the client used.',
+  });
+}
+
 const CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 /**

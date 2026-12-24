@@ -25,6 +25,7 @@ export const SHARED_SUITES = [
   'packages/http-app/test/passthrough.test.ts',
   'packages/http-app/test/mcp.test.ts',
   'packages/http-app/test/security.test.ts',
+  'packages/http-app/test/security-events.test.ts',
   'packages/http-app/test/audit.test.ts',
   'packages/http-app/test/writes.test.ts',
   'packages/http-app/test/query-cache.test.ts',

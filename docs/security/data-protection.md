@@ -389,7 +389,7 @@ Level 1 also meets 3e, and levels 2 and 3 are not encrypted by the application b
 | Id | Requirement not met | Detail |
 |---|---|---|
 | F1 | 2a | `pending_writes` holds the preview and the request of a write, reply text and possibly customer data, as plain text until the write ends or expires, and an expired one until the next purge (section 2). Writes are experimental and off by default. |
-| F3 | 1c | `serve` does not terminate TLS and does not refuse plain http: without a TLS proxy in front, tokens travel in clear text. It only warns at start. |
+| F3 | 1c | `serve` does not terminate TLS. It refuses plain http only when a trusted proxy reports it (`MB_TRUSTED_PROXIES` and `X-Forwarded-Proto`, ADR-0038). Without a TLS proxy in front, tokens travel in clear text and it only warns at start. |
 | F4 | 3e | The mode 0600 applies to a database file the server creates. An existing file keeps its mode, so a group can be given access on purpose; `serve` and the local `admin` commands only warn, and nothing is checked on Windows. |
 
 Rows that are deleted are not overwritten (SQLite `secure_delete` is not set), so copies can remain in the file, its
