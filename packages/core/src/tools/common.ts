@@ -120,6 +120,31 @@ export const requiredDateTimeArg = (what: string): z.ZodString =>
     .overwrite(normaliseDateTime)
     .describe(`${what}, ISO 8601, e.g. 2026-01-31.`);
 
+/** A date alone means the whole day: its last second. A full date-time is kept as given. */
+export const endOfDay = (v: string | undefined): string | undefined =>
+  v !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T23:59:59Z` : v;
+
+/**
+ * Refuses a `<field>_from` / `<field>_to` range that ends before it starts, before any request. A `_to` without a time
+ * counts as the whole day, so a range inside one day passes. A value that is no real date is left to Mirakl.
+ */
+export function refuseReversedRanges(
+  args: Readonly<Record<string, unknown>>,
+  fields: readonly ('created' | 'updated')[],
+): void {
+  for (const field of fields) {
+    const from = args[`${field}_from`];
+    const to = args[`${field}_to`];
+    if (typeof from !== 'string' || typeof to !== 'string') continue;
+    if (Date.parse(endOfDay(to) as string) < Date.parse(from))
+      throw new MbError(
+        ErrorCode.InputInvalid,
+        `${field}_to is before ${field}_from: the date range ends before it starts.`,
+        { hint: `Swap ${field}_from and ${field}_to, or leave one of them out.` },
+      );
+  }
+}
+
 export const codeArg = (what: string): z.ZodOptional<z.ZodString> =>
   z.string().regex(CODE_RE, `${what}: letters, digits, - _ . : only`).optional().describe(what);
 

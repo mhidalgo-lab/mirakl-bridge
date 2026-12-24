@@ -62,11 +62,11 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
 | V2.1.1 | 1 | Input validation rules are documented | Met | `docs/reference/tools.md`, `docs/dev/tool-conventions.md` |
-| V2.1.2 | 2 | Consistency rules across related fields are documented | Met | Listed in `docs/reference/input-rules.md`, with two tests that compare parts of it with the code. It records that four tools do not check their date ranges against each other |
+| V2.1.2 | 2 | Consistency rules across related fields are documented | Met | Listed in `docs/reference/input-rules.md`, with two tests that compare parts of it with the code. A date range that ends before it starts is refused before any request |
 | V2.1.3 | 2 | Business limits are documented, per user and global | Met | Rate limits and quotas `docs/guide/self-hosting.md`, `docs/adr/0028-grant-quotas.md`; write limits `docs/adr/0024-opt-in-writes.md` |
 | V2.2.1 | 1 | Input is validated against business expectations | Met | `packages/core/src/tool.ts`, `packages/core/src/registry.ts`, `packages/http-app/src/admin/schemas.ts` |
 | V2.2.2 | 1 | Validation is enforced on the server | Met | Every check is server-side: `packages/core/src/registry.ts`, `packages/http-app/src/admin/api.ts` |
-| V2.2.3 | 2 | Combinations of related inputs are checked | Met | Tool handlers check ranges and combinations: `packages/core/src/tools` (for example `reports/what-changed.ts`); admin operations check role and mode combinations: `packages/http-app/src/admin/workspaces.ts` |
+| V2.2.3 | 2 | Combinations of related inputs are checked | Met | Tool handlers check ranges and combinations: `packages/core/src/tools` (for example `refuseReversedRanges` in `common.ts`, tested by `packages/core/test/date-ranges.test.ts`); admin operations check role and mode combinations: `packages/http-app/src/admin/workspaces.ts` |
 | V2.3.1 | 1 | Business flows cannot be run out of order or skip steps | Met | Sign-in state, single-use codes, write approval before execution: `packages/http-app/src/panel/routes.ts`, `packages/storage/src/oauth.ts`, `packages/core/src/writes/runner.ts` |
 | V2.3.2 | 2 | Documented business limits are enforced | Met | `packages/http-app/src/quotas.ts`, `packages/core/src/writes/runner.ts`, `packages/storage/src/limits.ts` |
 | V2.3.3 | 2 | A business operation succeeds entirely or not at all | Met | Mutation and audit row in one transaction: `packages/storage/src/sql-storage.ts` |
@@ -307,7 +307,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V14.2.1 | 1 | No secrets in URLs or query strings | Met | Tokens in headers; the bootstrap code is in the fragment: `packages/http-app/src/mcp.ts`, `packages/http-app/src/admin/bootstrap-link.ts` |
 | V14.2.2 | 2 | Sensitive data is not cached on the server | Met | `no-store`; the optional cache excludes personal data: `packages/http-app/src/security.ts`, `docs/security/data-protection.md` |
 | V14.2.3 | 2 | No sensitive data to third parties | Met | No trackers; telemetry is opt-in and holds no values: `packages/core/src/telemetry` |
-| V14.2.4 | 2 | Controls per protection level are implemented | Partly | Controls listed per requirement in `docs/security/data-protection.md` (section 10); four are not met (F1 to F4): pending writes stored unsealed and left by erasure, plain http not refused, the mode of an existing database file not checked |
+| V14.2.4 | 2 | Controls per protection level are implemented | Partly | Controls listed per requirement in `docs/security/data-protection.md` (section 10); three are not met (F1, F3, F4): pending writes not sealed while they can still be sent, plain http not refused, the mode of an existing database file only warned about |
 | V14.3.1 | 1 | Client storage is cleared after the session | Met | No browser storage is used and pages are `no-store`: `packages/admin-ui/src`, `packages/http-app/src/security.ts` |
 | V14.3.2 | 2 | `Cache-Control: no-store` | Met | `packages/http-app/src/security.ts` |
 | V14.3.3 | 2 | No sensitive data in browser storage | Met | Only session cookies: `packages/http-app/src/panel/http.ts` |

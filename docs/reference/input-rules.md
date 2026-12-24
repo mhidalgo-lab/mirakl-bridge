@@ -56,19 +56,21 @@ or `value_lists`.
 
 ### Date ranges
 
-Dates are ISO 8601; a date-time without a zone is UTC.
+Dates are ISO 8601; a date-time without a zone is UTC. A range that ends before it starts is refused before any request
+(`MB_INPUT_INVALID`, naming both arguments). For that check a `_to` without a time counts as its whole day, so a range
+inside one day passes; `report_what_changed` is stricter, as its row says.
 
 | Tool | Arguments | Rule |
 |---|---|---|
-| `report_what_changed` | `updated_from`, `updated_to` | `updated_from` required, at most 7 days back (one hour more when paging); `updated_to` after `updated_from`; both real dates |
+| `report_what_changed` | `updated_from`, `updated_to` | `updated_from` required, at most 7 days back (one hour more when paging); `updated_to` after `updated_from` (a date alone is its first instant); both real dates |
 | `list_offers` | `updated_from` | at most 30 days back; a real date |
 | `report_import_triage` | `updated_from` | a real date; older than 30 days is **moved up** to 30 days, not refused |
-| `search_orders` | `created_from`, `created_to`, `updated_from`, `updated_to` | **not checked against each other**; sent to Mirakl as given |
-| `list_returns` | `created_from`, `created_to`, `updated_from`, `updated_to` | **not checked against each other**; sent to Mirakl as given |
-| `list_shipments` | `updated_from`, `updated_to` | **not checked against each other**; sent to Mirakl as given |
-| `list_accounting_documents` | `created_from`, `created_to` | **not checked against each other**; a `created_to` without a time covers that whole day |
+| `search_orders` | `created_from`, `created_to`, `updated_from`, `updated_to` | each `_to` not before its `_from` |
+| `list_returns` | `created_from`, `created_to`, `updated_from`, `updated_to` | each `_to` not before its `_from` |
+| `list_shipments` | `updated_from`, `updated_to` | `updated_to` not before `updated_from` |
+| `list_accounting_documents` | `created_from`, `created_to` | `created_to` not before `created_from`; sent as its last second when it has no time |
 
-A range that ends before it starts, on the last four tools, gets whatever Mirakl answers.
+On the last four tools a date in the right format that does not exist (month 13) is not refused here: Mirakl answers it.
 
 ### Write tools (experimental)
 
@@ -111,7 +113,8 @@ The panel runs the same operations. A schema rule answers 400, a rule about stor
 Every body that names another record also refuses an id that does not exist: `instanceId`: no instance has that id;
 `workspaceId`: no workspace has that id; `userId`: no user has that id.
 
-There is one date input in a query, `since` of `GET /audit`, and one in a body, `before`. No admin input is a range.
+There is one date input in a query, `since` of `GET /audit`, and one in a body, `before`. No admin API input is a range.
+The panel's audit viewer and its CSV export take one (`from`, `to`): a `to` date before the `from` date is refused.
 
 ### Rules that depend on who asks
 

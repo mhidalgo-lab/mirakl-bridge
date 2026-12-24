@@ -15,6 +15,7 @@ import {
   limitArg,
   notEnabledNote,
   orderIdsArg,
+  refuseReversedRanges,
   refuseWhenShopScoped,
   resolveConnection,
   where,
@@ -50,6 +51,7 @@ export const listShipments: ToolDefinition = defineTool({
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     refuseWhenShopScoped(conn, 'list_shipments');
+    refuseReversedRanges(args, ['updated']);
     const { cursor, format, limit, ...question } = args;
     const binding = bindingHash({ tool: 'list_shipments', connection: conn.name, ...question });
     const page = cursor === undefined ? { page: undefined, size: limit } : decodeCursor(cursor, binding);
