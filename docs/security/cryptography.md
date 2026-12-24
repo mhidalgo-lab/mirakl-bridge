@@ -281,3 +281,31 @@ key, with the instance name, API address, token URL, credential name, role, auth
 associated data. HMAC-SHA-256 over the canonical JSON of the whole file is verified before its content is read. The
 passphrase has at least 15 characters. PBKDF2 is not memory-hard: whoever holds the file can guess offline, so the
 passphrase's strength is what protects it. A file without a passphrase holds no secret and is not authenticated.
+
+## 14. Key lifecycle
+
+Who does what: the **operator** runs the server and holds its environment; an **owner** or **admin** is a role inside it.
+The periods marked "recommended" are advice to the operator: **the software enforces no rotation period** for those
+items and does not remind anyone. The software does enforce the expiry of what it issues.
+
+| Item | Created | Stored | Rotation or expiry | Revoked | Destroyed | If compromised |
+|---|---|---|---|---|---|---|
+| Master key | operator: `admin key generate`, or `pnpm cf:setup` | environment or Worker secret; `cf:setup` also writes a file the owner moves to a secret manager | recommended at least once a year, and when somebody who could read it leaves: add the new one, `admin key rotate` (the Worker: scheduled), drop the old one (section 1, 2) | by removing it from the environment after the rotation | operator deletes every copy, after the last backup that needs it has expired | rotate the key **and** replace every Mirakl secret; treat old backups as exposed |
+| Data keys | software, one per sealed value | wrapped, beside the value | a new one when the secret is stored or replaced; rotating the master key re-wraps, it does not replace them | with the value | with the row | replace the secret |
+| Derived keys (sign-in state, OAuth request and grace, limit keys) | software, from the master key | memory only | with the master key | with the master key | with the process | rotate the master key |
+| Device tokens | owner, or the person for themselves | SHA-256 only | expire after 90 days by default (1 to 365); rotate by making a new one and revoking the old | the person, an owner or admin; disabling the person; removing the grant or workspace | the row is purged after the audit retention | revoke it; read the audit log for its use |
+| Admin tokens | `admin init` or the setup link, an owner, or an admin for themselves; the local CLI makes one per command | SHA-256 only | 30 days by default (1 to 365); 10 minutes for the local CLI | an owner, or the holder; disabling the holder or making them a member stops it | as device tokens | revoke it; check the audit log for changes made with it |
+| Session cookie and CSRF token | software, at sign-in | SHA-256 of the secret; the CSRF token is derived | idle 30 minutes and 12 hours at most by default | sign-out; the person ("sign out others"); an owner or admin; disabling, demotion, unbinding, erasure | the row is deleted or purged | end the person's sessions |
+| Setup code (first owner) | `pnpm cf:setup`, or `admin setup-code` | SHA-256 and expiry | one hour (`setup-code --ttl-minutes`: 1 to 1440), single use | a new run replaces it | when used or purged | run the setup again; if an owner was created by somebody else, start from an empty database |
+| OAuth codes, access and refresh tokens | software, on approval | SHA-256 only | 5 minutes, 1 hour, 30 days (replaced at each use); the device 90 days | the person, an owner or admin revokes the device; the app at the revocation endpoint; disabling the app | purged after the audit retention | revoke the device or disable the app |
+| Secret of a self-registered app | software, at registration | SHA-256 only | **none**: it does not expire and cannot be replaced | an owner or admin disables the app | only by editing the database (never-approved apps are purged after a day) | disable the app; it registers again |
+| Identity provider client secret (`MB_*_CLIENT_SECRET`) | operator, at the provider | environment or Worker secret | recommended as the provider advises, at least once a year: create a new one there, change the setting, restart (one value at a time) | at the provider | at the provider and in the environment | revoke it at the provider at once, then replace it; end sessions if sign-ins are in doubt |
+| Telemetry header values | operator, at the collector | environment | the collector's policy | at the collector | operator | revoke at the collector |
+| Mirakl credentials (stored and personal) | Mirakl issues them; an owner (or the person, or an admin for them) enters them | sealed | recommended as the marketplace requires, at least once a year: `credential rotate-secret`, or My keys | **in Mirakl**: the software cannot revoke a key; then replace or remove it here | the row is deleted; old values stay in backups | revoke it in Mirakl first, then store a new one |
+| Mirakl keys, pass-through and local stdio mode | the person | the request header; the client's configuration, environment or OS keychain | the person's | in Mirakl | `keychain delete`, or edit the configuration | revoke it in Mirakl |
+| Export passphrase | the person who exports | not stored | per file | not possible: a written file stays openable | delete the file | replace the secrets the file held |
+
+**What the software does not do:** enforce or remind of a rotation period for the master key, Mirakl credentials or
+provider secrets; record when a key was created outside its own database; destroy keys in backups, in the process
+environment or in memory (only the raw bytes of a data key are zeroed); detect a compromise; use a KMS or a hardware
+module.

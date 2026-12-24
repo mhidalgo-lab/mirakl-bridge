@@ -56,5 +56,5 @@ it. It is removed only in a new major. The changelog entry starts with `Deprecat
 - A security problem: [report it privately](https://github.com/mhidalgo-lab/mirakl-bridge/security/advisories/new)
   ([SECURITY.md](../../SECURITY.md)).
 - A bug or a question: an issue on GitHub. This is a volunteer open-source project with no response-time promise,
-  apart from the 7 days in SECURITY.md.
+  apart from those of SECURITY.md (7 days to answer a report, time limits for vulnerable dependencies).
 - Which clients and protocol versions were checked: [compatibility](compatibility.md).

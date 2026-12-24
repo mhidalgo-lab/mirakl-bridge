@@ -20,3 +20,12 @@ Raised by the reviews of the phase, decided the same day:
 | 9 | Are the minimum Node.js version and the telemetry names part of the contract? | No. | ADR-0035 |
 | 10 | Should the domains of a tracking link (`carrier_url`) be limited? | An optional allow-list. Without it, a person's approval decides, as before. | ADR-0036 |
 | 11 | `structuredContent` could hold more rows than the text. | The same cap for both. | ADR-0037 |
+
+Raised by the ASVS follow-ups, decided 2026-12-24:
+
+| # | Question | Decision | Where |
+|---|---|---|---|
+| 12 | How long may a fix for a vulnerable dependency or base image take, from when it is available? | Critical 7 days, high 30, medium 90, low with the next regular update. | P9-14 |
+| 13 | What does re-authentication require of each sign-in provider? | Cloudflare Access must show a recently issued login; GitHub, and Google without a sign-in time, stay as they are and are documented as weaker; an opt-in setting refuses providers that cannot prove it. | P9-11, ADR-0039 |
+| 14 | What does `serve` do with a request that arrived over plain http? | It refuses by default a request that a trusted proxy marks as plain http when the public URL is https. | P9-10, ADR-0038 |
+| 15 | Which tool builds the documentation site? | Astro Starlight replaces VitePress; its page policy allows WebAssembly for the search. This replaces decision 5. | P9-04 |

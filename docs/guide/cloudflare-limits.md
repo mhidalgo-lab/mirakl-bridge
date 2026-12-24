@@ -68,7 +68,9 @@ together, as for reads, the heaviest write call Free allows is 4 requests: 5 + 2
 subrequests (44 and 48 with a quota). `update_offers`, which may make 11, is offered on Paid only. So on Free a write tool that may make more than 4 requests is not offered, and `whoami` names it, like the
 tools above the read budget (`apps/worker/test/plans.test.ts` asserts the arithmetic). Approved writes
 are counted per grant and per server in `limit_windows` (`MB_WRITE_LIMIT_GRANT`, `MB_WRITE_LIMIT_DEPLOYMENT`), and the
-daily purge deletes pending writes 24 hours after they end, one batch a run.
+daily purge deletes pending writes 24 hours after they end, one batch a run. Removing the preview and the request of an
+ended write (ADR-0024) costs no extra query or row: it is part of the statement that ends it. The daily purge does it for
+writes that only expired, in the same batch as its delete (one more row written for each).
 
 ## What holds across isolates
 

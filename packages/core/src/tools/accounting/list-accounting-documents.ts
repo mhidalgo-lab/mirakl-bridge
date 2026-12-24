@@ -11,11 +11,13 @@ import {
   connectionArg,
   cursorArg,
   dateTimeArg,
+  endOfDay,
   formatArg,
   grantedRowsNote,
   keepGrantedRows,
   limitArg,
   operatorOnly,
+  refuseReversedRanges,
   resolveConnection,
   shopIdArg,
   shopNameArg,
@@ -44,10 +46,6 @@ const input = z.object({
   cursor: cursorArg,
   format: formatArg,
 });
-
-/** A date alone means the whole day: send its last second. A full date-time is sent as given. */
-export const endOfDay = (v: string | undefined): string | undefined =>
-  v !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T23:59:59Z` : v;
 
 export const ACCOUNTING_COLUMNS: readonly string[] = [
   'document_id',
@@ -110,6 +108,7 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
       );
     }
     operatorOnly(conn, args, ['shop_id', 'shop_name']);
+    refuseReversedRanges(args, ['created']);
     const shops = await resolveShopFilter(ctx, conn, args, args, args.format, 'one');
     if (shops.kind === 'ambiguous') return shops.output;
     const { cursor, format, limit, ...question } = args;

@@ -11,7 +11,7 @@ import {
 } from '@mirakl-bridge/core';
 import { type AppDeps, auditLogLine, checkInstances } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
-import { openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
+import { looseFileModes, openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
 import { ConfigError } from '../config.ts';
 import { clientAddress, proxyReportsHttp } from './client-address.ts';
 import { dnsCheckedFetch, resolveAll } from './dns-fetch.ts';
@@ -115,6 +115,12 @@ export async function openRuntime(config: ServeConfig, options: OpenOptions): Pr
       );
     }
     const logger = options.logger ?? createLogger({ level: config.logLevel });
+    const loose = looseFileModes(config.database);
+    if (loose.length > 0)
+      logger.warn('database files are open to other users of this host', {
+        files: loose.map((f) => `${f.file} (${f.mode})`),
+        hint: 'They hold sealed secrets and personal data: chmod 600 them, unless a group needs them on purpose.',
+      });
     const deps: AppDeps = {
       storage,
       keyring,

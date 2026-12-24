@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // `serve`: every fail-closed boot path (messages never hold key material) and a running server.
+import { chmodSync, statSync } from 'node:fs';
 import { generateMasterKey } from '@mirakl-bridge/auth';
 import { createLogger } from '@mirakl-bridge/core';
 import { openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
@@ -293,5 +294,22 @@ describe('serve: plain http as a trusted proxy reports it (ADR-0038)', () => {
     const actions = said.filter((l) => l.includes('"msg":"audit"')).map((l) => JSON.parse(l).action);
     expect(actions).toContain('owner.bootstrap');
     expect(actions).toContain('token.create');
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('serve: database file modes (P9-14, finding F4)', () => {
+  it('warns about a database others can read, leaves the mode alone and starts', async () => {
+    const s = make();
+    await seed(s.env);
+    const path = s.env['MB_DATABASE'] as string;
+    const warned = () => lines.filter((l) => l.includes('open to other users'));
+    lines.length = 0;
+    handles.push(await startServe(await serveEnv(s), { logger }));
+    expect(warned()).toEqual([]);
+    chmodSync(path, 0o644);
+    handles.push(await startServe(await serveEnv(s), { logger }));
+    expect(warned()).toHaveLength(1);
+    expect(warned()[0]).toContain('(0644)');
+    expect(statSync(path).mode & 0o777).toBe(0o644);
   });
 });

@@ -32,7 +32,7 @@ export async function createUser(
 /**
  * Renames, changes the role of, disables or enables a person. Only an owner touches an admin or an owner, or makes
  * someone one; with `refuseOwnRoleChange` (the panel) nobody changes their own role; the last enabled owner stays (decided inside the update statement, so two
- * demotions at once cannot both pass). A role change, a demotion or a disable ends the person's sessions in that batch.
+ * demotions at once cannot both pass). A demotion or a disable ends the person's sessions in that batch.
  */
 export async function updateUser(
   ctx: OpContext,

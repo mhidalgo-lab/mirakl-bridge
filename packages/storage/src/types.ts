@@ -485,7 +485,10 @@ export type PendingClaim = 'claimed' | 'not_approved' | 'mismatch' | 'expired';
  * in the same batch and only when the change applies; a failing audit insert rolls the batch back.
  */
 export interface PendingWriteStore {
-  /** Inserts the pending write while the person holds fewer than `maxPending` live ones (`conflict`, `pending-cap`). */
+  /**
+   * Inserts the pending write while the person holds fewer than `maxPending` live ones (`conflict`, `pending-cap`) and
+   * the grant is theirs and the token is neither revoked nor expired (`conflict`, `access-ended`).
+   */
   create(
     input: NewPendingWrite,
     now: number,

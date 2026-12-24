@@ -78,7 +78,8 @@ export MB_MASTER_KEY="$(mirakl-bridge admin key generate)"
 ```
 
 The database file is created readable by its owner only (mode 0600). Run the server as a dedicated user and keep the
-directory private.
+directory private. An existing file keeps its mode: when users other than the owner can read or write it, or its `-wal`
+or `-shm` file, the server and the local `admin` commands log a warning and change nothing (not on Windows).
 
 ## 2. First owner
 

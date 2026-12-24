@@ -19,6 +19,7 @@ import {
   orderIdsArg,
   orderStatesArg,
   productSkusArg,
+  refuseReversedRanges,
   resolveConnection,
   shopIdsArg,
   shopNameArg,
@@ -61,6 +62,7 @@ export const searchOrders: ToolDefinition = defineTool({
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['commercial_ids', 'shop_ids', 'shop_name', 'product_skus']);
+    refuseReversedRanges(args, ['created', 'updated']);
     const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
     if (shops.kind === 'ambiguous') return shops.output;
     const { cursor, format, limit, ...question } = args;

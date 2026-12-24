@@ -193,7 +193,7 @@ describe('audit viewer', () => {
       ['error=a%20b', 'Use letters, digits'],
       ['range=forever', 'Choose one of the listed values.'],
       ['from=2026-02-30', 'Use a date like'],
-      ['from=2026-12-02&to=2026-12-01', 'The end must be after the start.'],
+      ['from=2026-12-02&to=2026-12-01', 'The &quot;To&quot; date is before the &quot;From&quot; date.'],
       ['from=2020-01-01', 'Choose at most 400 days.'],
       [`kind=${'x'.repeat(201)}`, 'Use at most 200 characters.'],
       [`action=${'a'.repeat(300)}`, 'Use at most 200 characters.'],
