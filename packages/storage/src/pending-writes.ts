@@ -24,6 +24,14 @@ import {
 export const DAY_MS: number = 24 * 60 * 60_000;
 /** A write that ended (or expired) this long ago is deleted. */
 export const ENDED_RETENTION_MS: number = DAY_MS;
+/**
+ * The SET clause that removes the preview and the request of a pending write (ADR-0024): the only columns that hold
+ * text from the marketplace or from the agent. Applied as soon as a write is declined or done, by the purge once it
+ * expired, and by erasure to one that is being sent. What stays (ids, tool, operation, fingerprint, targets, state and
+ * outcome) is what the audit, the one-attempt rule and a later call with the approval id need.
+ */
+export const CLEAR_TEXT =
+  "summary = '', changes_json = '[]', confirmations_json = '[]', notes_json = '[]', request_json = 'null'";
 /** The workspace, grant and token of a pending write still allow writes (ADR-0024); the token is live. One parameter: now. */
 const STILL_WRITABLE = ` AND EXISTS (SELECT 1 FROM workspaces w, grants gr, tokens t
   WHERE w.id = pending_writes.workspace_id AND w.writes = 1 AND w.writes_experimental = 1
@@ -147,17 +155,29 @@ export function createPendingWriteStore(deps: PendingWriteDeps): PendingWriteSto
         sql: `(SELECT COUNT(*) FROM pending_writes WHERE user_id = ? AND status = 'pending' AND expires_at > ?) < ?`,
         params: [input.userId, now, opts.maxPending],
       };
+      // The proposer must still be allowed in: an erasure or a revocation can land while its request is running.
+      const access: Guard = {
+        sql: `EXISTS (SELECT 1 FROM grants gr, tokens t
+          WHERE gr.id = ? AND gr.user_id = ? AND gr.workspace_id = ?
+          AND t.id = ? AND t.user_id = ? AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?))`,
+        params: [input.grantId, input.userId, input.workspaceId, input.tokenId, input.userId, now],
+      };
+      const guard: Guard = { sql: `${cap.sql} AND ${access.sql}`, params: [...cap.params, ...access.params] };
       const [res] = await write(
         [
           {
             sql: `INSERT INTO pending_writes (id, user_id, token_id, workspace_id, grant_id, tool, connection, operation, fingerprint, summary, changes_json, confirmations_json, notes_json, targets_json, request_json, status, created_at, expires_at)
-              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ? WHERE ${cap.sql}`,
-            params: [...values, ...cap.params],
+              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ? WHERE ${guard.sql}`,
+            params: [...values, ...guard.params],
           },
         ],
-        { audit: opts.audit, guard: cap },
+        { audit: opts.audit, guard },
       );
-      if (!res?.changes) throw new StorageError('conflict', 'pending-cap');
+      if (!res?.changes) {
+        // Asked only after a refusal, to say which of the two it was.
+        const [row] = await driver.all({ sql: `SELECT ${access.sql} AS allowed`, params: access.params });
+        throw new StorageError('conflict', Number(row?.['allowed']) === 1 ? 'pending-cap' : 'access-ended');
+      }
       return (await read(input.id, { userId: input.userId })) as PendingWriteRecord;
     },
 
@@ -179,7 +199,7 @@ export function createPendingWriteStore(deps: PendingWriteDeps): PendingWriteSto
       if (decision === 'decline') {
         const res = await run([
           {
-            sql: `UPDATE pending_writes SET status = 'declined', ended_at = ? WHERE ${g.sql} AND status = 'pending'`,
+            sql: `UPDATE pending_writes SET status = 'declined', ended_at = ?, ${CLEAR_TEXT} WHERE ${g.sql} AND status = 'pending'`,
             params: [now, ...g.params],
           },
           ...(opts?.audit ? [auditStatement(opts.audit, PREVIOUS_APPLIED)] : []),
@@ -240,7 +260,7 @@ export function createPendingWriteStore(deps: PendingWriteDeps): PendingWriteSto
       const g = owned(id, scope);
       const res = await run([
         {
-          sql: `UPDATE pending_writes SET status = 'done', outcome = ?, error_code = ?, ended_at = ?
+          sql: `UPDATE pending_writes SET status = 'done', outcome = ?, error_code = ?, ended_at = ?, ${CLEAR_TEXT}
             WHERE ${g.sql} AND status = 'executing'`,
           params: [outcome, errorCode, now, ...g.params],
         },
@@ -251,7 +271,14 @@ export function createPendingWriteStore(deps: PendingWriteDeps): PendingWriteSto
 
     async purge(now, max) {
       if (!Number.isSafeInteger(max) || max < 1) invalid('pendingWrites.purge max');
-      const [res] = await run([
+      const [, res] = await run([
+        // Expiry is not an event, so nothing else clears a write nobody answered or sent. Every one, not a batch:
+        // there are only as many as were proposed since the last run.
+        {
+          sql: `UPDATE pending_writes SET ${CLEAR_TEXT}
+            WHERE ended_at IS NULL AND expires_at <= ? AND request_json <> 'null'`,
+          params: [now],
+        },
         {
           sql: `DELETE FROM pending_writes WHERE id IN (
             SELECT id FROM pending_writes

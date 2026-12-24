@@ -13,7 +13,6 @@ same change works once it is on `main`.
 
 | Criterion | Level | What is missing | Who |
 |---|---|---|---|
-| `documentation_interface` | MUST | The admin HTTP API has no reference. P9-14. | Task |
 | `know_secure_design`, `know_common_errors` | MUST | A statement about the maintainer: only the maintainer can attest it. | Owner |
 
 Private vulnerability reporting was off when this was first checked. The owner turned it on the same day
@@ -37,7 +36,7 @@ it.
 | `floss_license_osi` | Met | `B/LICENSE` |
 | `license_location` | Met | `B/LICENSE`, `B/NOTICE` |
 | `documentation_basics` | Met | `B/docs/guide/quickstart-local.md`, `B/docs/guide/self-hosting.md` |
-| `documentation_interface` | Unmet: tools, configuration and CLI are documented; the admin HTTP API is not | `B/docs/reference/tools.md`, `B/docs/guide/configuration.md` |
+| `documentation_interface` | Met: tools, configuration, CLI and the admin HTTP API | `B/docs/reference/tools.md`, `B/docs/guide/configuration.md`, `B/docs/reference/admin-api.md` |
 | `sites_https` | Met | GitHub, npm and `ghcr.io` are https only |
 | `discussion` | Met: GitHub issues and pull requests | `R/issues` |
 | `english` | Met | `B/README.md` |

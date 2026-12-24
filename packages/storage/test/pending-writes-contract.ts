@@ -255,6 +255,33 @@ export function describePendingWritesContract(name: string, make: () => Promise<
       });
     });
 
+    describe('a proposer who lost access while the call ran (P9-14)', () => {
+      const refused = async (w: W, n: number) => {
+        const before = (await rows()).length;
+        await expect(propose(w, n)).rejects.toMatchObject({ code: 'conflict', message: 'access-ended' });
+        expect(await s.pendingWrites.get(pid(n), w.scope)).toBeUndefined();
+        expect((await rows()).length).toBe(before); // no proposal row either
+      };
+
+      it('stores nothing for a person erased meanwhile', async () => {
+        const w = await world();
+        await s.users.create({ name: 'Root', email: 'root@harbor.test', role: 'owner' }, T0);
+        await s.users.erase(w.ada.id, T0);
+        await refused(w, 1);
+      });
+
+      it('stores nothing with a revoked token or a removed grant', async () => {
+        const w = await world();
+        await s.tokens.revoke(w.tok.id, T0);
+        await refused(w, 1);
+        await propose(w, 2, { tokenId: w.tok2.id });
+        await s.grants.delete(w.grant.id, T0);
+        await expect(propose(w, 3, { tokenId: w.tok2.id })).rejects.toMatchObject({
+          message: 'access-ended',
+        });
+      });
+    });
+
     describe('decide', () => {
       it('approves once, charges both windows and writes the audit row', async () => {
         const w = await world();
@@ -480,6 +507,115 @@ export function describePendingWritesContract(name: string, make: () => Promise<
         expect(await fin('ok')).toBe(false);
         const outcomes = (await rows()).filter((r) => r.action === 'write.outcome');
         expect(outcomes.map((r) => [r.outcome])).toEqual([['unknown']]);
+      });
+    });
+
+    describe('the text of an ended write (P9-14, finding F1)', () => {
+      const cleared = { summary: '', changes: [], confirmations: [], notes: [], request: null };
+      const kept = { tool: 'confirm_order_shipment', fingerprint: 'f'.repeat(64), targets: ['HL-1'] };
+
+      it('goes in the step that declines it', async () => {
+        const w = await world();
+        await propose(w, 1);
+        await s.pendingWrites.decide(pid(1), w.scope, 'decline', 'panel', T0 + MIN, limits(w));
+        expect(await s.pendingWrites.get(pid(1), w.scope)).toMatchObject({
+          ...cleared,
+          ...kept,
+          status: 'declined',
+        });
+      });
+
+      it.each(['ok', 'error', 'unknown'] as const)(
+        'stays while it is approved or being sent, and goes with the outcome %s',
+        async (outcome) => {
+          const w = await world();
+          await propose(w, 1);
+          await approve(w, 1);
+          await s.pendingWrites.claim(pid(1), w.scope, 'f'.repeat(64), T0 + 2 * MIN, {
+            audit: wrote('write.intent'),
+          });
+          expect((await s.pendingWrites.get(pid(1), w.scope))?.summary).not.toBe('');
+          await s.pendingWrites.finish(pid(1), w.scope, outcome, null, T0 + 3 * MIN);
+          expect(await s.pendingWrites.get(pid(1), w.scope)).toMatchObject({
+            ...cleared,
+            ...kept,
+            status: 'done',
+            outcome,
+          });
+        },
+      );
+
+      it('goes with the purge once it expired, whatever its state, and not before', async () => {
+        const w = await world();
+        await propose(w, 1); // never decided
+        await propose(w, 2); // approved, never sent
+        await approve(w, 2);
+        await s.pendingWrites.purge(T0 + 10 * MIN - 1, 1);
+        expect((await s.pendingWrites.get(pid(1), w.scope))?.summary).not.toBe('');
+        // Every expired one goes, also when the batch of rows to delete is smaller.
+        expect(await s.pendingWrites.purge(T0 + 10 * MIN, 1)).toBe(0);
+        for (const n of [1, 2])
+          expect(await s.pendingWrites.get(pid(n), w.scope)).toMatchObject({ ...cleared, ...kept });
+      });
+    });
+
+    describe('erasing the person (P9-14, finding F2)', () => {
+      it('deletes their pending writes, and keeps one being sent without its text until its outcome', async () => {
+        const w = await world();
+        await s.users.create({ name: 'Root', email: 'root@harbor.test', role: 'owner' }, T0);
+        await propose(w, 1); // waiting
+        await propose(w, 2); // declined
+        await s.pendingWrites.decide(pid(2), w.scope, 'decline', 'panel', T0 + MIN, limits(w));
+        await propose(w, 3); // being sent
+        await approve(w, 3);
+        await s.pendingWrites.claim(pid(3), w.scope, 'f'.repeat(64), T0 + 2 * MIN, {
+          audit: wrote('write.intent'),
+        });
+        const bobsGrant = await s.grants.create(
+          {
+            workspaceId: w.ws.id,
+            userId: w.bob.id,
+            groups: ['orders'],
+            customerData: false,
+            accounting: false,
+            writes: true,
+          },
+          T0,
+        );
+        const bobsToken = await s.tokens.create(
+          {
+            kind: 'device',
+            userId: w.bob.id,
+            workspaceId: w.ws.id,
+            name: 'desk',
+            hash: hex(3),
+            writes: true,
+          },
+          T0,
+        );
+        const bobs = { userId: w.bob.id, grantId: bobsGrant.id, tokenId: bobsToken.id };
+        await s.pendingWrites.create(input(w, 4, bobs), T0, {
+          maxPending: 50,
+          audit: wrote('write.proposed'),
+        });
+
+        await s.users.erase(w.ada.id, T0 + 3 * MIN);
+
+        for (const n of [1, 2]) expect(await s.pendingWrites.get(pid(n), w.scope)).toBeUndefined();
+        expect(await s.pendingWrites.get(pid(3), w.scope)).toMatchObject({
+          status: 'executing',
+          summary: '',
+          changes: [],
+          notes: [],
+          request: null,
+        });
+        expect((await s.pendingWrites.get(pid(4), { userId: w.bob.id }))?.summary).not.toBe('');
+        expect(
+          await s.pendingWrites.finish(pid(3), w.scope, 'ok', null, T0 + 4 * MIN, {
+            audit: wrote('write.outcome'),
+          }),
+        ).toBe(true);
+        expect((await rows()).filter((r) => r.action === 'write.outcome')).toHaveLength(1);
       });
     });
 
