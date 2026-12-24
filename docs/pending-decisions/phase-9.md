@@ -15,7 +15,7 @@ Raised by the reviews of the phase, decided the same day:
 |---|---|---|---|
 | 5 | The stable VitePress needs a Vite version with security advisories: may the site pin a pre-release? | Yes, an exact version. It only builds the site. | P9-04 |
 | 6 | Private vulnerability reporting was off, although SECURITY.md names it. | Turned on. | SECURITY.md |
-| 7 | `main` has no protection. | A ruleset: no force push or deletion, a pull request with 0 approvals, the CI and Security checks. Admins may bypass on a pull request. Active since 2026-12-23. | P9-06 |
+| 7 | `main` has no protection. | A ruleset: no force push or deletion, a pull request with 0 approvals, the CI and Security checks. Admins may bypass on a pull request. Active since 2026-12-23. Changed 2026-12-24: the macOS job is not required and does not run on pull requests, because its runners are scarce; it runs on `main`, weekly and by hand. | P9-06 |
 | 8 | May a security fix, or an API that Mirakl removes, break the contract before a new major version? | Yes, as narrow as possible, with an ADR and a clear changelog entry. | ADR-0035 |
 | 9 | Are the minimum Node.js version and the telemetry names part of the contract? | No. | ADR-0035 |
 | 10 | Should the domains of a tracking link (`carrier_url`) be limited? | An optional allow-list. Without it, a person's approval decides, as before. | ADR-0036 |

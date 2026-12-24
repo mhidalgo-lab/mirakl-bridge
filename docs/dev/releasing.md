@@ -10,6 +10,7 @@ pinned by commit; Renovate updates the pin). Nothing is published until the repo
 Changes that users would notice carry a changeset (`pnpm changeset`). Then a release takes three actions:
 
 1. **Merge the version PR** (`chore(release): version packages`). It opens by itself while changesets wait on `main`.
+   First check that CI is green on the newest commit of `main`: macOS runs there and not on pull requests.
 2. **Approve the `release` environment** on the *Release* run that the merge started. By then the package and the image
    are built, tested and scanned.
 3. **Approve the staged version on npmjs.com** with 2FA. The run waits for it, up to an hour.
