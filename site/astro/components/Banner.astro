@@ -1,0 +1,12 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+import manifest from '../../.build/nav.json';
+import { GITHUB } from '../../src/paths.ts';
+
+const { version, releaseRef } = manifest;
+---
+
+<div class="mb-banner" data-pagefind-ignore>
+  Built from <code>main</code>: these docs may be ahead of the release. See{' '}
+  <a href={`${GITHUB}/tree/${releaseRef}/docs`}>the docs of {version}</a>.
+</div>

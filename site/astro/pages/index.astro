@@ -1,0 +1,52 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+// The landing page. It is ours, not a page of docs/.
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { pageUrl } from '../../src/markdown.ts';
+
+const at = (page: string) => pageUrl(`${page}.md`);
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'mirakl-bridge documentation',
+    template: 'splash',
+    editUrl: false,
+    hero: {
+      tagline:
+        'An unofficial MCP server that lets AI assistants read a Mirakl marketplace. Read-only by default. Run it on your machine or host it for a team.',
+      actions: [
+        { text: 'Quick start', link: at('guide/quickstart-local'), icon: 'right-arrow' },
+        { text: 'Self-host a server', link: at('guide/self-hosting'), variant: 'minimal' },
+      ],
+    },
+  }}
+>
+  <CardGrid>
+    <Card title="Get started" icon="rocket">
+      <a href={at('guide/quickstart-local')}>Run it locally</a>, connect your
+      <a href={at('guide/clients')}>MCP client</a> and see the
+      <a href={at('guide/configuration')}>configuration</a>.
+    </Card>
+    <Card title="Host it for a team" icon="setting">
+      <a href={at('guide/self-hosting')}>Self-hosting</a>,
+      <a href={at('guide/cloudflare')}>Cloudflare Workers</a>, the
+      <a href={at('guide/admin-panel')}>admin panel</a> and <a href={at('guide/oauth')}>OAuth</a>.
+    </Card>
+    <Card title="Security" icon="approve-check-circle">
+      The <a href={at('security/index')}>security overview</a>, the <a href={at('THREAT_MODEL')}>threat model</a> and
+      how to <a href={at('guide/verify-release')}>verify a release</a>.
+    </Card>
+    <Card title="Reference" icon="open-book">
+      Every <a href={at('tools/index')}>tool</a> and <a href={at('cli/index')}>command</a>,
+      <a href={at('reference/compatibility')}>compatibility</a> and the
+      <a href={at('adr/index')}>decisions</a>.
+    </Card>
+  </CardGrid>
+  <p>
+    mirakl-bridge is an independent open-source project. It is not affiliated with, endorsed by or supported by Mirakl.
+    See the <a href="https://github.com/mhidalgo-lab/mirakl-bridge/blob/main/NOTICE">notice</a>. Writes are experimental
+    and <a href={`${at('guide/configuration')}#writes-experimental`}>off by default</a>.
+  </p>
+</StarlightPage>

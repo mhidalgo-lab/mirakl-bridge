@@ -1,0 +1,9 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+// The title is the first heading of the file, so a link to its anchor on GitHub works here too.
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+import { githubSlug } from '../../src/markdown.ts';
+---
+
+<span id={githubSlug(Astro.locals.starlightRoute.entry.data.title)}></span>
+<Default />

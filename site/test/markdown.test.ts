@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { githubSlug, type LinkContext, mapLinks, siteLink, stripComments } from '../src/markdown.ts';
-import { selectDocs } from '../src/nav.ts';
+import {
+  githubSlug,
+  type LinkContext,
+  mapLinks,
+  siteLink,
+  splitTitle,
+  stripComments,
+} from '../src/markdown.ts';
+import { type Group, selectDocs, sidebar } from '../src/nav.ts';
 
 const files = new Set([
   'docs/guide/a.md',
@@ -19,14 +26,15 @@ const context: LinkContext = {
 
 describe('links of a page', () => {
   it('points at the page when the target is one, else at GitHub, and refuses a missing target', () => {
-    expect(siteLink('b.md#x', context)).toBe('./b.md#x');
+    expect(siteLink('b.md#x', context)).toBe('/mirakl-bridge/guide/b.html#x');
     expect(siteLink('../dev/testing.md', context)).toBe(
       'https://github.test/r/blob/main/docs/dev/testing.md',
     );
     expect(siteLink('../../packages/core/src/a.ts', context)).toBe(
       'https://github.test/r/blob/main/packages/core/src/a.ts',
     );
-    expect(siteLink('../reference/tools.md#get_order', context)).toBe('../tools/get_order.md');
+    expect(siteLink('../reference/tools.md#get_order', context)).toBe('/mirakl-bridge/tools/get_order.html');
+    expect(siteLink('../reference/tools.md', context)).toBe('/mirakl-bridge/tools.html');
     expect(siteLink('https://example.com/a', context)).toBe('https://example.com/a');
     expect(() => siteLink('nope.md', context)).toThrow('points at nothing');
     expect(() => siteLink('../../../outside.md', context)).toThrow('points at nothing');
@@ -39,6 +47,13 @@ describe('links of a page', () => {
     );
     expect(stripComments(`a <!-- b --> c\n<!--\nd\n-->\n${markdown}`)).toContain('<!-- kept -->');
     expect(stripComments('a <!-- b --> c\n<!--\nd\n--> e')).toBe('a  c\n\n\n e');
+  });
+
+  it('takes the title out of the text, and only the title', () => {
+    expect(splitTitle('\n# A `b`\n\ntext\n```\n# c\n```', 'x')).toEqual({
+      title: 'A b',
+      body: 'text\n```\n# c\n```',
+    });
   });
 
   it('gives a heading the anchor GitHub gives it', () => {
@@ -68,5 +83,37 @@ describe('navigation', () => {
       ['security', 'THREAT_MODEL.md'],
     ]);
     expect(() => selectDocs(['docs/runbooks/a.md'])).toThrow("is not part of the site's navigation");
+  });
+});
+
+describe('sidebar', () => {
+  const page = (path: string, folder: string, title = path) => ({ page: `${path}.md`, folder, title });
+  const built = sidebar(
+    [
+      page('adr/0040-new', 'adr', 'ADR-0040: Something new (Phase 9)'),
+      page('adr/index', 'adr', 'Architecture decision records'),
+      page('guide/a-new-guide', 'guide', 'A new guide'),
+      page('guide/quickstart-local', 'guide', 'Quick start (local)'),
+      page('guide/index', 'guide', 'Guides'),
+      page('reference/admin-api', 'reference', 'Admin API'),
+      page('security/index', 'security', 'Security'),
+      page('NEW', '', 'New'),
+    ],
+    { Tools: [{ label: 'All tools', link: '/tools' }] },
+  );
+  const group = (label: string) => built.find((g) => g.label === label) as Group;
+  const items = (label: string) => group(label).items.map((i) => i.label);
+
+  it('places a page it knows, and takes a new one into the group of its folder by itself', () => {
+    expect(items('Get started')).toEqual(['Quick start', 'A new guide']);
+    expect(items('Access and security')).toEqual(['Security overview']);
+    expect(items('Reference')).toEqual(['Admin API']);
+    expect(items('Design')).toEqual(['New']);
+    expect(items('Decisions')).toEqual(['All decisions', '0040 Something new']);
+    expect(items('Tools')).toEqual(['All tools']);
+  });
+
+  it('closes the long lists only', () => {
+    expect(built.filter((g) => g.collapsed).map((g) => g.label)).toEqual(['Security records', 'Decisions']);
   });
 });

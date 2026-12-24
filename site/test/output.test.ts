@@ -1,41 +1,58 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { createMarkdownRenderer } from 'vitepress';
 import { describe, expect, it } from 'vitest';
 import { CORE_TOOLS, type ToolDefinition } from '../../packages/core/src/index.ts';
 import { renderToolBody } from '../../scripts/tool-render.ts';
 import { parseCommands } from '../src/cli.ts';
 import { hashOf, withPolicy } from '../src/csp.ts';
 import { brokenLinks, parsePage } from '../src/links.ts';
-import { MARKDOWN } from '../src/render.ts';
+import { nameSearchButton } from '../src/theme-fixes.ts';
+import { render } from './render.ts';
 
 describe('text of a tool', () => {
-  it('is shown, never parsed as HTML or as a template', async () => {
+  it('is shown, never parsed as HTML or as a directive', async () => {
     const hostile: ToolDefinition = {
       ...(CORE_TOOLS[0] as ToolDefinition),
       description:
-        'a <img src=x onerror=alert(1)> </div> <script>x</script> {{ 7 * 7 }} <untrusted-data> {.cls}',
+        'a <img src=x onerror=alert(1)> </div> <script>x</script> {{ 7 * 7 }} {7 * 7} <untrusted-data> {.cls}' +
+        '\n\n:::danger[x]\ny <b>z</b>\n:::\n\n<div onclick=alert(1)>\n\nimport x from "y" :abbr[t]{title=u} ::leaf',
     };
-    const md = await createMarkdownRenderer(process.cwd(), MARKDOWN, '/');
-    const html = await md.renderAsync(renderToolBody(hostile).join('\n'), {});
-    expect(html).not.toMatch(/<(img|script|untrusted-data)\b/);
-    expect(html).toContain('&lt;untrusted-data&gt; {.cls}');
-    expect(html.match(/<\/div>/g)).toHaveLength(1);
-    expect(html.startsWith('<div v-pre>')).toBe(true);
-    expect(html.trimEnd().endsWith('</div>')).toBe(true);
+    const { code } = await render(renderToolBody(hostile).join('\n'));
+    expect(code).not.toMatch(/<(img|script|untrusted-data|div|b|aside|abbr)\b/i);
+    expect(code).not.toContain('</div>');
+    for (const shown of [
+      '&#x3C;untrusted-data>',
+      '{.cls}',
+      '{7 * 7}',
+      ':::danger[x]',
+      ':abbr[t]{title=u}',
+      '::leaf',
+    ])
+      expect(code).toContain(shown);
   });
 });
 
 describe('policy of a page', () => {
-  it('allows the inline scripts by hash and comes before them', () => {
-    const html =
-      '<head><meta charset="utf-8"><script id="s">a()</script><script src="/x.js"></script></head>';
+  it('allows the inline scripts by hash and WebAssembly, and comes before them', () => {
+    const html = '<head><meta charset="utf-8"/><script>a()</script><script src="/x.js"></script></head>';
     const known = { s: hashOf('a()') };
     const out = withPolicy(html, known);
     expect(out.indexOf('Content-Security-Policy')).toBeLessThan(out.indexOf('<script'));
-    expect(out).toContain(`script-src 'self' ${hashOf('a()')};`);
-    expect(out).not.toMatch(/script-src[^;]*unsafe/);
+    expect(out).toContain(`script-src 'self' 'wasm-unsafe-eval' ${hashOf('a()')};`);
+    expect(out).not.toMatch(/script-src[^;]*'unsafe-(eval|inline)'/);
     expect(() => withPolicy('<head></head>', known)).toThrow('nowhere to put the policy');
+  });
+});
+
+describe('search button', () => {
+  const button =
+    '<button data-open-modal disabled aria-label="Search"><span>Search</span><kbd><kbd>Ctrl</kbd><kbd>K</kbd></kbd></button>';
+
+  it('is named as it reads, and a theme that writes it otherwise stops the build', () => {
+    expect(nameSearchButton(`<p></p>${button}`)).toBe(
+      '<p></p><button data-open-modal disabled aria-label="Search Ctrl K"><span>Search</span> <kbd><kbd>Ctrl</kbd> <kbd>K</kbd></kbd></button>',
+    );
+    expect(() => nameSearchButton('<button data-open-modal></button>')).toThrow('changed');
   });
 });
 

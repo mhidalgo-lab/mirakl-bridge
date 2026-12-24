@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Reports external links that do not answer. Never fails: other sites go down, refuse robots and limit requests.
-import { readPages } from './links.ts';
-import { GITHUB } from './paths.ts';
+import { OURS, readPages } from './links.ts';
 
 const urls = [
   ...new Set(
     readPages()
       .flatMap((p) => p.links)
-      .filter(
-        (l) =>
-          /^https?:\/\//.test(l) &&
-          !l.startsWith(`${GITHUB}/blob/main/`) &&
-          !l.startsWith(`${GITHUB}/tree/main/`),
-      )
+      .filter((l) => /^https?:\/\//.test(l) && !OURS.some((p) => l.startsWith(p)))
       .map((l) => l.split('#')[0] as string)
       // Addresses of examples, not of real sites.
       .filter((l) => !/[<>]|localhost|127\.0\.0\.1|example\.(com|org|net)|\.example\b/.test(l)),

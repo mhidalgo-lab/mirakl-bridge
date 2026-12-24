@@ -4,14 +4,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createMarkdownRenderer } from 'vitepress';
 import { afterAll, describe, expect, it } from 'vitest';
-import { sidebarHtml } from '../src/content.ts';
+import { withFrontMatter } from '../src/content.ts';
 import { hashOf, inlineScriptHashes, KNOWN_SCRIPTS } from '../src/csp.ts';
 import { brokenLinks, parsePage } from '../src/links.ts';
-import { refuseFrontMatter, stripComments, titleOf } from '../src/markdown.ts';
+import { githubSlug, refuseFrontMatter, stripComments, titleOf } from '../src/markdown.ts';
 import { release, toolState } from '../src/release.ts';
-import { MARKDOWN } from '../src/render.ts';
+import { render } from './render.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'mb-site-test-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -28,24 +27,52 @@ describe('the tag matching of the checks', () => {
 });
 
 describe('titles', () => {
-  it('reach the sidebar as text, shown in full', () => {
-    const text = titleOf('# Using `<url>` & "quotes"', 'x');
-    const [group] = sidebarHtml([{ text: 'Guides', collapsed: false, items: [{ text, link: '/a' }] }]);
-    expect(group?.items[0]?.text).toBe('Using &lt;url&gt; &amp; &quot;quotes&quot;');
+  it('are data in the front matter, and the theme writes the title element as text', () => {
+    const text = titleOf('# Using `<url>` & "quotes" </title>', 'x');
+    const [, title = ''] = /\ntitle: (.*)\n/.exec(withFrontMatter({ title: text }, 'b')) ?? [];
+    expect(JSON.parse(title)).toBe('Using <url> & "quotes" </title>');
+    // The theme's own Head writes it as HTML.
+    const head = readFileSync(new URL('../astro/components/Head.astro', import.meta.url), 'utf8');
+    expect(head).toContain('<title>{content}</title>');
+    expect(readFileSync(new URL('../astro.config.ts', import.meta.url), 'utf8')).toContain(
+      "Head: component('Head')",
+    );
   });
 
-  it('cannot bring a script: only the two known inline scripts are accepted', () => {
-    const known = { 'check-mac-os': hashOf('mac()') };
-    expect(inlineScriptHashes('<script id="check-mac-os">mac()</script>', known)).toEqual([hashOf('mac()')]);
+  it('cannot bring a script: only the known inline scripts are accepted', () => {
+    const known = { mac: hashOf('mac()') };
+    expect(inlineScriptHashes('<script aria-hidden="true">mac()</script>', known)).toEqual([hashOf('mac()')]);
     for (const html of [
       '<li><script>steal()</script></li>',
       '<SCRIPT>steal()</SCRIPT>',
       '<script>steal()</script\t\n bar>',
-      '<script id="check-mac-os">steal()</script>',
+      '<script id="mac">steal()</script>',
       '<SCRIPT data-src="x">steal()</SCRIPT >',
     ])
-      expect(() => inlineScriptHashes(html, known)).toThrow('not VitePress');
-    expect(Object.keys(KNOWN_SCRIPTS)).toEqual(['check-dark-mode', 'check-mac-os']);
+      expect(() => inlineScriptHashes(html, known)).toThrow("not the theme's");
+    for (const hash of Object.values(KNOWN_SCRIPTS)) expect(hash).toMatch(/^'sha256-[A-Za-z0-9+/]{43}='$/);
+  });
+});
+
+describe('heading anchors', () => {
+  it('are those GitHub gives, which the link check of the repository files uses too', async () => {
+    const headings = [
+      '11. TLS and reverse proxy',
+      'MB_URL / a  b',
+      'Trailing -',
+      'A `b`',
+      'A b',
+      'Über ünd (x)',
+    ];
+    const { metadata } = await render(headings.map((h) => `## ${h}`).join('\n\n'), { title: 'A b' });
+    expect(metadata.headings.map((h) => h.slug)).toEqual([
+      '11-tls-and-reverse-proxy',
+      'mb_url--a--b',
+      'trailing--',
+      'a-b-1',
+      'a-b-2',
+      githubSlug('Über ünd (x)'),
+    ]);
   });
 });
 
@@ -81,25 +108,28 @@ describe('front matter of a document', () => {
 describe('include directives', () => {
   it('never read a file, in text, in a fence or reassembled by the comment stripping', async () => {
     writeFileSync(join(dir, 'secret.txt'), 'TOP-SECRET-VALUE\n');
+    const secret = join(dir, 'secret.txt');
     const markdown = stripComments(
       [
-        '<!-<!-- -->-@include: ./secret.txt-->',
+        `<!-<!-- -->-@include: ${secret}-->`,
         '',
         '```md',
-        '<!--@include: ./secret.txt-->',
+        `<!--@include: ${secret}-->`,
         '```',
         '',
-        '<<< ./secret.txt',
+        `<<< ${secret}`,
         '',
-        '```md',
-        '<<< ./secret.txt',
-        '```',
+        `::include{file="${secret}"}`,
+        '',
+        `import x from '${secret}?raw'`,
+        '',
+        '{x}',
       ].join('\n'),
     );
-    const md = await createMarkdownRenderer(dir, MARKDOWN, '/');
-    const html = await md.renderAsync(markdown, { path: join(dir, 'a.md'), relativePath: 'a.md' });
-    expect(html).not.toContain('TOP-SECRET-VALUE');
-    expect(html).toContain('@include');
+    const { code } = await render(markdown);
+    expect(code).not.toContain('TOP-SECRET-VALUE');
+    expect(code).toContain('@include');
+    expect(code).toContain('{x}');
   });
 });
 

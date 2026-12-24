@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { headingAnchors } from './markdown.ts';
 import { BASE, DIST, GITHUB, REPO } from './paths.ts';
 
+/** Links to files of this repository, checked against the checkout: showing, listing and editing. */
+export const OURS: readonly string[] = ['blob', 'tree', 'edit'].map((kind) => `${GITHUB}/${kind}/main/`);
+
 export interface Page {
   readonly path: string;
   readonly links: readonly string[];
@@ -88,7 +91,7 @@ export function brokenLinks(
         broken.push(`${page.path}: ${resource} (loaded from another origin)`);
     for (const link of page.links) {
       const bad = (why: string) => broken.push(`${page.path}: ${link} (${why})`);
-      const ours = [`${GITHUB}/blob/main/`, `${GITHUB}/tree/main/`].find((p) => link.startsWith(p));
+      const ours = OURS.find((p) => link.startsWith(p));
       if (ours !== undefined) {
         const [path = '', anchor] = link.slice(ours.length).split('#', 2);
         const file = decodeURIComponent(path);
