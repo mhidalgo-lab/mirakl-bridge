@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Refusals worth a trace (P9-13, ASVS 16.3.2 and 16.3.3): one `warn` line, and for a signed-in person one `refused`
 // audit row. Both are throttled, so that hammering a refusal cannot flood the log, the database or the memory: at most
-// one line per subject and minute, at most one row per subject and minute across processes. Nothing here ever takes a
-// value of the request: events, routes and fields are our own words and ids of our own records. No addresses.
-import { TtlCache } from '@mirakl-bridge/core';
+// one line per subject and minute (which counts the ones held back), at most one row per subject and minute across
+// processes. A subject is the event, or the action with the person, the admin token and, for a role refusal, the route.
+// Nothing here ever takes a value of the request: events, routes and fields are our own words and ids of our own
+// records. No addresses.
 import { appendAudit } from './audit.ts';
 import type { AppDeps } from './deps.ts';
+import { createLineThrottle, suppressedField } from './line-throttle.ts';
 
 const WINDOW_MS = 60_000;
-/** Entries the throttle keeps at most; the oldest goes first. */
-const MAX_SUBJECTS = 5_000;
 
 /** Refusals of a caller nobody identified. A fixed list: it is the throttle's key. */
 export type AnonymousRefusal = 'host' | 'origin' | 'plain-http' | 'setup-csrf';
@@ -34,27 +34,26 @@ export interface SecurityLog {
 
 export function createSecurityLog(deps: Pick<AppDeps, 'logger' | 'clock' | 'storage'>): SecurityLog {
   const { logger, clock, storage } = deps;
-  const recent = new TtlCache<true>({ max: MAX_SUBJECTS, ttlMs: WINDOW_MS, clock });
-  const first = (key: string): boolean => {
-    if (recent.get(key) !== undefined) return false;
-    recent.set(key, true);
-    return true;
-  };
+  const throttle = createLineThrottle(clock);
   return {
     anonymous(event, message) {
-      // Reading an entry does not extend it (TtlCache), so a steady flood still gets one line a minute.
-      if (first(event)) logger.warn(message, { event });
+      const held = throttle(event);
+      if (held !== undefined) logger.warn(message, { event, ...suppressedField(held) });
     },
     async refused(refusal, message, fields = {}) {
       const { action, kind, userId, tokenId, errorCode, requestId } = refusal;
-      const subject = `${action}:${userId}`;
-      if (!first(subject)) return;
+      // Ids of our records and our route patterns, so the number of subjects is bounded by what exists.
+      const route = action === 'csrf.refused' ? undefined : fields['route'];
+      const subject = `${action}:${userId}:${tokenId ?? ''}:${route ?? ''}`;
+      const held = throttle(subject);
+      if (held === undefined) return;
       logger.warn(message, {
         event: action,
         userId,
         ...(tokenId === undefined ? {} : { authId: tokenId }),
         requestId,
         ...fields,
+        ...suppressedField(held),
       });
       try {
         const now = clock.now();

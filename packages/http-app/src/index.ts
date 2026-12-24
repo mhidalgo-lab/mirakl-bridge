@@ -27,6 +27,7 @@ export {
   type RateLimits,
   type WritesConfig,
 } from './deps.ts';
+export { createLineThrottle, type LineThrottle, suppressedField } from './line-throttle.ts';
 export {
   type AuthPages,
   defaultPages,

@@ -5,10 +5,11 @@ import { createLogger } from '@mirakl-bridge/core';
 import type { AuditRecord, NewAuditRecord, Storage } from '@mirakl-bridge/storage';
 import { openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
 import { Hono } from 'hono';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../src/admin/api.ts';
 import { auditLogLine, createApp } from '../src/index.ts';
 import { createLineThrottle } from '../src/line-throttle.ts';
+import { createSecurityLog, type KnownRefusal } from '../src/security-log.ts';
 import { setup } from './admin-harness.ts';
 import { harness, PUBLIC_URL, rpc } from './helpers.ts';
 import { exchange, grant, refresh, scene } from './oauth-harness.ts';
@@ -60,6 +61,110 @@ describe('Host and Origin refusals', () => {
     await h.request('/healthz');
     await h.request('/nothing', { headers: { origin: PUBLIC_URL } });
     expect(lines(h.logs).filter((l) => l.level === 'warn')).toEqual([]);
+  });
+});
+
+describe('the throttle of a known person’s refusals', () => {
+  const refusal = (userId: string, more: Partial<KnownRefusal> = {}): KnownRefusal => ({
+    action: 'role.refused',
+    kind: 'auth',
+    userId,
+    errorCode: 'MB_FORBIDDEN',
+    requestId: 'r',
+    ...more,
+  });
+  const people = async () => {
+    const h = await harness();
+    const s = await h.seed();
+    const other = await h.storage.users.create(
+      { name: 'Bo', email: 'bo@example.com', role: 'member' },
+      h.clock.now(),
+    );
+    return { h, one: s.userId, two: other.id, tokenId: s.tokenId };
+  };
+
+  it('writes one row for two processes on one storage', async () => {
+    const { h, one } = await people();
+    await createSecurityLog(h.deps).refused(refusal(one), 'refused');
+    await createSecurityLog(h.deps).refused(refusal(one), 'refused');
+    expect(await rows(h.storage, 'role.refused')).toHaveLength(1);
+    expect(events(h.logs, 'role.refused')).toHaveLength(2);
+  });
+
+  it('is apart for each person, admin token and route of a role refusal, not for a CSRF route', async () => {
+    const { h, one, two, tokenId } = await people();
+    const log = createSecurityLog(h.deps);
+    await log.refused(refusal(one), 'refused', { route: '/a' });
+    await log.refused(refusal(two), 'refused', { route: '/a' });
+    await log.refused(refusal(one), 'refused', { route: '/b' });
+    await log.refused(refusal(one, { tokenId }), 'refused', { route: '/a' });
+    expect(await rows(h.storage, 'role.refused')).toHaveLength(4);
+    expect(events(h.logs, 'role.refused')).toHaveLength(4);
+    const csrf = refusal(one, { action: 'csrf.refused' });
+    await log.refused(csrf, 'refused', { route: '/a' });
+    await log.refused(csrf, 'refused', { route: '/b' });
+    expect(await rows(h.storage, 'csrf.refused')).toHaveLength(1);
+  });
+
+  it('says on the next line how many it held back', async () => {
+    const { h, one } = await people();
+    const log = createSecurityLog(h.deps);
+    for (let i = 0; i < 4; i++) await log.refused(refusal(one), 'refused');
+    for (let i = 0; i < 3; i++) log.anonymous('host', 'refused');
+    h.clock.advance(MIN);
+    await log.refused(refusal(one), 'refused');
+    log.anonymous('host', 'refused');
+    expect(events(h.logs, 'role.refused').map((l) => l['suppressed'])).toEqual([undefined, 3]);
+    expect(events(h.logs, 'host').map((l) => l['suppressed'])).toEqual([undefined, 2]);
+  });
+});
+
+describe('a refusal that cannot be recorded', () => {
+  const broken = () => Promise.reject(new Error('down'));
+
+  it('is answered the same in the panel, whether the counter or the row fails', async () => {
+    for (const part of ['counter', 'row'] as const) {
+      const p = await panel();
+      const { b } = await member(p);
+      const { limits, audit } = p.storage;
+      const hit = limits.hit.bind(limits);
+      const spy =
+        part === 'counter'
+          ? vi
+              .spyOn(limits, 'hit')
+              .mockImplementation((key, ...rest) => (key.startsWith('sev:') ? broken() : hit(key, ...rest)))
+          : vi.spyOn(audit, 'append').mockImplementation(broken);
+      expect((await b.fetch('/admin/audit')).status, part).toBe(403);
+      expect(spy, part).toHaveBeenCalled();
+      spy.mockRestore();
+      expect(await rows(p.storage, 'role.refused'), part).toEqual([]);
+    }
+  });
+
+  it('is answered the same by the admin API to a token that may no longer read', async () => {
+    const h = await setup();
+    const admin = await h.storage.users.create(
+      { name: 'Adm', email: 'adm@example.com', role: 'admin' },
+      h.clock.t,
+    );
+    const made = await h.call(h.ownerToken, 'POST', '/tokens', {
+      kind: 'admin',
+      userId: admin.id,
+      name: 'adm',
+    });
+    await h.storage.users.update(admin.id, { role: 'member' });
+    const { limits, audit } = h.storage;
+    const hit = limits.hit.bind(limits);
+    const counter = vi
+      .spyOn(limits, 'hit')
+      .mockImplementation((key, ...rest) => (key.startsWith('sev:') ? broken() : hit(key, ...rest)));
+    expect((await h.call(made.json.token, 'GET', '/users')).status).toBe(401);
+    counter.mockRestore();
+    h.clock.t += MIN;
+    const append = vi.spyOn(audit, 'append').mockImplementation(broken);
+    expect((await h.call(made.json.token, 'GET', '/users')).status).toBe(401);
+    expect(append).toHaveBeenCalled();
+    append.mockRestore();
   });
 });
 
@@ -215,7 +320,35 @@ describe('a successful MCP authentication that calls no tool', () => {
 });
 
 describe('OAuth token refresh', () => {
-  it('leaves a row per rotation, none for a grace repeat', async () => {
+  it('leaves at most one row per device and hour, and answers when the row cannot be counted', async () => {
+    const { p } = await scene();
+    const b = p.browser();
+    await b.signIn('oidc', ADA);
+    let token = String((await exchange(p, await grant(b))).json['refresh_token']);
+    const rotate = async () => {
+      const res = await refresh(p, token);
+      expect(res.status).toBe(200);
+      token = String(res.json['refresh_token']);
+    };
+    for (let i = 0; i < 4; i++) await rotate();
+    expect(await rows(p.storage, 'oauth.refresh')).toHaveLength(1);
+    p.clock.advance(60 * MIN);
+    await rotate();
+    expect(await rows(p.storage, 'oauth.refresh')).toHaveLength(2);
+    p.clock.advance(60 * MIN);
+    const { limits } = p.storage;
+    const hit = limits.hit.bind(limits);
+    const spy = vi
+      .spyOn(limits, 'hit')
+      .mockImplementation((key, ...rest) =>
+        key.startsWith('rf:') ? Promise.reject(new Error('down')) : hit(key, ...rest),
+      );
+    await rotate();
+    spy.mockRestore();
+    expect(await rows(p.storage, 'oauth.refresh')).toHaveLength(2);
+  });
+
+  it('leaves a row for a rotation, none for a grace repeat', async () => {
     const { p } = await scene();
     const b = p.browser();
     await b.signIn('oidc', ADA);
@@ -318,6 +451,21 @@ describe('the second copy of the audit log', () => {
       argNames: ['shop_id'],
     });
     expect(written.join('\n')).not.toContain('REDACTED');
+  });
+
+  it('has no line for a guarded row that the database did not add', async () => {
+    const written: NewAuditRecord[] = [];
+    const storage = openSqliteStorage(':memory:', { onAudit: (row) => void written.push(row) });
+    await storage.migrate();
+    const owner = await storage.users.create({ name: 'O', email: 'o@example.com', role: 'owner' }, 1);
+    await expect(
+      storage.users.update(
+        owner.id,
+        { role: 'member' },
+        { keepOneOwner: true, audit: { at: 1, kind: 'admin', action: 'user.update', outcome: 'ok' } },
+      ),
+    ).rejects.toThrow();
+    expect(written).toEqual([]);
   });
 
   it('cannot fail the write', async () => {

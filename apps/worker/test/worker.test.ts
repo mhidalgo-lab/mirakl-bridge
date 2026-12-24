@@ -120,6 +120,27 @@ describe('worker security events (ADR-0038, ADR-0040)', () => {
     expect((await self.fetch(request)).status).toBe(200);
   });
 
+  it('says one line a minute for plain http, with nothing of the request', async () => {
+    // Past the window of the refusal another test made in this isolate.
+    const later = Date.now() + 3_600_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    const said: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((line) => void said.push(String(line)));
+    const call = () =>
+      worker.fetch(
+        new Request(`${PUBLIC_URL.replace('https:', 'http:')}/w/attacker-text/mcp`, { method: 'POST' }),
+        env as unknown as WorkerEnv,
+        createExecutionContext(),
+      );
+    for (let i = 0; i < 5; i++) expect((await call()).status).toBe(421);
+    expect(said).toHaveLength(1);
+    expect(JSON.parse(said[0] ?? '{}')).toMatchObject({ level: 'warn', event: 'plain-http' });
+    expect(said[0]).not.toContain('attacker-text');
+    vi.spyOn(Date, 'now').mockReturnValue(later + 60_000);
+    await call();
+    expect(JSON.parse(said[1] ?? '{}')).toMatchObject({ event: 'plain-http', suppressed: 4 });
+  });
+
   it('copies audit rows to the log with MB_AUDIT_LOG, and only then', async () => {
     mockMirakl();
     const said: string[] = [];
