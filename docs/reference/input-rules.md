@@ -78,8 +78,8 @@ Checked when the change is planned; nothing is sent when one fails.
 
 | Tool | Rule |
 |---|---|
-| all | an `approval_id` is good only for the same change: the same arguments and the same state of the marketplace (`MB_APPROVAL_INVALID`) |
-| `update_offers` | each offer needs `price`, `quantity` or `state_code`; no `offer_id` twice; at least one value must differ from the current one |
+| all | an `approval_id` is good only for the same change: the request and the preview planned from the arguments and the marketplace as it is now must equal the approved ones (`MB_APPROVAL_INVALID`); the checks below run again first |
+| `update_offers` | each offer needs `price`, `quantity` or `state_code`; no `offer_id` twice; every offer in the call must change at least one value |
 | `decide_order_lines` | exactly one of `accept_all: true`, `refuse_all: true` and `lines`; `lines` decides every line of the order once; the order waits for acceptance |
 | `update_order_tracking` | exactly one of `carrier_code` and `carrier_name`; `carrier_url` only with `carrier_name`, and on an allowed domain when `MB_WRITE_CARRIER_DOMAINS` is set; the order is `SHIPPING` or `SHIPPED` |
 | `confirm_order_shipment` | the order is `SHIPPING` |
@@ -88,7 +88,10 @@ Checked when the change is planned; nothing is sent when one fails.
 
 ## 2. Admin API
 
-The panel runs the same operations. A schema rule answers 400, a rule about stored records 422, a role rule 403.
+The panel runs the same operations. A rule written into the request's schema answers 400: "send at least one field",
+`clientId` against `authKind`, and the shape of each field. Every other rule below answers 422, whether it depends on a
+stored record (a grant, a workspace's mode) or only on the request and the server (the role a token is for, a `before`
+in the future). A role rule answers 403.
 
 ### Bodies
 

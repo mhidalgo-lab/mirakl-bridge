@@ -4,7 +4,9 @@ The JSON API of the team server (`mirakl-bridge serve` and the Worker), under `/
 connections, grants and tokens. `mirakl-bridge admin --remote` uses it. The names, fields and paths are part of the
 public contract from 1.0 ([support policy](support.md)). Rules that span several fields:
 [input rules](input-rules.md#2-admin-api). A test compares the endpoints on this page with the routes the server
-registers.
+registers, and the names of body fields and query parameters with the request schemas. It does not check what a rule
+says of a field, the conditions in a "Role:" line (such as "owner to create an `admin`"), the error lists or the
+examples.
 
 Paths below are relative to `/admin/api/v1`. The examples are invented (the "Harbor Lane Market" marketplace).
 
@@ -136,7 +138,7 @@ POST /admin/api/v1/users
 
 ### `PATCH /users/:id`
 
-Role: admin; owner to change the role of or disable an admin or owner, to make someone one, or to rename another one. Renames, changes the role, disables or enables. A role change or a disable ends the person's panel sessions; a disabled person's tokens stop working.
+Role: admin; owner to change the role of or disable an admin or owner, to make someone one, or to rename another one. Renames, changes the role, disables or enables. A demotion or a disable ends the person's panel sessions; a disabled person's tokens stop working.
 
 | Field | Rule |
 |---|---|
@@ -525,7 +527,7 @@ Role: owner. Deletes audit rows older than `before`, up to 100 000 in one call.
 
 The body is optional. `complete: false` means more rows are left: call again.
 
-Errors: 403.
+Errors: 403; 422 (`before` is in the future).
 
 ```http
 POST /admin/api/v1/audit/purge

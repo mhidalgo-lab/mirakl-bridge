@@ -46,7 +46,7 @@ to fix a vulnerable dependency, no key lifecycle, no protection levels for data,
 
 ## Open
 
-- F1 (not sealed while a write can still be sent), F3 (P9-10) and F4 (warned, not enforced) of `data-protection.md`;
+- F1 (not sealed until a write ends or expires), F3 (P9-10) and F4 (warned, not enforced) of `data-protection.md`;
   V14.2.4 stays partly met.
 - The weekly check has not run on GitHub yet. Medium and low findings in the base image have no scan.
 

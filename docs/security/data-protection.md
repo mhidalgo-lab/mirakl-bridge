@@ -142,8 +142,9 @@ participants, order line titles, shop names), the exact request to send, the ids
 can hold personal data of customers where customer data is on, or whatever a person typed into a reply. Readers: the
 person, on the approval page; the host operator and backup holders through the file. Not exported.
 
-The text (summary, preview, notes, confirmations and request) is kept only while the write can still be sent. An
-approval lasts 10 minutes. Declining it, or recording the outcome of sending it (ok, refused by Mirakl or unknown),
+The text (summary, preview, notes, confirmations and request) is kept until the write ends or expires. Revoking the
+token, removing the grant or workspace or disabling the person stops it being sent but does not remove the text earlier.
+An approval lasts 10 minutes. Declining it, or recording the outcome of sending it (ok, refused by Mirakl or unknown),
 removes the text in the same statement. A write that only expired is cleared by the next purge: with `serve`, at start
 and every six hours, so up to 6 hours 10 minutes after it was proposed; on the Worker, in the daily run, so up to 24
 hours 10 minutes (longer only if the purge does not run). The row itself (ids, tool, operation, fingerprint, targets,
@@ -357,8 +358,8 @@ is a finding (10.3).
 | Level | What |
 |---|---|
 | **1 Secret** | `credentials.sealed` (shared and personal keys), the pass-through key, the master key and the keys derived from it, device and admin tokens, session cookie and CSRF values, sign-in state, OAuth codes, access and refresh tokens and app secrets, the setup code, identity provider client secrets, telemetry header values, an export passphrase, keys and tokens of the local stdio mode |
-| **2 Marketplace content** | every Mirakl response, customer personal data and accounting documents included; `tasks.result`; `pending_writes` (summary, preview, request); the reply text of a write |
-| **3 Team personal data** | `users`, `identities`, `sessions`, `grants`, `quota_usage`, `tokens` (names and times), `credentials.user_id`, `audit`, the `user_id` and ids in `tasks`, client addresses (process log, `limit_*`), token hashes, session and OAuth hashes |
+| **2 Marketplace content** | every Mirakl response, customer personal data and accounting documents included; `tasks.result`; `pending_writes` (summary, preview, notes, confirmations, request, the order, offer and thread ids it targets); the reply text of a write |
+| **3 Team personal data** | `users`, `identities`, `sessions`, `grants`, `quota_usage`, `tokens` (ids, kind, name, `writes`, times), `credentials.user_id`, `audit`, everything in `tasks` but `result`, the rest of `pending_writes` (person, token, grant and workspace ids, tool, connection, operation, fingerprint, status, outcome, times), OAuth devices (the `tokens` rows with `oauth_client_id`), the ids, times and request values of `oauth_codes` and `oauth_tokens`, client addresses (process log, `limit_*`), token hashes, session and OAuth hashes |
 | **4 Internal configuration** | `instances`, `credentials` metadata (`name`, `role`, `auth_kind`, `client_id`, `hint`, `shop_id`, `validation`, `kv`), `workspaces`, `oauth_clients`, `settings`, `schema_migrations`, `limit_*` keys without an address |
 
 ### 10.2 Requirements and controls
@@ -369,7 +370,7 @@ is a finding (10.3).
 | 1b | Never in a log, an audit row, a tool result or an API answer; a new token is shown once; at most the last four characters identify a secret | `packages/core/src/secret.ts`, `redact.ts`; `packages/http-app/src/admin/views.ts` |
 | 1c | In transit only over TLS; never in a URL, except the OAuth authorization code, as the protocol requires (single use, 5 minutes) | outbound: `packages/core/src/outbound.ts`, `packages/core/src/mirakl/endpoints.ts`; inbound: the reverse proxy (finding F3) |
 | 1d | Can be revoked or replaced; expires where the software issues it | [key lifecycle](cryptography.md#14-key-lifecycle) |
-| 2a | Not stored; where a feature has to keep it, sealed and for a bounded short time | `packages/http-app/src/tasks.ts` (sealed, 15 minutes); `packages/storage/src/pending-writes.ts` (**not sealed**, text removed when the write ends: finding F1) |
+| 2a | Not stored; where a feature has to keep it, sealed and for a bounded short time | `packages/http-app/src/tasks.ts` (sealed, 15 minutes); `packages/storage/src/pending-writes.ts` (**not sealed**, text removed when the write ends or expires: finding F1) |
 | 2b | Customer data and accounting documents leave only when the workspace and the grant both allow it | `packages/auth/src/resolver.ts`, `packages/core/src/tools` |
 | 2c | Never in the process log, the audit log or telemetry | `packages/http-app/src/audit.ts`, `packages/core/src/telemetry` |
 | 2d | Answers are not cached by clients or intermediaries; a cache shared between processes holds no personal or shop data | `packages/http-app/src/security.ts` (`no-store`); `packages/core/src/query-cache.ts` |
@@ -387,7 +388,7 @@ Level 1 also meets 3e, and levels 2 and 3 are not encrypted by the application b
 
 | Id | Requirement not met | Detail |
 |---|---|---|
-| F1 | 2a | `pending_writes` holds the preview and the request of a write, reply text and possibly customer data, as plain text while the write can still be sent, and an expired one until the next purge (section 2). Writes are experimental and off by default. |
+| F1 | 2a | `pending_writes` holds the preview and the request of a write, reply text and possibly customer data, as plain text until the write ends or expires, and an expired one until the next purge (section 2). Writes are experimental and off by default. |
 | F3 | 1c | `serve` does not terminate TLS and does not refuse plain http: without a TLS proxy in front, tokens travel in clear text. It only warns at start. |
 | F4 | 3e | The mode 0600 applies to a database file the server creates. An existing file keeps its mode, so a group can be given access on purpose; `serve` and the local `admin` commands only warn, and nothing is checked on Windows. |
 
