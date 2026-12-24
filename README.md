@@ -1,5 +1,13 @@
 # mirakl-bridge
 
+[![npm](https://img.shields.io/npm/v/mirakl-bridge)](https://www.npmjs.com/package/mirakl-bridge)
+[![CI](https://github.com/mhidalgo-lab/mirakl-bridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mhidalgo-lab/mirakl-bridge/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/mhidalgo-lab/mirakl-bridge/badge)](https://scorecard.dev/viewer/?uri=github.com/mhidalgo-lab/mirakl-bridge)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18681/badge)](https://www.bestpractices.dev/projects/18681)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![M8ven Score](https://m8ven.ai/badge/mcp/mhidalgo-lab/mirakl-bridge)](https://m8ven.ai/mcp/mhidalgo-lab/mirakl-bridge?s=readme)
+[![Mirakl Bridge MCP on mcprush](https://mcprush.com/badge/mirakl-bridge-mcp/score.svg)](https://mcprush.com/to/mirakl-bridge-mcp?ref=badge)
+
 An MCP server that lets AI assistants read a **Mirakl marketplace**: find orders and explain **why an order is
 stuck**, follow shipments, compare seller offers and see **why an offer is not buyable**, read the operator's catalog
 model (categories, attributes, value lists), decode platform codes, and find out **why a product import failed**.

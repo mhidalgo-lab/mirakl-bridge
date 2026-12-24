@@ -47,6 +47,6 @@ Cloudflare guide.
 - [ ] The documentation site shows 1.0.0
 - [ ] Directory listings: the MCP Registry entry (published by the release), then the public MCP directories the
       maintainer chooses
-- [ ] README badges: npm version, CI, OpenSSF Scorecard, OpenSSF Best Practices (each only once it exists)
+- [x] README badges: npm version, CI, OpenSSF Scorecard, OpenSSF Best Practices (each only once it exists)
 - [ ] Announcement: what it does, that it is unofficial, read-only by default, what 1.0 promises, where to report a
       vulnerability
