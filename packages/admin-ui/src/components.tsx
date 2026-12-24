@@ -26,6 +26,8 @@ export interface LayoutUser {
   readonly role: PanelRole;
   /** The session's CSRF token, embedded in every form (sign-out included). */
   readonly csrf: string;
+  /** Where signing out leads back to after the next sign-in (the consent page only). */
+  readonly signOutReturn?: string | undefined;
 }
 
 /** Form field that carries the CSRF token of every POST form. */
@@ -115,7 +117,7 @@ export function Layout(props: LayoutProps): JSX.Element {
               <span>
                 Signed in as <strong>{user.name}</strong> ({user.role})
               </span>
-              <SignOut csrf={user.csrf} />
+              <SignOut csrf={user.csrf} returnTo={user.signOutReturn} />
             </>
           ) : (
             <span>mirakl-bridge</span>
@@ -172,9 +174,13 @@ export function Flash(props: { readonly message: FlashMessage }): JSX.Element {
 }
 
 /** Sign out of this browser (`POST /auth/sign-out`). */
-export function SignOut(props: { readonly csrf: string }): JSX.Element {
+export function SignOut(props: {
+  readonly csrf: string;
+  readonly returnTo?: string | undefined;
+}): JSX.Element {
   return (
     <Form action="/auth/sign-out" csrf={props.csrf}>
+      {props.returnTo === undefined ? null : <input type="hidden" name="return" value={props.returnTo} />}
       <button type="submit" class="button button-secondary">
         Sign out
       </button>

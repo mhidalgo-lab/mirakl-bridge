@@ -914,6 +914,8 @@ export interface Storage {
     /** Sets `last_seen_at` when the stored value is a minute or more behind; best effort, never throws. */
     touch(id: string, now: number): Promise<void>;
     delete(id: string, opts?: MutationOptions): Promise<boolean>;
+    /** Ends every session of everyone in one statement (ADR-0039); returns how many. The audit row is always written. */
+    deleteAll(opts?: MutationOptions): Promise<number>;
     /** Ends every session of a user; returns how many. */
     deleteForUser(userId: string, opts?: MutationOptions): Promise<number>;
     countForUser(userId: string): Promise<number>;

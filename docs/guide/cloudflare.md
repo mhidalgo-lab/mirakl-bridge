@@ -123,7 +123,7 @@ address is `https://<your-worker>/auth/callback/<provider>`), who may sign in, r
 - **Everything else is a `var`** in `apps/worker/wrangler.deploy.jsonc` (setup keeps what you add): `MB_GOOGLE_CLIENT_ID`,
   `MB_GOOGLE_HOSTED_DOMAIN`, `MB_GITHUB_CLIENT_ID`, `MB_OIDC_ISSUER`, `MB_OIDC_CLIENT_ID`, `MB_OIDC_LABEL`,
   `MB_OIDC_SCOPES`, `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD`, `MB_LOGIN_ALLOW_DOMAINS`, `MB_SESSION_IDLE_MINUTES`,
-  `MB_SESSION_MAX_HOURS`. Deploy again to apply a change. A half-configured provider makes the Worker answer 503 until
+  `MB_SESSION_MAX_HOURS`, `MB_REAUTH_REQUIRE_PROOF`, `MB_LOGIN_REQUIRE_AMR`, `MB_LOGIN_REQUIRE_ACR`. Deploy again to apply a change. A half-configured provider makes the Worker answer 503 until
   fixed; `wrangler tail` names the missing setting.
 - **The first owner** can sign in instead of using the admin token: the one-time code is the part of the setup link after
   the `#`; sign in, then paste it at `/auth/setup` (see [section 2](#2-the-first-owner) and the guide's

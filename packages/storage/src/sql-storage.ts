@@ -830,6 +830,10 @@ export function createSqlStorage(base: SqlDriver, options: SqlStorageOptions = {
       });
       return (res?.changes ?? 0) > 0;
     },
+    async deleteAll(opts) {
+      const [res] = await write([{ sql: 'DELETE FROM sessions', params: [] }], { audit: opts?.audit });
+      return res?.changes ?? 0;
+    },
     async deleteForUser(uid, opts) {
       const [res] = await write([{ sql: 'DELETE FROM sessions WHERE user_id = ?', params: [uid] }], {
         audit: opts?.audit,

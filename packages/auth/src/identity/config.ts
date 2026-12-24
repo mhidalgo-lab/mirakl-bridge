@@ -27,6 +27,9 @@ export const IDENTITY_ENV_KEYS = [
   'MB_LOGIN_ALLOW_DOMAINS',
   'MB_SESSION_IDLE_MINUTES',
   'MB_SESSION_MAX_HOURS',
+  'MB_REAUTH_REQUIRE_PROOF',
+  'MB_LOGIN_REQUIRE_AMR',
+  'MB_LOGIN_REQUIRE_ACR',
 ] as const;
 
 export type IdentityEnv = Readonly<Record<string, string | undefined>>;
@@ -58,6 +61,12 @@ export interface IdentityConfig {
   readonly sessionIdleMs: number;
   /** A session ends this long after sign-in, whatever the activity. */
   readonly sessionMaxMs: number;
+  /** Sensitive actions need a sign-in time the provider states (ADR-0039). */
+  readonly requireProvenReauth: boolean;
+  /** A sign-in must carry one of these `amr` values; empty: not checked. */
+  readonly requireAmr: readonly string[];
+  /** A sign-in must carry one of these `acr` values; empty: not checked. */
+  readonly requireAcr: readonly string[];
 }
 
 export const DEFAULT_SESSION_IDLE_MINUTES = 30;
@@ -98,6 +107,19 @@ function whole(env: IdentityEnv, name: string, def: number, min: number, max: nu
   if (!/^\d+$/.test(v) || !Number.isSafeInteger(n) || n < min || n > max)
     throw new IdentityConfigError(name, `${name} must be a whole number from ${min} to ${max}.`);
   return n;
+}
+
+/** A comma-separated list of claim values; a setting that names none is refused rather than read as off. */
+function claimValues(env: IdentityEnv, name: string): readonly string[] {
+  const v = get(env, name);
+  if (v === undefined) return [];
+  const values = v
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s !== '');
+  if (values.length === 0 || values.some((s) => !/^[\x21-\x7e]{1,200}$/.test(s)))
+    throw new IdentityConfigError(name, `${name} must be a comma-separated list of claim values.`);
+  return Object.freeze(values);
 }
 
 /**
@@ -209,7 +231,16 @@ export function parseIdentityConfig(
       'MB_SESSION_IDLE_MINUTES',
       'MB_SESSION_IDLE_MINUTES must not be longer than MB_SESSION_MAX_HOURS.',
     );
+  const proof = get(env, 'MB_REAUTH_REQUIRE_PROOF') ?? 'false';
+  if (proof !== 'true' && proof !== 'false')
+    throw new IdentityConfigError(
+      'MB_REAUTH_REQUIRE_PROOF',
+      'MB_REAUTH_REQUIRE_PROOF must be true or false.',
+    );
   return Object.freeze({
+    requireProvenReauth: proof === 'true',
+    requireAmr: claimValues(env, 'MB_LOGIN_REQUIRE_AMR'),
+    requireAcr: claimValues(env, 'MB_LOGIN_REQUIRE_ACR'),
     providers: Object.freeze(providers),
     allowDomains: Object.freeze(allowDomains),
     sessionIdleMs: idle * 60_000,
@@ -262,6 +293,7 @@ export function createIdentityRuntime(
           clientSecret: p.clientSecret,
           ...(p.hostedDomain === undefined ? {} : { hostedDomain: p.hostedDomain }),
           http,
+          ...(config.requireAmr.length === 0 ? {} : { requestAmr: true }),
           ...clock,
         });
       case 'github':
@@ -277,6 +309,10 @@ export function createIdentityRuntime(
           http,
           allowDiscoveredHosts: true,
           bindIssuer: true,
+          // Asks the provider for the required context class (OIDC Core 3.1.2.1); the answer is what is checked.
+          ...(config.requireAcr.length === 0
+            ? {}
+            : { authParams: { acr_values: config.requireAcr.join(' ') } }),
           ...clock,
         });
       default:

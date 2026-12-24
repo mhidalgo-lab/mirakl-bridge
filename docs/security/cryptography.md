@@ -215,6 +215,9 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
   a key derived from the master key (not the data key of any credential). It is single-use, bound to the browser that
   started the flow and expires in ten minutes. A master-key rotation that drops the old key cancels only sign-ins in
   progress.
+- **Access sign-in value.** With Cloudflare Access enabled, the sign-in page puts 32 random bytes in its Access button
+  and in the cookie `__Host-mb_intent` (`HttpOnly`, `SameSite=Lax`, ten minutes); it only shows that the click came from
+  this server's page (ADR-0039) and authenticates nobody.
 - **Client secrets of providers** (`MB_*_CLIENT_SECRET`) are read as `Secret` and never logged or stored; they are
   environment variables or Worker secrets, not database rows.
 - **Personal Mirakl keys** are sealed exactly like shared credentials (section 1), with the credential id as associated
@@ -295,7 +298,7 @@ items and does not remind anyone. The software does enforce the expiry of what i
 | Derived keys (sign-in state, OAuth request and grace, limit keys) | software, from the master key | memory only | with the master key | with the master key | with the process | rotate the master key |
 | Device tokens | owner, or the person for themselves | SHA-256 only | expire after 90 days by default (1 to 365); rotate by making a new one and revoking the old | the person, an owner or admin; disabling the person; removing the grant or workspace | the row is purged after the audit retention | revoke it; read the audit log for its use |
 | Admin tokens | `admin init` or the setup link, an owner, or an admin for themselves; the local CLI makes one per command | SHA-256 only | 30 days by default (1 to 365); 10 minutes for the local CLI | an owner, or the holder; disabling the holder or making them a member stops it | as device tokens | revoke it; check the audit log for changes made with it |
-| Session cookie and CSRF token | software, at sign-in | SHA-256 of the secret; the CSRF token is derived | idle 30 minutes and 12 hours at most by default | sign-out; the person ("sign out others"); an owner or admin; disabling, demotion, unbinding, erasure | the row is deleted or purged | end the person's sessions |
+| Session cookie and CSRF token | software, at sign-in | SHA-256 of the secret; the CSRF token is derived | idle 30 minutes and 12 hours at most by default | sign-out; the person ("sign out others"); an owner or admin; an owner for everyone at once ("end every session"); disabling, demotion, unbinding, erasure | the row is deleted or purged | end the person's sessions |
 | Setup code (first owner) | `pnpm cf:setup`, or `admin setup-code` | SHA-256 and expiry | one hour (`setup-code --ttl-minutes`: 1 to 1440), single use | a new run replaces it | when used or purged | run the setup again; if an owner was created by somebody else, start from an empty database |
 | OAuth codes, access and refresh tokens | software, on approval | SHA-256 only | 5 minutes, 1 hour, 30 days (replaced at each use); the device 90 days | the person, an owner or admin revokes the device; the app at the revocation endpoint; disabling the app | purged after the audit retention | revoke the device or disable the app |
 | Secret of a self-registered app | software, at registration | SHA-256 only | **none**: it does not expire and cannot be replaced | an owner or admin disables the app | only by editing the database (never-approved apps are purged after a day) | disable the app; it registers again |

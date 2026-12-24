@@ -202,6 +202,18 @@ describe('serve: running', () => {
     expect(all).not.toContain(adminToken);
   });
 
+  it('warns at boot when no enabled provider satisfies a sign-in setting (ADR-0039)', async () => {
+    const s = make({
+      MB_GITHUB_CLIENT_ID: 'id',
+      MB_GITHUB_CLIENT_SECRET: 'not-a-real-secret',
+      MB_REAUTH_REQUIRE_PROOF: 'true',
+    });
+    lines.length = 0;
+    const h = await startServe(await serveEnv(s), { logger });
+    handles.push(h);
+    expect(lines.join('\n')).toContain('no enabled provider can prove a recent sign-in');
+  });
+
   it('warns loudly when the public URL is http and not loopback, and when test mode is on', async () => {
     const s = make();
     lines.length = 0;

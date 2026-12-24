@@ -106,8 +106,18 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
   const { deps } = kit;
   const { storage, logger } = deps;
 
-  const page = (code: OAuthPageError, extra: Record<string, string> = {}): Response => {
-    const res = htmlResponse(oauthErrorPage({ code }), PAGE_STATUS[code]);
+  /** The person of a session, so an error page shown to them offers sign-out. */
+  const who = (session: LiveSession | undefined) =>
+    session === undefined
+      ? {}
+      : { user: { name: session.user.name, role: session.user.role, csrf: session.csrf } };
+
+  const page = (
+    code: OAuthPageError,
+    extra: Record<string, string> = {},
+    session?: LiveSession,
+  ): Response => {
+    const res = htmlResponse(oauthErrorPage({ code, ...who(session) }), PAGE_STATUS[code]);
     for (const [k, v] of Object.entries(extra)) res.headers.set(k, v);
     return withPanelHeaders(res);
   };
@@ -135,12 +145,15 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
     error: RedirectErrorCode | 'access_denied' | 'unauthorized_client',
     description: string,
     state: string | undefined,
+    session: LiveSession,
   ): Response => {
     const returnTo: OAuthReturnLink = {
       href: withQuery(redirectUri, { error, error_description: description, state, iss: kit.origin }),
       label: redirectTarget(redirectUri).label,
     };
-    return withPanelHeaders(htmlResponse(oauthErrorPage({ code, returnTo }), PAGE_STATUS[code]));
+    return withPanelHeaders(
+      htmlResponse(oauthErrorPage({ code, returnTo, ...who(session) }), PAGE_STATUS[code]),
+    );
   };
 
   const refusedRedirect = (
@@ -183,11 +196,12 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
     bucket: string | undefined,
     requestId: string,
     now: number,
+    session?: LiveSession,
   ): Promise<Response | undefined> {
     const h = await hit(deps, ns, value, OAUTH_LIMITS.authorizePerMinute, WINDOWS.minute, now);
     if (h.allowed) return undefined;
     await recordRefusal(deps, 'rate_limited_authorize', bucket, now, requestId);
-    return page('rate_limited', { 'retry-after': String(h.retryAfterSeconds) });
+    return page('rate_limited', { 'retry-after': String(h.retryAfterSeconds) }, session);
   }
 
   /** The client of a request: a stored DCR row, or a CIMD row reused until stale and fetched again after. */
@@ -196,28 +210,28 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
     now: number,
     requestId: string,
     bucket: string | undefined,
-    sessionId: string,
+    session: LiveSession,
   ): Promise<{ readonly client: OAuthClientRecord } | { readonly refusal: Response }> {
     let row = await storage.oauth.clients.byClientId(clientId);
-    if (row?.disabledAt !== undefined) return { refusal: page('client_disabled') };
+    if (row?.disabledAt !== undefined) return { refusal: page('client_disabled', {}, session) };
     if (isDcrClientId(clientId))
-      return row === undefined ? { refusal: page('invalid_client') } : { client: row };
+      return row === undefined ? { refusal: page('invalid_client', {}, session) } : { client: row };
     if (row?.staleAt !== undefined && now < row.staleAt) return { client: row };
     const host = cimdHost(clientId);
-    if (host === undefined) return { refusal: page('invalid_client') };
+    if (host === undefined) return { refusal: page('invalid_client', {}, session) };
     if (row === undefined) {
       // A client id not stored yet: one member cannot grow the table, or burn a host's shared budget, quickly.
       const fresh = await hit(
         deps,
         'oa-cimd-new',
-        sessionId,
+        session.sessionId,
         OAUTH_LIMITS.cimdNewPerSessionPer10Minutes,
         WINDOWS.tenMinutes,
         now,
       );
       if (!fresh.allowed) {
         await recordRefusal(deps, 'rate_limited_cimd_session', bucket, now, requestId);
-        return { refusal: page('rate_limited', { 'retry-after': String(fresh.retryAfterSeconds) }) };
+        return { refusal: page('rate_limited', { 'retry-after': String(fresh.retryAfterSeconds) }, session) };
       }
     }
     const h = await hit(
@@ -230,13 +244,13 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
     );
     if (!h.allowed) {
       await recordRefusal(deps, 'rate_limited_cimd', bucket, now, requestId);
-      return { refusal: page('rate_limited', { 'retry-after': String(h.retryAfterSeconds) }) };
+      return { refusal: page('rate_limited', { 'retry-after': String(h.retryAfterSeconds) }, session) };
     }
     const fetched = await kit.metadataFetch.fetchDocument(clientId, now);
     if (!fetched.ok) {
       // The code only: neither the URL's query nor the response text may reach a log.
       logger.info('client metadata refused', { requestId, reason: fetched.code });
-      return { refusal: page('invalid_client') };
+      return { refusal: page('invalid_client', {}, session) };
     }
     row = await storage.oauth.clients.upsertCimd(
       {
@@ -249,7 +263,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
       },
       now,
     );
-    if (row.disabledAt !== undefined) return { refusal: page('client_disabled') };
+    if (row.disabledAt !== undefined) return { refusal: page('client_disabled', {}, session) };
     return { client: row };
   }
 
@@ -299,16 +313,17 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         if (back === '') return page('invalid_request');
         return withPanelHeaders(redirectResponse(`/auth/sign-in?return=${encodeURIComponent(back)}`));
       }
-      const limited = await throttled('oa-az-ses', session.sessionId, bucket, requestId, now);
+      const limited = await throttled('oa-az-ses', session.sessionId, bucket, requestId, now, session);
       if (limited !== undefined) return limited;
 
       // 3. The client and its redirect URI. Pages only.
       const clientId = parsed.ok ? parsed.value.clientId : parsed.clientId;
       const redirectUri = parsed.ok ? parsed.value.redirectUri : parsed.redirectUri;
-      const resolved = await resolveClient(clientId, now, requestId, bucket, session.sessionId);
+      const resolved = await resolveClient(clientId, now, requestId, bucket, session);
       if ('refusal' in resolved) return resolved.refusal;
       const client = resolved.client;
-      if (!redirectUriMatches(client.redirectUris, redirectUri)) return page('invalid_redirect_uri');
+      if (!redirectUriMatches(client.redirectUris, redirectUri))
+        return page('invalid_redirect_uri', {}, session);
 
       // 4. From here a refusal is a page that offers a way back to the client (never an automatic redirect).
       if (!parsed.ok)
@@ -318,6 +333,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
           parsed.error,
           parsed.errorDescription,
           parsed.state,
+          session,
         );
       const req = parsed.value;
       if (client.kind === 'dcr' && !(await dcrEnabled(storage)))
@@ -327,6 +343,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
           'unauthorized_client',
           'This server does not accept this kind of client right now.',
           req.state,
+          session,
         );
       const access = await grantOn(session.user.id, req.slug);
       if (access === undefined)
@@ -336,6 +353,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
           'access_denied',
           'You do not have access to this workspace.',
           req.state,
+          session,
         );
       const { workspace, grant } = access;
 
@@ -354,6 +372,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         session.sessionId,
         now,
       );
+      const here = safeReturn(`${url.pathname}${url.search}`, '');
       const props: ConsentPageProps = {
         days: OAUTH_DEVICE_TTL_MS / (24 * 60 * 60_000),
         client: {
@@ -368,6 +387,8 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         accounting: workspace.accounting && grant.accounting,
         shopsNarrowed: grant.shopIds !== undefined,
         person: { name: session.user.name, email: session.user.email },
+        role: session.user.role,
+        ...(here === '' ? {} : { signOutReturn: here }),
         ...(sealedRequest.write === true ? { offerWrites: true } : {}),
         form: { action: '/oauth/authorize', csrf: session.csrf, request: sealed },
       };
@@ -392,12 +413,12 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         return withPanelHeaders(
           kit.panel.errorPage(401, 'Sign in again', 'Your session has ended. Sign in again from the app.'),
         );
-      const limited = await throttled('oa-az-ses', session.sessionId, bucket, requestId, now);
+      const limited = await throttled('oa-az-ses', session.sessionId, bucket, requestId, now, session);
       if (limited !== undefined) return limited;
 
-      if (!isFormType(c.req.header('content-type'))) return page('invalid_request');
+      if (!isFormType(c.req.header('content-type'))) return page('invalid_request', {}, session);
       const text = await readCappedText(c.req.raw, MAX_FORM_BYTES);
-      if (text === undefined) return page('invalid_request');
+      if (text === undefined) return page('invalid_request', {}, session);
       const form = new URLSearchParams(text);
       const one = (name: string): string | undefined => {
         const all = form.getAll(name);
@@ -414,6 +435,8 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
             403,
             'Request refused',
             'This form is no longer valid. Go back to the app and try again.',
+            {},
+            { name: session.user.name, role: session.user.role, csrf: session.csrf },
           ),
         );
       }
@@ -424,7 +447,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         session.sessionId,
         now,
       );
-      if (payload === undefined) return page('request_expired');
+      if (payload === undefined) return page('request_expired', {}, session);
       const str = (v: unknown): v is string => typeof v === 'string';
       const { clientId, redirectUri, state, codeChallenge, resource, nonce } = payload;
       if (
@@ -436,22 +459,23 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         !str(resource) ||
         (state !== undefined && !str(state))
       )
-        return page('request_expired');
+        return page('request_expired', {}, session);
       const slug = slugFromResource(kit.origin, resource);
-      if (slug === undefined) return page('request_expired');
+      if (slug === undefined) return page('request_expired', {}, session);
 
       const decision = one(DECISION_FIELD);
-      if (decision !== 'approve' && decision !== 'deny') return page('invalid_request');
+      if (decision !== 'approve' && decision !== 'deny') return page('invalid_request', {}, session);
 
       // The form is single-use (Approve and Deny alike): a double submit or a stale tab finds the nonce spent.
       const once = await hit(deps, 'oa-nonce', nonce, 1, OAUTH_REQUEST_TTL_MS, now);
-      if (!once.allowed) return page('request_expired');
+      if (!once.allowed) return page('request_expired', {}, session);
 
       // The client again, from storage only (no fetch on a POST): it may have been disabled or have changed.
       const client = await storage.oauth.clients.byClientId(clientId);
-      if (client === undefined) return page('invalid_client');
-      if (client.disabledAt !== undefined) return page('client_disabled');
-      if (!redirectUriMatches(client.redirectUris, redirectUri)) return page('invalid_redirect_uri');
+      if (client === undefined) return page('invalid_client', {}, session);
+      if (client.disabledAt !== undefined) return page('client_disabled', {}, session);
+      if (!redirectUriMatches(client.redirectUris, redirectUri))
+        return page('invalid_redirect_uri', {}, session);
 
       const access = await grantOn(session.user.id, slug);
       const base = { at: now, kind: 'auth' as const, userId: session.user.id, requestId };
@@ -520,7 +544,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
       } catch (error) {
         if (error instanceof StorageError && error.code === 'conflict')
           return error.message === 'device-cap'
-            ? page('device_cap')
+            ? page('device_cap', {}, session)
             : refusedRedirect(redirectUri, 'access_denied', 'The access could not be granted.', state);
         throw error;
       }

@@ -24,12 +24,18 @@ export interface GoogleProviderOptions {
   readonly clientSecret: Secret;
   /** Google Workspace domain (`example.com`): only accounts of that domain may sign in. */
   readonly hostedDomain?: string;
+  /** Ask for `amr` (an operator requires values of it). */
+  readonly requestAmr?: boolean;
   readonly http: IdentityHttp;
   readonly clock?: Clock;
 }
 
 export function createGoogleProvider(options: GoogleProviderOptions): RedirectIdentityProvider {
   const hd = options.hostedDomain?.toLowerCase();
+  // Google returns `auth_time` and `amr` only when asked through `claims` and when the project enables them; otherwise
+  // the claims are left out (developers.google.com/identity/siwg/security-bundle). An ordinary sign-in asks for
+  // `auth_time` as a voluntary claim, so that an old login is known as old (ADR-0039).
+  const amr: Record<string, unknown> = options.requestAmr === true ? { amr: { essential: true } } : {};
   return createOidcProvider({
     id: 'google',
     label: 'Google',
@@ -42,8 +48,12 @@ export function createGoogleProvider(options: GoogleProviderOptions): RedirectId
     // Google documents neither `prompt=login` nor `max_age`; it returns `auth_time` only when asked through `claims`
     // and when the project enables it in its Google settings (developers.google.com/identity/openid-connect,
     // "auth_time"). Ask for it; the panel enforces it when it comes back and otherwise keeps the round trip.
-    reauthParams: { claims: JSON.stringify({ id_token: { auth_time: { essential: true } } }) },
-    authParams: hd === undefined ? { prompt: 'select_account' } : { prompt: 'select_account', hd },
+    reauthParams: { claims: JSON.stringify({ id_token: { auth_time: { essential: true }, ...amr } }) },
+    authParams: {
+      prompt: 'select_account',
+      ...(hd === undefined ? {} : { hd }),
+      claims: JSON.stringify({ id_token: { auth_time: { essential: false }, ...amr } }),
+    },
     ...(hd === undefined
       ? {}
       : {

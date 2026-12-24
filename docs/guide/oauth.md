@@ -50,7 +50,8 @@ credential kind.
    - Where it will return: the web address it came from, "an app on this computer", or an app on this device.
    - The workspace's name and slug, the person's role there, the tool groups, whether customer data and accounting
      documents are included, and whether the shop list is narrowed.
-   - Who is signed in.
+   - Who is signed in, with a button to sign out. It leads to the sign-in page, and the next sign-in comes back to the
+     same request.
 4. **Approve** or **Deny**. Every authorization shows the page; nothing is remembered, so a second client, or the same
    client again, asks again. The form is valid for ten minutes.
 5. On Approve, the client is sent back with a one-time code and exchanges it for tokens. The connection appears under

@@ -304,3 +304,15 @@ test('the admin pages stay quiet in the console', async () => {
   }
   adminWatch.expectClean();
 });
+
+test('an owner ends every session, their own included', async () => {
+  await admin.goto('/admin/users');
+  await admin.locator('#end-all-sessions-confirm').check();
+  // With JavaScript the dangerous form asks once more.
+  admin.once('dialog', (d) => void d.accept());
+  await admin.getByRole('button', { name: 'End every session' }).click();
+  await expect(admin).toHaveURL(/\/auth\/sign-in\?notice=all-ended$/);
+  await expect(admin.getByText('Every session on this server was ended')).toBeVisible();
+  await member.goto('/account');
+  await expect(member).toHaveURL(/\/auth\/sign-in/);
+});

@@ -4,7 +4,7 @@
 // the answer capped at 1 MiB before anything parses it. A host hook may refuse private addresses (`serve`). Failures
 // become `idp_unavailable` without the response body (it may echo codes or secrets back).
 import type { FetchLike } from '@mirakl-bridge/core';
-import { IdentityError } from './errors.ts';
+import { IdentityError, type IdentityFailureReason } from './errors.ts';
 
 /** Per call. */
 export const IDP_TIMEOUT_MS = 10_000;
@@ -39,7 +39,7 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array> {
   const declared = res.headers.get('content-length');
   if (declared !== null && Number(declared) > max) {
     await res.body?.cancel().catch(() => undefined);
-    throw new IdentityError('idp_unavailable', 'identity provider response is too large');
+    throw new IdentityError('idp_unavailable', 'identity provider response is too large', 'too_large');
   }
   if (res.body === null) return new Uint8Array(0);
   const reader = res.body.getReader();
@@ -51,7 +51,7 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array> {
     size += value.byteLength;
     if (size > max) {
       await reader.cancel().catch(() => undefined);
-      throw new IdentityError('idp_unavailable', 'identity provider response is too large');
+      throw new IdentityError('idp_unavailable', 'identity provider response is too large', 'too_large');
     }
     chunks.push(value);
   }
@@ -68,8 +68,8 @@ export function createIdentityHttp(options: IdentityHttpOptions): IdentityHttp {
   const hosts = new Set<string>([...options.hosts].map((h) => h.toLowerCase()));
   const timeoutMs = options.timeoutMs ?? IDP_TIMEOUT_MS;
   const maxBytes = options.maxBytes ?? IDP_MAX_RESPONSE_BYTES;
-  const unavailable = (what: string): IdentityError =>
-    new IdentityError('idp_unavailable', `identity provider ${what}`);
+  const unavailable = (what: string, reason: IdentityFailureReason = 'blocked'): IdentityError =>
+    new IdentityError('idp_unavailable', `identity provider ${what}`, reason);
 
   return {
     allowHost: (host) => {
@@ -102,18 +102,18 @@ export function createIdentityHttp(options: IdentityHttpOptions): IdentityHttp {
       try {
         res = await options.fetch(u.href, { ...init, redirect: 'manual', signal });
       } catch {
-        throw unavailable('is unreachable');
+        throw unavailable('is unreachable', timeout.aborted ? 'timeout' : 'unreachable');
       }
       if (res.status >= 300 && res.status < 400) {
         await res.body?.cancel().catch(() => undefined);
-        throw unavailable('answered with a redirect');
+        throw unavailable('answered with a redirect', 'redirect');
       }
       let bytes: Uint8Array;
       try {
         bytes = await readCapped(res, maxBytes);
       } catch (error) {
         if (error instanceof IdentityError) throw error;
-        throw unavailable('response could not be read');
+        throw unavailable('response could not be read', timeout.aborted ? 'timeout' : 'unreachable');
       }
       const empty = res.status === 204 || res.status === 205 || res.status === 304;
       return new Response(empty ? null : (bytes as Uint8Array<ArrayBuffer>), {

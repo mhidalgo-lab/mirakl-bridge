@@ -284,7 +284,7 @@ address**. It holds no name, identity, token or audit row. Retention and erasure
 | Audit rows | 90 days by default (`MB_AUDIT_RETENTION_DAYS`, 1 to 3650) | automatic purge at start and every six hours; `admin audit purge` |
 | Users | until you change the database by hand | not removable through the API; disable or erase them |
 | Identities | while bound | unbind, erasure |
-| Sessions | until sign-out, expiry or idle limit (12 hours and 30 minutes by default) | sign-out, disabling, demotion, unbinding, erasure, the purge (start and every six hours; the Worker's daily run) |
+| Sessions | until sign-out, expiry or idle limit (12 hours and 30 minutes by default) | sign-out, an owner ending every session, disabling, demotion, unbinding, erasure, the purge (start and every six hours; the Worker's daily run) |
 | Personal Mirakl keys | until deleted | the person, an admin, deleting the grant or workspace, erasure |
 | Tokens (rows), including the devices made by OAuth | live, then as history until `MB_AUDIT_RETENTION_DAYS` after they were revoked or expired | automatic purge (start and every six hours; the Worker's daily run) |
 | OAuth codes and tokens | their lifetime (5 minutes, 1 hour, 30 days; at most the device's 90 days), then until `MB_AUDIT_RETENTION_DAYS` after they expired, were replaced or their device was revoked | the same purge |

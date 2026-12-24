@@ -812,6 +812,29 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
 
+  'session end-all': {
+    flags: { yes: 'boolean' },
+    usage:
+      'session end-all [--yes]  (owner only; signs everyone out of the panel; device tokens and connected apps keep working)',
+    async run(ctx, p) {
+      noArgs(p);
+      if (bool(p, 'yes') !== true) {
+        if (ctx.stdin === undefined)
+          throw new UsageError('This signs everyone out: pass --yes to confirm, or run it in a terminal.');
+        if (!(await askYes(ctx.stdin, ctx.err, 'End every browser session on this server?'))) {
+          ctx.err('Cancelled. Nothing was changed.');
+          throw new UsageError('Not confirmed.');
+        }
+      }
+      const out = (await call(ctx, 'POST', '/sessions/end-all')) as { ended: number };
+      ctx.out(
+        ctx.json
+          ? JSON.stringify(out, null, 2)
+          : `Ended ${out.ended} session(s). Device tokens and connected apps keep working: see \`token list\` and \`oauth clients\`.`,
+      );
+    },
+  },
+
   'oauth clients': {
     flags: {},
     usage:

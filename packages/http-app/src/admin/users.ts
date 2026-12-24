@@ -118,6 +118,15 @@ export async function endUserSessions(ctx: OpContext, id: string): Promise<numbe
   return storage.sessions.deleteForUser(id, { audit: opAudit(ctx, 'session.revoke', { targetId: id }) });
 }
 
+/**
+ * Ends every browser session on the server, the caller's own included (ADR-0039): after an incident any of them may be
+ * the stolen one. Owner only. Device tokens, admin tokens and OAuth connections are not sessions and keep working.
+ */
+export async function endAllSessions(ctx: OpContext): Promise<number> {
+  ctx.requireOwner('end every session');
+  return ctx.deps.storage.sessions.deleteAll({ audit: opAudit(ctx, 'session.revoke-all') });
+}
+
 export function userRoutes(r: Router): void {
   const { storage } = r.deps;
 
@@ -134,6 +143,10 @@ export function userRoutes(r: Router): void {
     const user = await storage.users.get(q.id('user'));
     if (user === undefined) throw notFound('user');
     return { body: user };
+  });
+
+  r.route('POST', '/sessions/end-all', { action: 'session.revoke-all', ownerOnly: true }, async (q) => {
+    return { body: { ended: await endAllSessions(q) } };
   });
 
   r.route('POST', '/users', { action: 'user.create' }, async (q) => {

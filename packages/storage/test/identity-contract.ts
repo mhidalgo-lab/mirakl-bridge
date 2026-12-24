@@ -268,6 +268,19 @@ export function describeIdentityContract(name: string, make: () => Promise<Stora
         expect(await s.sessions.get(fresh?.id ?? '')).toBeDefined();
       });
 
+      it('ends every session of everyone at once, with the audit row written even when there is none', async () => {
+        const a = await user('a@example.com', 'owner');
+        const b = await user('b@example.com');
+        const made = [await session(a), await session(a, T0, '2'), await session(b, T0, '3')];
+        const row = { at: T0, kind: 'admin' as const, action: 'session.revoke-all', outcome: 'ok' as const };
+        expect(await s.sessions.deleteAll({ audit: row })).toBe(3);
+        for (const ses of made) expect(await s.sessions.get(ses?.id ?? '')).toBeUndefined();
+        expect(await s.sessions.deleteAll({ audit: row })).toBe(0);
+        expect((await actions()).filter((x) => x === 'session.revoke-all')).toHaveLength(2);
+        // the people and their identities stay, and can sign in again
+        expect(await session(b, T0, '4')).toBeDefined();
+      });
+
       it('touches at most once a minute and never fails', async () => {
         const a = await user('a@example.com');
         const ses = await session(a);

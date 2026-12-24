@@ -5,10 +5,16 @@
 // containing this application's AUD tag, `exp`. The `CF_Authorization` cookie is ignored (it is readable by any
 // application of the team domain). Service-token assertions carry no email and are refused.
 import { type Clock, systemClock } from '@mirakl-bridge/core';
+import { assuranceClaims } from './assurance.ts';
 import { IdentityError } from './errors.ts';
-import type { IdentityHttp } from './http.ts';
-import { type KeySource, remoteKeySource, verifyJwt } from './jwt.ts';
-import { canonicalEmail, type HeaderIdentityProvider, type VerifiedIdentity } from './types.ts';
+import { asRecord, type IdentityHttp } from './http.ts';
+import { CLOCK_SKEW_SECONDS, type KeySource, remoteKeySource, verifyJwt } from './jwt.ts';
+import {
+  type AccessTimeFailure,
+  canonicalEmail,
+  type HeaderIdentityProvider,
+  type VerifiedIdentity,
+} from './types.ts';
 
 export const CF_ACCESS_HEADER = 'cf-access-jwt-assertion';
 const TEAM_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -44,6 +50,42 @@ export function createCloudflareAccessProvider(options: CloudflareAccessOptions)
   const clock = options.clock ?? systemClock;
   const keys: KeySource = remoteKeySource(new URL(`${issuer}/cdn-cgi/access/certs`), options.http);
 
+  /**
+   * What the team's `get-identity` endpoint says about the assertion's person (ADR-0039): when they logged in (epoch
+   * ms; it documents its `iat` as "when the user logged in") and their `amr`. The assertion's `iat` cannot say when:
+   * Access issues a new application token from its global session without any login. Without a login time the sign-in
+   * still works, never counts as recent, and carries a reason code for the log.
+   */
+  async function identity(
+    assertion: string,
+    email: string,
+  ): Promise<{ at?: number; amr?: readonly string[]; failure?: AccessTimeFailure }> {
+    let body: Record<string, unknown> | null;
+    try {
+      const res = await options.http.fetch(`${issuer}/cdn-cgi/access/get-identity`, {
+        headers: { accept: 'application/json', cookie: `CF_Authorization=${assertion}` },
+      });
+      if (res.status !== 200)
+        return {
+          failure: res.status >= 500 ? 'status_5xx' : res.status >= 400 ? 'status_4xx' : 'status_2xx',
+        };
+      body = asRecord(JSON.parse(await res.text()));
+    } catch (error) {
+      if (error instanceof IdentityError) return { failure: error.reason ?? 'unreachable' };
+      if (error instanceof SyntaxError) return { failure: 'parse' };
+      throw error;
+    }
+    if (body === null) return { failure: 'parse' };
+    if (canonicalEmail(body['email']) !== email) return { failure: 'email_mismatch' };
+    const { amr } = assuranceClaims(body);
+    const known = amr === undefined ? {} : { amr };
+    const iat = body['iat'];
+    if (typeof iat !== 'number' || !Number.isFinite(iat) || iat <= 0)
+      return { ...known, failure: 'iat_missing' };
+    if (iat * 1000 > clock.now() + CLOCK_SKEW_SECONDS * 1000) return { ...known, failure: 'iat_future' };
+    return { ...known, at: Math.round(iat * 1000) };
+  }
+
   return {
     kind: 'header',
     id: 'cf-access',
@@ -77,9 +119,8 @@ export function createCloudflareAccessProvider(options: CloudflareAccessOptions)
         throw new IdentityError('invalid_token', 'the Access assertion has no subject');
       }
       // Access issued the assertion after its own IdP login for this email: Access is the email verifier here.
-      // The assertion is issued when Access authenticates the user (and again when it is refreshed): its `iat` is the
-      // best evidence of recency the header gives.
-      const iat = claims['iat'];
+      const seen = await identity(token.trim(), email);
+      const stated = assuranceClaims(claims);
       return Object.freeze({
         provider: 'cf-access',
         // The team is part of the identity: another team's assertion with a colliding `sub` is another person.
@@ -87,9 +128,11 @@ export function createCloudflareAccessProvider(options: CloudflareAccessOptions)
         email,
         emailVerified: true,
         displayName: null,
-        ...(typeof iat === 'number' && Number.isFinite(iat) && iat > 0
-          ? { authenticatedAt: Math.round(iat * 1000) }
-          : {}),
+        ...(seen.at === undefined ? {} : { authenticatedAt: seen.at }),
+        ...(seen.failure === undefined ? {} : { authTimeFailure: seen.failure }),
+        // The assertion's `amr` first; else the one of the identity answer, which the email check tied to this person.
+        ...(seen.amr === undefined ? {} : { amr: seen.amr }),
+        ...stated,
       });
     },
   };

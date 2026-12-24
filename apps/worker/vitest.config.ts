@@ -38,6 +38,8 @@ export const SHARED_SUITES = [
   'packages/http-app/test/panel-signin.test.ts',
   'packages/http-app/test/panel-guards.test.ts',
   'packages/http-app/test/panel-audit.test.ts',
+  'packages/http-app/test/panel-assurance.test.ts',
+  'packages/http-app/test/end-all-sessions.test.ts',
   'packages/http-app/test/personal-workspace.test.ts',
   'packages/http-app/test/panel-account.test.ts',
   'packages/http-app/test/oauth-flow.test.ts',

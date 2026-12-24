@@ -170,6 +170,12 @@ Role: admin; owner for an admin or owner. Removes the bound sign-in identity and
 
 Errors: 403; 404 (no such person, or nothing bound).
 
+### `POST /sessions/end-all`
+
+Role: owner. Ends every browser session of everyone, the caller's own included. No body. Device tokens, admin tokens and
+the apps connected with OAuth are not sessions and keep working: revoke those under Tokens. Answers `200` with the
+number of sessions ended: `{"ended": 7}`.
+
 ## 5. Instances
 
 ### `GET /instances`

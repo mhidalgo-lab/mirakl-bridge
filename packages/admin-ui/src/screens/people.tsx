@@ -67,6 +67,8 @@ export interface UsersListProps extends PageFrame {
   readonly filters: UserFilters;
   /** The cursor of the next page, if any. */
   readonly next?: string | undefined;
+  /** The viewer is an owner: offer to end every session on the server. */
+  readonly canEndAllSessions?: boolean;
 }
 
 const userColumns: readonly Column<UserRow>[] = [
@@ -132,6 +134,24 @@ export function UsersListPage(props: UsersListProps): Child {
         empty={filtered ? 'No one matches this filter.' : 'There are no users yet.'}
         next={nextHref(USERS, { q: f.q, role: f.role, status: f.status }, props.next)}
       />
+      {props.canEndAllSessions === true ? (
+        <section aria-labelledby="end-all-h">
+          <h2 id="end-all-h">Every session</h2>
+          <p>
+            Signs everyone out of the panel, you included. Use it after an incident. Device tokens, admin
+            tokens and connected apps are not sessions and keep working: revoke them under{' '}
+            <a href="/admin/tokens">Tokens</a> and <a href="/admin/oauth">Connected apps</a>. Sessions at the
+            sign-in provider are not ended either.
+          </p>
+          <DangerForm
+            action={`${USERS}/end-all-sessions`}
+            csrf={props.user.csrf}
+            id="end-all-sessions"
+            warning="End every session on this server. Everyone, you included, must sign in again."
+            submit="End every session"
+          />
+        </section>
+      ) : null}
     </Layout>
   );
 }

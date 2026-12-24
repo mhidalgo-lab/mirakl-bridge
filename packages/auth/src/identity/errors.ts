@@ -30,12 +30,17 @@ export type IdentityErrorCode =
   /** Re-authentication: the provider reports the person authenticated too long ago. */
   | 'reauth_stale';
 
+/** Why a call to a provider did not answer, as a fixed word that is safe to log. */
+export type IdentityFailureReason = 'blocked' | 'unreachable' | 'timeout' | 'redirect' | 'too_large';
+
 export class IdentityError extends Error {
   readonly code: IdentityErrorCode;
-  constructor(code: IdentityErrorCode, message: string) {
+  readonly reason?: IdentityFailureReason;
+  constructor(code: IdentityErrorCode, message: string, reason?: IdentityFailureReason) {
     super(message);
     this.name = 'IdentityError';
     this.code = code;
+    if (reason !== undefined) this.reason = reason;
   }
 }
 

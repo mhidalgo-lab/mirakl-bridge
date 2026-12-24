@@ -328,6 +328,7 @@ admin-api route POST /admin/api/v1/grants
 admin-api route POST /admin/api/v1/instances
 admin-api route POST /admin/api/v1/oauth/clients/:id/disable
 admin-api route POST /admin/api/v1/oauth/clients/:id/enable
+admin-api route POST /admin/api/v1/sessions/end-all
 admin-api route POST /admin/api/v1/tokens
 admin-api route POST /admin/api/v1/tokens/:id/revoke
 admin-api route POST /admin/api/v1/users
@@ -438,6 +439,8 @@ cli admin oauth clients
 cli admin oauth dcr
 cli admin oauth disable
 cli admin oauth enable
+cli admin session end-all
+cli admin session end-all --yes boolean
 cli admin setup-code
 cli admin setup-code --ttl-minutes string
 cli admin token create
@@ -599,6 +602,8 @@ env admin MB_LIMITS_RESPONSE_BYTES
 env admin MB_LIMITS_TIMEOUT_MS
 env admin MB_LISTEN
 env admin MB_LOGIN_ALLOW_DOMAINS
+env admin MB_LOGIN_REQUIRE_ACR
+env admin MB_LOGIN_REQUIRE_AMR
 env admin MB_LOG_LEVEL
 env admin MB_MASTER_KEY
 env admin MB_MASTER_KEY_PREVIOUS
@@ -619,6 +624,7 @@ env admin MB_OTEL_TIMEOUT_MS
 env admin MB_PASS_THROUGH
 env admin MB_PUBLIC_CATALOGUE
 env admin MB_PUBLIC_URL
+env admin MB_REAUTH_REQUIRE_PROOF
 env admin MB_SESSION_IDLE_MINUTES
 env admin MB_SESSION_MAX_HOURS
 env admin MB_TARGET_MASTER_KEY
@@ -655,6 +661,8 @@ env serve MB_LIMITS_RESPONSE_BYTES
 env serve MB_LIMITS_TIMEOUT_MS
 env serve MB_LISTEN
 env serve MB_LOGIN_ALLOW_DOMAINS
+env serve MB_LOGIN_REQUIRE_ACR
+env serve MB_LOGIN_REQUIRE_AMR
 env serve MB_LOG_LEVEL
 env serve MB_MASTER_KEY
 env serve MB_MASTER_KEY_PREVIOUS
@@ -675,6 +683,7 @@ env serve MB_OTEL_TIMEOUT_MS
 env serve MB_PASS_THROUGH
 env serve MB_PUBLIC_CATALOGUE
 env serve MB_PUBLIC_URL
+env serve MB_REAUTH_REQUIRE_PROOF
 env serve MB_SESSION_IDLE_MINUTES
 env serve MB_SESSION_MAX_HOURS
 env serve MB_TASKS
@@ -746,6 +755,8 @@ env worker MB_LIMITS_MAX_ROWS
 env worker MB_LIMITS_RESPONSE_BYTES
 env worker MB_LIMITS_TIMEOUT_MS
 env worker MB_LOGIN_ALLOW_DOMAINS
+env worker MB_LOGIN_REQUIRE_ACR
+env worker MB_LOGIN_REQUIRE_AMR
 env worker MB_LOG_LEVEL
 env worker MB_MASTER_KEY
 env worker MB_MASTER_KEY_PREVIOUS
@@ -766,6 +777,7 @@ env worker MB_PASS_THROUGH
 env worker MB_PLAN
 env worker MB_PUBLIC_CATALOGUE
 env worker MB_PUBLIC_URL
+env worker MB_REAUTH_REQUIRE_PROOF
 env worker MB_SESSION_IDLE_MINUTES
 env worker MB_SESSION_MAX_HOURS
 env worker MB_TEST_ENDPOINT

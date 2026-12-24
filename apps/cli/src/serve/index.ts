@@ -2,8 +2,10 @@
 // `mirakl-bridge serve`: the team server on Node (ADR-0012, ADR-0018). Hono's `app.fetch` is served by a small
 // `node:http` adapter (node-http.ts) that hands the socket to the app, so the client address comes from the connection
 // and never from a forwarding header. Logs go to stderr.
+
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { assuranceWarnings } from '@mirakl-bridge/auth';
 import { createLogger, type Logger } from '@mirakl-bridge/core';
 import { createApp, HostedTasks, purgeAudit } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
@@ -84,6 +86,9 @@ export async function startServe(env: Env, options: ServeOptions = {}): Promise<
       logger.warn('MB_TEST_MODE is on: loopback instances are allowed. Never use this in production.');
     if (config.endpointOverride !== undefined)
       logger.warn('MB_TEST_ENDPOINT is set: every request goes to a local test endpoint, not to Mirakl.');
+
+    if (config.app.identity !== undefined)
+      for (const warning of assuranceWarnings(config.app.identity)) logger.warn(warning);
 
     // Plain HTTP only: TLS is the reverse proxy's job (ADR-0012).
     const http = createNodeServer(
