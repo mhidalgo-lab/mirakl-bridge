@@ -3,6 +3,7 @@ import type { ToolAnnotations } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
 import type { ToolContext } from './context.ts';
 import type { Role } from './mirakl/connection.ts';
+import { refuseUnshown } from './writes/common.ts';
 import type { WriteSpec } from './writes/types.ts';
 
 /**
@@ -133,6 +134,8 @@ export function defineWriteTool<I extends InputSchema>(
 ): ToolDefinition<I> {
   return {
     ...def,
+    // Every string argument, whatever the tool declares, must reach the approval as it will be sent.
+    inputSchema: def.inputSchema.superRefine((args, ctx) => refuseUnshown(args, ctx)) as I,
     group: 'writes',
     handler: async () => {
       throw new Error(`${def.name} is a write tool: it runs through the write runner only.`);

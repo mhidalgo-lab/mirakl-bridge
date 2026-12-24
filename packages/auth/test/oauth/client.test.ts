@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   clientHostAllowed,
   IdentityConfigError,
@@ -50,6 +50,28 @@ describe('isCimdClientId', () => {
       expect(isCimdClientId(u, { testMode: false }), u).toBe(true);
     }
   });
+  it('refuses a host a URL parser cannot read at all', () => {
+    // Which malformed names a parser rejects depends on the runtime (Node.js 24.24 reads "xn--a", 24.16 does not), so
+    // the parser's answer is given here.
+    const id = 'https://client.example.com/cb';
+    expect(isCimdClientId(id)).toBe(true);
+    const parser = vi.spyOn(URL, 'canParse').mockReturnValue(false);
+    try {
+      expect(isCimdClientId(id)).toBe(false);
+    } finally {
+      parser.mockRestore();
+    }
+  });
+
+  it('refuses a host a URL parser reads as an IPv4 address, in hexadecimal too', () => {
+    for (const id of [
+      'https://127.0.0.0x1/meta.json',
+      'https://0x7f.0x1/meta.json',
+      'https://a.0X/meta.json',
+    ])
+      expect(isCimdClientId(id), id).toBe(false);
+  });
+
   it('refuses everything else', () => {
     for (const u of [
       '',

@@ -5,13 +5,14 @@
 // Other processes wait up to the busy timeout. DatabaseSync is synchronous: a waiting lock blocks this process's event
 // loop for at most that long.
 
-import { closeSync, openSync } from 'node:fs';
+import { closeSync, openSync, realpathSync, statSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import {
   createSqlStorage,
   type SqlDriver,
   type SqlRow,
   type SqlStatement,
+  type SqlStorageOptions,
   type Storage,
 } from '@mirakl-bridge/storage';
 
@@ -20,6 +21,38 @@ const MAX_CACHED_STATEMENTS = 512;
 export interface SqliteOptions {
   /** How long a statement waits for another process's write lock. Default 5000. */
   readonly busyTimeoutMs?: number;
+}
+
+export interface LooseFile {
+  readonly file: string;
+  /** Permission bits in octal, as `ls` and `chmod` write them: `0644`. */
+  readonly mode: string;
+}
+
+/**
+ * The database file and its `-wal` and `-shm` files that users other than the owner may read or write. It only looks:
+ * an operator may have chosen a group mode on purpose, so the caller warns and nothing is changed. A file that is not
+ * there or cannot be looked at is left out, and on Windows, where these bits say nothing, so is every file.
+ */
+export function looseFileModes(path: string, platform: NodeJS.Platform = process.platform): LooseFile[] {
+  if (path === ':memory:' || platform === 'win32') return [];
+  let real = path;
+  try {
+    // SQLite names -wal and -shm after the file a link points at.
+    real = realpathSync(path);
+  } catch {
+    return [];
+  }
+  const out: LooseFile[] = [];
+  for (const file of [real, `${real}-wal`, `${real}-shm`]) {
+    try {
+      const mode = statSync(file).mode & 0o777;
+      if ((mode & 0o077) !== 0) out.push({ file, mode: mode.toString(8).padStart(4, '0') });
+    } catch {
+      // Not there: nothing to report.
+    }
+  }
+  return out;
 }
 
 /** `path` is a file (created with mode 0600 on POSIX) or `:memory:`. */
@@ -94,6 +127,10 @@ export function openSqliteDriver(path: string, options: SqliteOptions = {}): Sql
 }
 
 /** The whole storage on a SQLite file; call `migrate()` before use. */
-export function openSqliteStorage(path: string, options: SqliteOptions = {}): Storage {
-  return createSqlStorage(openSqliteDriver(path, options));
+export function openSqliteStorage(
+  path: string,
+  options: SqliteOptions & Pick<SqlStorageOptions, 'onAudit'> = {},
+): Storage {
+  const { onAudit, ...driver } = options;
+  return createSqlStorage(openSqliteDriver(path, driver), onAudit === undefined ? {} : { onAudit });
 }

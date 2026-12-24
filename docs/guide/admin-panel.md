@@ -58,7 +58,9 @@ export MB_GOOGLE_HOSTED_DOMAIN=example.com    # optional: only accounts of this 
 (which a person can remove), so it is a real restriction. Accounts outside the domain are refused.
 
 **Strict re-authentication.** Sensitive actions ask for a sign-in under ten minutes old (section 6). Google documents no
-`prompt=login`; the server asks for `auth_time` through the `claims` parameter and refuses a value older than five minutes.
+`prompt=login`; the server asks for `auth_time` through the `claims` parameter on every sign-in, treats an old value as an
+old sign-in, and accepts a re-authentication only with a value at most five minutes old. So with `auth_time` on, a person
+whose Google session is old may have to sign out of Google before a sensitive action.
 Google sends `auth_time` only when the project is set up to send it: if the ID token has none, the round trip through
 Google counts as the re-authentication, which is weaker (a person who is still signed in to Google is sent back without
 typing anything). For the strict form, enable `auth_time` in the Google settings of your Cloud project and check with a
@@ -104,8 +106,10 @@ some providers send it). Stored identities include the issuer, so changing `MB_O
 `sub` at the new provider sign in as someone bound under the old one: people bind again.
 
 For re-authentication the server sends `max_age=0` and `prompt=login` and requires an `auth_time` claim at most five
-minutes old. A provider that ignores `max_age` or sends no `auth_time` cannot complete a re-authentication: people
-will be sent back to the sign-in page when they try a sensitive action. Ask the provider to include `auth_time`.
+minutes old. A sign-in without `auth_time` is never recent, whether or not it was a re-authentication: people can sign in
+and read, but a sensitive action shows a page saying that the provider did not say when they signed in. Ask the provider
+to include `auth_time`, or make the change with `mirakl-bridge admin` or the admin API. The first owner setup still
+works.
 
 ### Cloudflare Access
 
@@ -118,7 +122,7 @@ adds a signed `Cf-Access-Jwt-Assertion` header, which the server verifies agains
    provider). **Do not put `/w/` (the MCP endpoints), `/admin/api/` or `/healthz` behind Access**: assistants send device
    tokens, not Access sessions, and would be refused.
 3. Add a policy for the people who may sign in (for example emails ending in your domain). Set the session duration
-   deliberately: it is the real control over how long someone stays signed in (see section 11).
+   deliberately: it is the real control over how long someone stays signed in (see section 4).
 4. Copy the application's "Application Audience (AUD) tag" and your team name (`<team>.cloudflareaccess.com`).
 
 ```sh
@@ -126,8 +130,18 @@ export MB_CF_ACCESS_TEAM=myteam                     # or myteam.cloudflareaccess
 export MB_CF_ACCESS_AUD=<application audience tag>
 ```
 
-The team and the audience come from configuration only; the `CF_Authorization` cookie is ignored and a service-token
-assertion (no email) is refused. A request to `/auth/start/cf-access` that does not come through Access has no header and
+Access reuses its session without asking the person anything, and the assertion's `iat` says only when that copy of the
+token was issued. So the server asks your team's `/cdn-cgi/access/get-identity` endpoint when the person logged in. A
+re-authentication needs a login at most five minutes old. When it is older, the panel shows a link that signs the person
+out of Access (every application behind it) so that the next sign-in is a new one. Access may take that new login from a
+live session at your identity provider without a password prompt. The call is the one Cloudflare documents for the
+[application token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/).
+If it gives no usable login time, sign-in works but sensitive actions are refused with a page that says so (see
+Troubleshooting). An Access application with a binding cookie is untested: that cookie never reaches this server, so
+the call may be refused.
+
+The team and the audience come from configuration only; the server ignores a `CF_Authorization` cookie that a browser
+sends and refuses a service-token assertion (no email). A request to `/auth/start/cf-access` that does not come through Access has no header and
 is refused like any failed sign-in.
 
 ## 3. Who may sign in
@@ -156,7 +170,54 @@ taken over), unbind them: Users, the person, "Unbind identity" in the panel, or
 `mirakl-bridge admin user unbind --user EMAIL`. It removes the identity and ends their sessions; their next sign-in binds
 again by verified email. For admins and owners this needs an owner.
 
-## 4. Sessions
+## 4. Sign-in pathways and sessions
+
+### Pathways and their strength
+
+The server holds no passwords and checks no second factor. **It assumes a sign-in proves a single factor unless the
+provider says otherwise. Enforce multi-factor authentication at the provider** (for Access, with an Access policy or
+Access's own multi-factor setting).
+
+| Pathway | Who it is | What it proves | Re-authentication for a sensitive action | Lifetime |
+|---|---|---|---|---|
+| Generic OpenID Connect | a person | the issuer's sign-in; `amr`, `acr` if it sends them | strong: a new prompt, with `auth_time` at most five minutes old; without `auth_time` no sign-in is recent | session limits below |
+| Google | a person | a Google sign-in; `amr` only if the project enables it | strong only if the project sends `auth_time` (asked at every sign-in); otherwise weaker: may be silent | session limits below |
+| Cloudflare Access | a person | your Access policy | an Access login at most five minutes old; may be silent at the identity provider | session limits below, and Access's own |
+| GitHub | a person | a GitHub sign-in | weaker: GitHub cannot be made to prompt, so it may be silent | session limits below |
+| Setup code | the first owner | a sign-in above plus a one-time code | not applicable | code: one hour, once |
+| OAuth for MCP clients ([guide](oauth.md)) | an app a signed-in person approved | the person's session at approval | none after approval | access token 1 hour; the connection at most 90 days |
+| Device token | an assistant | possession of the token | none | 90 days by default, until revoked |
+| Admin token | the admin API and remote CLI | possession of the token | none | 30 days by default, at most 365, until revoked |
+| Local CLI | whoever controls the host | access to the database and the master key | none | per command |
+
+An invited person is bound to the first identity, from any enabled provider, whose verified email matches. Every enabled
+provider is trusted for every email (accepted risk, [ADR-0039](../adr/0039-sign-in-assurance-and-ending-every-session.md)):
+enable only providers that verify email ownership.
+
+### Stricter settings
+
+| Setting | Effect | Default |
+|---|---|---|
+| `MB_REAUTH_REQUIRE_PROOF` | `true`: sensitive actions need a sign-in time the provider states. GitHub can never do them in the panel; Google only when it sends `auth_time` (generic OpenID Connect needs it with the setting off too). Use the command line or the admin API instead, or another provider (unbind the person first). The server warns at start when no enabled provider can prove it. | `false` |
+| `MB_LOGIN_REQUIRE_AMR` | comma-separated `amr` values; a sign-in must carry one of them, for example `mfa,hwk,otp` | unset |
+| `MB_LOGIN_REQUIRE_ACR` | comma-separated `acr` values; a sign-in's `acr` must be one of them (also sent to generic OpenID Connect as `acr_values`) | unset |
+
+With `MB_LOGIN_REQUIRE_AMR` or `MB_LOGIN_REQUIRE_ACR`, a sign-in without the claim is refused (log reason `assurance`):
+
+| Provider | `amr` | `acr` |
+|---|---|---|
+| Generic OpenID Connect | if the issuer sends it (optional in the standard) | if the issuer sends it |
+| Google | only if enabled in the Google project (the server asks for it) | not documented |
+| GitHub | never: every GitHub sign-in is refused | never |
+| Cloudflare Access | from the assertion, else from the `get-identity` answer for the same email; present only when your identity provider shares it, so check yours first | not documented |
+
+Read what your provider really sends before turning these on: a wrong value locks everyone out of the panel. The command
+line on the host still works. Existing sessions are not checked again: end every session after a change.
+
+A sign-in starts only from this server's own pages, the address bar or a bookmark (`Sec-Fetch-Site`). A link on another
+site shows the sign-in page instead, so nobody is signed in without a click.
+
+### Sessions
 
 | Setting | Meaning | Default | Range |
 |---|---|---|---|
@@ -168,6 +229,22 @@ kept) in a cookie named `__Host-mb_session` (`Secure`, `HttpOnly`, `SameSite=Lax
 person keeps at most 20 (the oldest ends), signing out deletes it, and disabling, demoting, unbinding or erasing a person
 ends all of theirs at once. People see and end their own under Account, My sessions; owners and admins end a person's
 sessions from Users. Expired sessions are deleted with the daily or six-hourly audit purge.
+
+Why these limits: the defaults (30 minutes, 12 hours) end an unattended browser quickly and fit one working day. The
+upper bounds (a day idle, seven days in all) are there for a small team on managed, locked devices that reads more than it
+changes; sensitive actions still ask for a sign-in under ten minutes old. Longer values give a stolen cookie more time:
+do not raise them on shared or unmanaged devices.
+
+**Provider sessions.** The panel's session is its own. It does not follow the provider's: signing out of the provider,
+or disabling the account there, does not end a live panel session, and signing out of the panel does not sign out of the
+provider (no single logout). So on a shared computer sign out of both, and when someone leaves, disable them in the panel
+too. A re-authentication replaces the panel session with a new one.
+
+**Ending every session.** After an incident an owner ends every session at once: Users, "End every session" (needs a
+recent sign-in and a confirmation), `mirakl-bridge admin session end-all`, or `POST /admin/api/v1/sessions/end-all`.
+The owner's own session ends too. Device tokens, admin tokens and connected apps are not sessions and keep working:
+revoke them under Tokens and Connected apps (`admin token revoke`, `admin oauth disable`). Provider sessions are not
+ended either: a person whose provider session is live can sign in again with one click.
 
 Panel requests are limited to 120 a minute per session and 300 a minute per person across sessions; a person signing in
 more than ten times in ten minutes is refused.
@@ -209,6 +286,7 @@ the last one is refused.
 | Workspaces and grants: create, change, delete | no | yes | yes |
 | Turn the customer-data or accounting switch on (workspace or grant) | no | no | yes |
 | Users: add, disable and enable, erase, end sessions, unbind | no | members only | everyone |
+| End every session on the server | no | no | yes |
 | Create, promote, demote, disable, erase or unbind an admin or an owner | no | no | yes |
 | Device token for yourself | yes | yes | yes |
 | Device token for someone else | no | no | yes (never on a `personal` workspace) |
@@ -224,9 +302,9 @@ apply to both. A change of role takes effect on the next request. The panel refu
 **Re-authentication.** These actions need a sign-in under ten minutes old; otherwise the panel sends the person through the
 provider again and returns them to the form: adding, replacing or deleting an instance or a credential, deleting a
 workspace, turning a data switch on, changing a role, disabling, enabling, erasing or unbinding a person, creating an admin
-or an owner, revoking an admin token, making a device token for someone else, and storing or deleting a personal key, disabling or enabling a connected app and switching self-registration. Ending
-sessions, creating a member, making your own device token and reading pages do not need it. How strong a re-authentication
-is depends on the provider (section 2).
+or an owner, revoking an admin token, making a device token for someone else, and storing or deleting a personal key, disabling or enabling a connected app and switching self-registration, and ending every session. Ending
+one person's sessions, creating a member, making your own device token and reading pages do not need it. How strong a re-authentication
+is depends on the provider (section 4).
 
 ## 7. Workspaces, grants, data switches and the shop picker
 
@@ -340,9 +418,8 @@ both routes use the same host name. Forward `Host` and set `MB_TRUSTED_PROXIES` 
   verified email matches. If one enabled provider lets people claim an email they do not own, that provider can take over
   an invited person's account. Enable only providers that verify email ownership; for a generic OpenID Connect provider,
   the issuer must set `email_verified` honestly.
-- **Re-authentication is as strong as the provider.** Generic OpenID Connect with `auth_time` is strict; Google is strict
-  only when it sends `auth_time`; GitHub cannot be forced to prompt; Cloudflare Access counts a freshly verified assertion,
-  because it has no redirect flow, so the real control is Access's own session duration and policy. Set that policy.
+- **Re-authentication is as strong as the provider** (section 4). `MB_REAUTH_REQUIRE_PROOF=true` refuses what cannot be
+  proven. With Cloudflare Access, also set Access's own session duration and policy.
 - **The setup code is open to any verified identity** while no owner exists. It is 256 bits, one hour and single use; the
   control is to run `admin setup-code` (or `cf:setup`) only when you are ready to use it.
 - **Admins can widen grants** (tool groups, shops) within a workspace. Only the two data switches and the shared
@@ -354,6 +431,14 @@ Troubleshooting: a refused sign-in gives the same page for every reason, so read
 a reason code, never an email or a code) and the audit log (`auth`, `signin.refused`). Typical causes: the redirect
 address registered with the provider differs from `<MB_PUBLIC_URL>/auth/callback/<provider>`; the email is not verified;
 the person has no account and the domain is not in `MB_LOGIN_ALLOW_DOMAINS`; the person is disabled.
+
+"Cloudflare Access did not report a login time": the log has `access login time unavailable` with a reason
+(`status_4xx`, `status_5xx`, `status_2xx`, `redirect`, `timeout`, `unreachable`, `blocked`, `too_large`, `parse`,
+`email_mismatch`, `iat_missing`, `iat_future`). `status_4xx` with a binding cookie on the Access application is the
+untested combination above; `iat_future` points at the server's clock. Signing out of Access does not help while the
+reason persists: use `mirakl-bridge admin` or the admin API.
+
+"Your provider did not say when you signed in": the ID token has no `auth_time`. Turn it on at the provider.
 
 ## Settings reference
 
@@ -371,3 +456,5 @@ the person has no account and the domain is not in `MB_LOGIN_ALLOW_DOMAINS`; the
 | `MB_OAUTH_CLIENT_HOSTS` | hosts whose apps may identify themselves by address, comma-separated, `*.example.com` allowed | any public host |
 | `MB_SESSION_IDLE_MINUTES` | idle session limit (5 to 1440) | `30` |
 | `MB_SESSION_MAX_HOURS` | absolute session limit (1 to 168) | `12` |
+| `MB_REAUTH_REQUIRE_PROOF` | sensitive actions need a sign-in time the provider states ([section 4](#stricter-settings)) | `false` |
+| `MB_LOGIN_REQUIRE_AMR`, `MB_LOGIN_REQUIRE_ACR` | required `amr` / `acr` values ([section 4](#stricter-settings)) | unset |

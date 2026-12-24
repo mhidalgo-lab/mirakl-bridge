@@ -5,7 +5,7 @@
 // the same isolate is booting waits for the result by polling a plain field (its own timers, in its own context), then
 // boots by itself if none came. A failed boot is remembered with a growing pause, so a broken configuration costs one
 // attempt per pause and not one per request.
-import { KeyError, type Keyring, loadKeyring } from '@mirakl-bridge/auth';
+import { assuranceWarnings, KeyError, type Keyring, loadKeyring } from '@mirakl-bridge/auth';
 import {
   createLogger,
   createOtlpExporter,
@@ -17,7 +17,7 @@ import {
   type TelemetrySource,
   webCryptoRandom,
 } from '@mirakl-bridge/core';
-import { type AppDeps, createApp } from '@mirakl-bridge/http-app';
+import { type AppDeps, auditLogLine, createApp } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
 import { type D1DriverOptions, openD1Storage } from '@mirakl-bridge/storage-d1';
 import { cacheApiTier } from './cache.ts';
@@ -105,7 +105,11 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     if (error instanceof KeyError) throw new WorkerConfigError(`${error.message} ${error.hint}`);
     throw error;
   }
-  const storage = openD1Storage(env.DB, options.onUsage === undefined ? {} : { onUsage: options.onUsage });
+  const storage = openD1Storage(env.DB, {
+    ...(options.onUsage === undefined ? {} : { onUsage: options.onUsage }),
+    // Its own logger: the copy does not depend on MB_LOG_LEVEL.
+    ...(config.auditLog ? { onAudit: auditLogLine(createLogger({ level: 'info' })) } : {}),
+  });
   try {
     await storage.migrate();
   } catch (error) {
@@ -175,6 +179,8 @@ export async function bootRuntime(env: WorkerEnv, options: BootOptions = {}): Pr
     logger.info('the exact limiter is on: per-credential gate state lives in Durable Objects, not D1');
   if (config.app.testMode)
     logger.warn('MB_TEST_MODE is on: loopback instances are allowed. Never use this in production.');
+  if (config.app.identity !== undefined)
+    for (const warning of assuranceWarnings(config.app.identity)) logger.warn(warning);
   return { config, deps, storage, keyring, logger, app };
 }
 

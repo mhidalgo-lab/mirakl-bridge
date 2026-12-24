@@ -2,6 +2,12 @@
 
 Thanks for helping. Read [AGENTS.md](AGENTS.md) first: its hard rules apply to every change.
 
+## Bugs and feature requests
+
+Open a [GitHub issue](https://github.com/mhidalgo-lab/mirakl-bridge/issues). For a bug, give the version, how you run
+the server and the steps to reproduce it. Never paste a key, a token or marketplace data. Vulnerabilities go to
+[SECURITY.md](SECURITY.md) instead, not to an issue.
+
 ## Setup
 
 Node 24 or newer and pnpm (the version in `package.json` `packageManager`; `corepack enable` picks it up).

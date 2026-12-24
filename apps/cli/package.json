@@ -1,6 +1,6 @@
 {
   "name": "mirakl-bridge",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "mcpName": "io.github.mhidalgo-lab/mirakl-bridge",
   "description": "Unofficial, read-only MCP server for Mirakl marketplaces: let AI agents look up orders, shipments, offers, catalog rules and import errors",
   "license": "Apache-2.0",
@@ -54,6 +54,7 @@
     "@mirakl-bridge/storage-sqlite": "workspace:*",
     "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "24.19.4",
+    "fast-check": "4.11.0",
     "tsdown": "0.23.8"
   },
   "dependencies": {

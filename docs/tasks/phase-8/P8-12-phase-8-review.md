@@ -1,7 +1,7 @@
 ---
 id: P8-12
 title: Phase 8 review
-status: doing
+status: done
 priority: high
 depends: [P8-01, P8-02, P8-04, P8-06, P8-08, P8-09, P8-10]
 adr: []
@@ -13,7 +13,7 @@ Review and bench of the Phase 8 hot paths.
 
 ## Acceptance
 
-- [ ] Release v0.8 / v0.9
+- [x] Release v0.8 (0.8.0, 2026-12-22)
 
 ## Result
 
@@ -30,9 +30,8 @@ new setting off (before P8-03 and P8-05 were merged): the same upstream requests
 no measurable change of CPU time (runs differ by up to about 20%, so a smaller change would not show). Not measured: the
 cost with the new settings on, and a real Worker.
 
-**Open.**
+**Open, each in its own task or in the launch checklist (P9-08).**
 
-- The release (v0.8 / v0.9).
 - P8-02: link templates confirmed on a real operator and seller back office.
 - P8-10: MCP Tasks with a real client.
 - Not tried in the real products: MCP Apps views, the client configuration formats, the public catalogue with a

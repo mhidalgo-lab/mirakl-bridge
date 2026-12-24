@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { IdentityConfigError, parseIdentityConfig } from '../../src/index.ts';
+import { assuranceWarnings, IdentityConfigError, parseIdentityConfig } from '../../src/index.ts';
 
 const parse = (env: Record<string, string>, testMode = false) => parseIdentityConfig(env, { testMode });
 const message = (env: Record<string, string>, testMode = false): string => {
@@ -137,5 +137,41 @@ describe('identity configuration', () => {
     expect(message(env)).toMatch(/^MB_OIDC_ISSUER:/);
     expect(parse(env, true).providers).toHaveLength(1);
     expect(message({ ...env, MB_OIDC_ISSUER: 'http://sso.example.com' }, true)).toMatch(/^MB_OIDC_ISSUER:/);
+  });
+});
+
+describe('assurance settings (ADR-0039)', () => {
+  const github = { MB_GITHUB_CLIENT_ID: 'id', MB_GITHUB_CLIENT_SECRET: 'secret' };
+  const oidc = {
+    MB_OIDC_ISSUER: 'https://id.example.com',
+    MB_OIDC_CLIENT_ID: 'id',
+    MB_OIDC_CLIENT_SECRET: 'secret',
+  };
+  it('are off by default', () => {
+    expect(parse(github)).toMatchObject({ requireProvenReauth: false, requireAmr: [], requireAcr: [] });
+  });
+
+  it('reads comma-separated values', () => {
+    const c = parse({ MB_LOGIN_REQUIRE_AMR: 'mfa, hwk', MB_LOGIN_REQUIRE_ACR: 'urn:a:b' });
+    expect([c.requireAmr, c.requireAcr]).toEqual([['mfa', 'hwk'], ['urn:a:b']]);
+  });
+
+  it.each([
+    ['MB_REAUTH_REQUIRE_PROOF', 'yes'],
+    ['MB_LOGIN_REQUIRE_AMR', ','],
+    ['MB_LOGIN_REQUIRE_ACR', 'two words'],
+  ])('refuses %s=%s rather than reading it as off', (name, value) => {
+    expect(() => parse({ [name]: value })).toThrow(name);
+  });
+
+  it('warns when no enabled provider can satisfy them', () => {
+    const proof = { MB_REAUTH_REQUIRE_PROOF: 'true' };
+    expect(assuranceWarnings(parse({ ...github, ...proof }))[0]).toContain('no enabled provider can prove');
+    expect(assuranceWarnings(parse({ ...github, ...oidc, ...proof }))).toEqual([]);
+    expect(assuranceWarnings(parse(github))).toEqual([]);
+    expect(assuranceWarnings(parse({ ...github, MB_LOGIN_REQUIRE_AMR: 'mfa' }))[0]).toContain('GitHub');
+    const google = { MB_GOOGLE_CLIENT_ID: 'id', MB_GOOGLE_CLIENT_SECRET: 'secret' };
+    expect(assuranceWarnings(parse({ ...google, ...proof }))[0]).toContain('only Google');
+    expect(assuranceWarnings(parse(proof))).toEqual([]);
   });
 });

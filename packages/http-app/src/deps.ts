@@ -97,6 +97,8 @@ export interface WritesConfig {
   readonly maxCost?: number;
   /** `MB_WRITE_PRICE_CHANGE_PCT` (default 20): a larger price change needs its own confirmation. */
   readonly priceChangePct: number;
+  /** `MB_WRITE_CARRIER_DOMAINS` (ADR-0036): domains a tracking page may be on. Absent or empty: any. */
+  readonly carrierDomains?: readonly string[];
 }
 
 /** Both deployment switches of ADR-0024 are on. */
@@ -139,9 +141,17 @@ export interface AppDeps {
    * request that did not arrive from the network). The app also ignores a loopback, private, link-local or
    * unspecified address as "not a real client" (`clientBucket` in security.ts): the failure limit then never blocks,
    * because a shared bucket would let one client lock everyone out; it only throttles the audit rows of refusals
-   * (one per minute). IPv6 clients are bucketed by /64. Nothing else keys a lock-out on an address.
+   * (one per minute). IPv6 clients are bucketed by /64. One exception: the admin and panel sign-in limit
+   * (`failureBucket`) also counts a private address the host gives, one by one. Nothing else keys a lock-out on an
+   * address.
    */
   readonly clientAddress?: (request: Request, env: unknown) => string | undefined;
+  /**
+   * Host hook (ADR-0038): a proxy the host trusts says the client sent this request over plain http. Never true on the
+   * word of anyone else, and false when the proxy says nothing. Refused when the public URL is https. Absent: never.
+   * The Worker refuses http by its own request URL, before the app.
+   */
+  readonly reportsPlainHttp?: (request: Request, env: unknown) => boolean;
   /**
    * Host hook: whether a request may wait in an in-process queue until another request's upstream call ends. Node:
    * yes (the default). Workers: no, because a promise must not cross a request boundary (L-201); there every upstream

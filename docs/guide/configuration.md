@@ -23,6 +23,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_WRITES_EXPERIMENTAL` | `false` | `true` accepts that write tools are experimental and unverified against a real marketplace. Without it, `MB_WRITES` (or `writes: true` in the file) stops the server at startup. |
 | `MB_WRITE_LIMIT` | `20` | Approved writes per rolling day for this process (1 to 200). |
 | `MB_WRITE_PRICE_CHANGE_PCT` | `20` | A price change above this percentage needs its own confirmation (1 to 50). |
+| `MB_WRITE_CARRIER_DOMAINS` | any | Comma-separated domains a tracking page (`carrier_url` of `update_order_tracking`) may be on, subdomains included, e.g. `carrier.example,parcels.example` ([ADR-0036](../adr/0036-carrier-domain-allow-list.md)). No scheme, port, path or `*`. |
 | `MB_TOOLS` | all | Comma-separated tool names to offer. |
 | `MB_GROUPS` | `core,orders,offers,shops,catalog,imports,diagnostics,messages,reports` (plus `accounting` and `writes` when a connection turns them on) | Comma-separated tool groups to offer. `writes` cannot be listed here: it follows `MB_WRITES`. |
 | `MB_CALL_BUDGET` | `20` | Most Mirakl requests one tool call may make (max 100). Tools that need more are hidden. |
@@ -243,3 +244,26 @@ reports the server's health, TLS, OAuth metadata, whether the device token works
 `--secret-env` (or `--secret-stdin`) only the server is checked. The token is never an argument, and no redirect is
 followed. A workspace in pass-through mode also needs your Mirakl key, which `doctor` does not send.
 
+## Characters a person cannot see
+
+Text can carry characters that show as nothing: tag characters, variation selectors, zero-width and filler letters,
+soft hyphens, direction controls (Unicode `Default_Ignorable_Code_Point`), U+FFF9 to U+FFFB and the blank braille
+pattern U+2800. An assistant still reads them.
+
+| Where | What happens |
+|---|---|
+| Text read from Mirakl | They are removed. |
+| An approval, in the client or on the panel page | Each is written out, for example `<U+200B>`. |
+| Text a write sends (reply, carrier name and address) | The call is refused. |
+
+They are kept where ordinary text needs them: U+FE0E and U+FE0F straight after an emoji or in a keycap, U+200D inside
+an emoji sequence, the three flags written with tag characters (England, Scotland, Wales), U+200C between two
+Arabic-script letters (Persian, Urdu) and U+200C or U+200D next to an Indic virama. Variation selectors of CJK
+ideographs and of Mongolian are not kept: a glyph variant chosen with one is shown in its default form and cannot be
+sent by a write.
+
+An approval also writes out, and a write also refuses, what has no settled look: other format characters (such as the
+Arabic number sign U+0600), private-use characters, unassigned code points and noncharacters. Text read from Mirakl
+keeps them. Which code points are unassigned follows the Unicode version of the runtime (Node or the Worker), so a very
+new emoji can be refused until the runtime knows it. Every string argument of a write tool is checked, so an id or a
+tracking number that contains a look-alike of the `untrusted-data` marker is refused too.

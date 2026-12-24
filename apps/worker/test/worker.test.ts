@@ -5,6 +5,7 @@ import { createExecutionContext, createScheduledController, waitOnExecutionConte
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
+import { bootRuntime } from '../src/boot.ts';
 import { SCHEDULE_CRON } from '../src/crons.ts';
 import type { WorkerEnv } from '../src/env.ts';
 import worker from '../src/index.ts';
@@ -71,6 +72,21 @@ describe('worker fetch', () => {
     expect(res.status).toBe(421);
   });
 
+  it('refuses plain http when the public URL is https, before it looks at the token', async () => {
+    const res = await self.fetch(
+      new Request(`${PUBLIC_URL.replace('https:', 'http:')}/w/harbor-lane/mcp`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer mbd_nope', 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    );
+    expect(res.status).toBe(421);
+    expect(await res.json()).toMatchObject({ error: { code: 'MB_HOST_REFUSED' } });
+    // The Worker's own answers carry the same headers as the app's (ASVS 3.4).
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(res.headers.get('strict-transport-security')).toContain('max-age');
+  });
+
   it('gives one 401 for a bad token, with security headers', async () => {
     const res = await self.fetch(
       new Request(`${PUBLIC_URL}/w/harbor-lane/mcp`, {
@@ -94,6 +110,57 @@ describe('worker fetch', () => {
     expect((msg.result as { isError?: boolean }).isError).not.toBe(true);
     const audit = await world.storage.audit.list({ workspaceId: world.workspaceId, limit: 10 });
     expect(audit.items.some((a) => a.action === 'search_orders' && a.outcome === 'ok')).toBe(true);
+  });
+});
+
+describe('worker security events (ADR-0038, ADR-0040)', () => {
+  it('ignores X-Forwarded-Proto: the platform’s own URL says how the request came', async () => {
+    const request = mcpRequest(world, { method: 'ping', params: {} });
+    request.headers.set('x-forwarded-proto', 'http');
+    expect((await self.fetch(request)).status).toBe(200);
+  });
+
+  it('says one line a minute for plain http, with nothing of the request', async () => {
+    // Past the window of the refusal another test made in this isolate.
+    const later = Date.now() + 3_600_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    const said: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((line) => void said.push(String(line)));
+    const call = () =>
+      worker.fetch(
+        new Request(`${PUBLIC_URL.replace('https:', 'http:')}/w/attacker-text/mcp`, { method: 'POST' }),
+        env as unknown as WorkerEnv,
+        createExecutionContext(),
+      );
+    for (let i = 0; i < 5; i++) expect((await call()).status).toBe(421);
+    expect(said).toHaveLength(1);
+    expect(JSON.parse(said[0] ?? '{}')).toMatchObject({ level: 'warn', event: 'plain-http' });
+    expect(said[0]).not.toContain('attacker-text');
+    vi.spyOn(Date, 'now').mockReturnValue(later + 60_000);
+    await call();
+    expect(JSON.parse(said[1] ?? '{}')).toMatchObject({ event: 'plain-http', suppressed: 4 });
+  });
+
+  it('copies audit rows to the log with MB_AUDIT_LOG, and only then', async () => {
+    mockMirakl();
+    const said: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((line) => void said.push(String(line)));
+    const call = () => mcpRequest(world, { method: 'tools/call', params: { name: 'whoami', arguments: {} } });
+    for (const [on, expected] of [
+      [undefined, 0],
+      ['true', 1],
+    ] as const) {
+      said.length = 0;
+      const runtime = await bootRuntime({
+        ...(env as unknown as WorkerEnv),
+        MB_LOG_LEVEL: 'error',
+        ...(on === undefined ? {} : { MB_AUDIT_LOG: on }),
+      });
+      expect((await runtime.app.fetch(call(), env, createExecutionContext())).status).toBe(200);
+      const copies = said.map((l) => JSON.parse(l)).filter((l) => l.msg === 'audit');
+      expect(copies).toHaveLength(expected);
+      if (expected === 1) expect(copies[0]).toMatchObject({ action: 'whoami', authId: expect.any(String) });
+    }
   });
 });
 

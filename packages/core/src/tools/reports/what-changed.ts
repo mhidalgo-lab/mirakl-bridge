@@ -5,7 +5,7 @@
 // inside enveloped blocks.
 import { z } from 'zod';
 import { ErrorCode, MbError } from '../../errors.ts';
-import { callMirakl } from '../../mirakl/client.ts';
+import { type CallResult, callMirakl } from '../../mirakl/client.ts';
 import { arr, num, obj, orderRow, shopRow, str } from '../../mirakl/normalize.ts';
 import {
   OFFER_IMPORTS,
@@ -15,6 +15,7 @@ import {
   SHOPS,
   THREADS,
 } from '../../mirakl/operations.ts';
+import { type Read, readAheadByName } from '../../mirakl/read-ahead.ts';
 import { shapeResult } from '../../output/result.ts';
 import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
@@ -131,6 +132,78 @@ export const reportWhatChanged: ToolDefinition = defineTool({
     const rows: ChangeRow[] = [];
     let ordersByState: Array<{ state: string; orders: number }> = [];
 
+    // Imports filter by one shop at most: with an allowlist of several shops they are skipped, never read unfiltered.
+    // One shop is passed upstream; several (without an allowlist) are read for every shop and cut down afterwards.
+    const importShop = singleShopQuery(conn, shopIds);
+    // The reads do not depend on each other: those that will be made are sent ahead and consumed below in order.
+    const planned: Array<[name: string, tool: string, applies: boolean, read: Read<CallResult<unknown>>]> = [
+      [
+        'orders',
+        'search_orders',
+        true,
+        () =>
+          callMirakl(ctx, conn, ORDERS, {
+            query: {
+              start_update_date: args.updated_from,
+              end_update_date: args.updated_to,
+              shop_ids: shopIds,
+              max: READ_MAX,
+              offset: 0,
+            },
+          }),
+      ],
+      [
+        'offers',
+        'list_offers',
+        true,
+        () => callMirakl(ctx, conn, OFFERS_EXPORT, { query: { last_request_date: args.updated_from } }),
+      ],
+      [
+        'shops',
+        'list_shops',
+        conn.role === 'operator',
+        () =>
+          callMirakl(ctx, conn, SHOPS, {
+            query: {
+              shop_ids: shopIds,
+              updated_since: args.updated_from,
+              paginate: true,
+              max: READ_MAX,
+              offset: 0,
+            },
+          }),
+      ],
+      [
+        'product imports',
+        'list_product_imports',
+        importShop !== undefined,
+        () =>
+          callMirakl(ctx, conn, PRODUCT_IMPORTS, {
+            query: { last_request_date: args.updated_from, ...importShop },
+          }),
+      ],
+      [
+        'offer imports',
+        'list_product_imports',
+        importShop !== undefined,
+        () =>
+          callMirakl(ctx, conn, OFFER_IMPORTS, {
+            query: { start_date: args.updated_from, end_date: args.updated_to, ...importShop },
+          }),
+      ],
+      [
+        'message threads',
+        'list_threads',
+        !scoped,
+        () => callMirakl(ctx, conn, THREADS, { query: { updated_since: args.updated_from } }),
+      ],
+    ];
+    const take = await readAheadByName(
+      ctx,
+      conn,
+      planned.map(([name, tool, applies, read]) => [name, applies && mayRead(ctx, tool), read]),
+    );
+
     /** One part: granted, within budget, and degrading on a refusal. */
     async function part(
       name: string,
@@ -168,15 +241,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
     }
 
     await part('orders', 'search_orders', true, async () => {
-      const { data } = await callMirakl(ctx, conn, ORDERS, {
-        query: {
-          start_update_date: args.updated_from,
-          end_update_date: args.updated_to,
-          shop_ids: shopIds,
-          max: READ_MAX,
-          offset: 0,
-        },
-      });
+      const { data } = await take('orders');
       const body = obj(data);
       const read = keepGrantedRows(conn, arr(body['orders']).map(orderRow), (o) => o.shop_id).rows;
       const total = num(body['total_count']) ?? read.length;
@@ -208,9 +273,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
     });
 
     await part('offers', 'list_offers', true, async () => {
-      const { data } = await callMirakl<string>(ctx, conn, OFFERS_EXPORT, {
-        query: { last_request_date: args.updated_from },
-      });
+      const { data } = await take('offers');
       const read = readOfferExport(typeof data === 'string' ? data : '');
       if (read === undefined) throw new MbError(ErrorCode.NotFound, 'unrecognised export header');
       const all = read.rows;
@@ -243,19 +306,11 @@ export const reportWhatChanged: ToolDefinition = defineTool({
     });
 
     await part('shops', 'list_shops', conn.role === 'operator', async () => {
-      const { data } = await callMirakl(ctx, conn, SHOPS, {
-        query: {
-          shop_ids: shopIds,
-          updated_since: args.updated_from,
-          paginate: true,
-          max: READ_MAX,
-          offset: 0,
-        },
-      });
+      const { data } = await take('shops');
       const body = obj(data);
-      const read = keepGrantedRows(conn, arr(body['shops']).map(shopRow), (s) => s.shop_id).rows.filter(
-        (s) => to === undefined || inWindow(s.last_updated, from, to),
-      );
+      const page = arr(body['shops']);
+      const granted = keepGrantedRows(conn, page.map(shopRow), (s) => s.shop_id).rows;
+      const read = granted.filter((s) => to === undefined || inWindow(s.last_updated, from, to));
       const total = num(body['total_count']) ?? read.length;
       for (const s of read)
         rows.push({
@@ -268,12 +323,14 @@ export const reportWhatChanged: ToolDefinition = defineTool({
         });
       const exact = to === undefined || total <= READ_MAX;
       counts.push({ part: 'shops', changed: to === undefined ? total : read.length, exact });
-      return { partial: !exact, detail: `Read ${read.length} shop(s).` };
+      const more = total > page.length;
+      return {
+        partial: !exact || more,
+        // With a shop allowlist the total is not told: it may count shops outside the grant.
+        detail: `Read ${granted.length} shop(s)${more ? (scoped ? '; more exist' : ` of ${total}`) : ''}.`,
+      };
     });
 
-    // Imports filter by one shop at most: with an allowlist of several shops they are skipped, never read unfiltered.
-    // One shop is passed upstream; several (without an allowlist) are read for every shop and cut down afterwards.
-    const importShop = singleShopQuery(conn, shopIds);
     const cutImportsByShop = !scoped && shopIds !== undefined && shopIds.length > 1;
     const inShops = (shop: number | undefined): boolean =>
       !cutImportsByShop || (shop !== undefined && (shopIds as readonly number[]).includes(shop));
@@ -282,9 +339,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       'list_product_imports',
       importShop !== undefined,
       async () => {
-        const { data } = await callMirakl(ctx, conn, PRODUCT_IMPORTS, {
-          query: { last_request_date: args.updated_from, ...importShop },
-        });
+        const { data } = await take('product imports');
         const read = keepGrantedRows(
           conn,
           arr(obj(data)['product_import_trackings']).filter((t) =>
@@ -314,9 +369,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       'list_product_imports',
       importShop !== undefined,
       async () => {
-        const { data } = await callMirakl(ctx, conn, OFFER_IMPORTS, {
-          query: { start_date: args.updated_from, end_date: args.updated_to, ...importShop },
-        });
+        const { data } = await take('offer imports');
         const body = obj(data);
         const read = keepGrantedRows(
           conn,
@@ -346,9 +399,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       'list_threads',
       !scoped,
       async () => {
-        const { data } = await callMirakl(ctx, conn, THREADS, {
-          query: { updated_since: args.updated_from },
-        });
+        const { data } = await take('message threads');
         const body = obj(data);
         const read = arr(body['data']).filter((t) => inWindow(str(obj(t)['date_updated']), from, to));
         for (const t of read) {
@@ -402,6 +453,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       summary: `Changes since ${args.updated_from} on ${where(conn)}: ${sentence === '' ? 'nothing could be read' : sentence}${nextCursor === undefined ? '' : '; more rows on the next page'}.`,
       notes,
       format,
+      resume: { rows: page, at: (shown) => ({ nextCursor: encodeCursor(offset + shown, limit, binding) }) },
       blocks: [
         {
           source: 'coverage',

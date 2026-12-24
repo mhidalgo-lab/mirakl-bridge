@@ -7,10 +7,10 @@ model (categories, attributes, value lists), decode platform codes, and find out
 > **Unofficial.** mirakl-bridge is an independent open-source project. It is not affiliated with, endorsed by or
 > supported by Mirakl. See [NOTICE](NOTICE).
 
-- **Read-only.** v1 only reads (GET requests through a typed operation catalogue). It cannot accept, ship, refund,
-  cancel, import or change anything. Experimental opt-in writes exist (off by default, unverified; each write approved
-  by a person in the client, limited per day): see "Writes (experimental)" in
-  [docs/guide/configuration.md](docs/guide/configuration.md).
+- **Read-only by default.** Every tool offered out of the box only reads (GET requests through a typed operation
+  catalogue): it cannot accept, ship, refund, cancel, import or change anything. Experimental opt-in writes exist (off
+  unless you turn every write switch on, unverified against a real marketplace; each write approved by a person and
+  limited per day): see "Writes (experimental)" in [docs/guide/configuration.md](docs/guide/configuration.md).
 - **Operator and seller aware.** Works with a shop (seller) API key or an operator credential (API key, bearer token
   or OAuth client credentials). Tools that need an operator are only offered when one is configured, and every
   answer says which connection it comes from. Several connections (instances, shops, operator) can be configured.
@@ -106,16 +106,23 @@ SQLite) that keeps the Mirakl credentials **encrypted** and gives each person a 
   the workspace address, sign in, approve on a consent page; each connection is a device a person can see and revoke
   ([guide](docs/guide/oauth.md), [compatibility](docs/reference/compatibility.md)).
 
-It is read-only like the local mode, listens on loopback and expects a TLS reverse proxy in front. The same server also
+It is read-only by default like the local mode, listens on loopback and expects a TLS reverse proxy in front. The same server also
 runs on a Cloudflare Worker. Start with the [self-hosting guide](docs/guide/self-hosting.md) (or the
 [Cloudflare guide](docs/guide/cloudflare.md)) and the [admin panel guide](docs/guide/admin-panel.md); what it protects, and what it does not, is in the
 [threat model](docs/THREAT_MODEL.md) and the [security inventories](docs/security/).
 
 ## Status and roadmap
 
-The local stdio server and the team server (self-hosted and on Cloudflare Workers) are on npm and as a container image
-(0.4.0). Sign-in and the admin panel are built and ready for 0.5.0. OAuth for web and mobile clients (Phase 5) is in
-progress; last come opt-in, human-approved writes. See [docs/ROADMAP.md](docs/ROADMAP.md).
+The local stdio server and the team server (self-hosted and on Cloudflare Workers, with the admin panel and OAuth for web
+and mobile clients) are on npm and as a container image. Writes, MCP Tasks, MCP Apps views and back-office links are off
+by default: they have not been checked against a real marketplace or a real client yet. What is left before 1.0 is
+hardening and those checks. See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Versions and support
+
+Below 1.0 only the latest release is supported, and names can still change between minor versions. What 1.0 will keep
+stable and for how long versions are fixed: [support policy](docs/reference/support.md). How to check a download:
+[verify a release](docs/guide/verify-release.md).
 
 ## Contributing and security
 

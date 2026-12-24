@@ -16,6 +16,7 @@ Rules for anyone changing this repository, human or coding agent. They hold unle
 | `apps/cli` | `mirakl-bridge`, the published npm package: config, stdio, `doctor`, snippets, `keychain`, `serve`, `admin`. Bundles the packages above. |
 | `apps/worker` | The team server on Cloudflare Workers + D1 (ADR-0019); its tests run under workerd (`--project worker`). Not published to npm. |
 | `plugins/mirakl-bridge` | Claude Code plugin: `.mcp.json` (generated), commands, skills. |
+| `site/` | The documentation site (GitHub Pages), built from `docs/`, the tool registry and the CLI help. Not published to npm, not in the image. `docs/dev/site.md` |
 | `docker/` | Dockerfile of the team server image (distroless, non-root, read-only root); `pnpm smoke:docker`. |
 | `live/` | Read-only checks against a real test instance (`MB_LIVE_*`), run by people with access. |
 | `scripts/` | Repository checks, release, evals, smoke tests, `check:guide`. |
@@ -32,6 +33,7 @@ pnpm lint          # biome + runtime imports + SPDX + denylist + workflows + ver
 pnpm typecheck
 pnpm test          # unit + in-memory MCP + stdio e2e, against the fake Mirakl instance
 pnpm build && pnpm smoke:stdio && pnpm smoke:serve && pnpm check:package
+pnpm site:build && pnpm site:check   # the documentation site (docs/dev/site.md)
 pnpm check:guide   # runs every marked command of docs/guide/self-hosting.md (after pnpm build)
 pnpm smoke:docker  # builds the image and tests it (skips without Docker locally; CI never skips)
 pnpm eval:router   # free, deterministic tool-routing check
@@ -83,7 +85,8 @@ pnpm docs:tools    # regenerate docs/reference/tools.md after changing a tool
 - Tests: `docs/dev/testing.md`. Every tool needs behaviour tests against `FakeMirakl`, an entry in the hostile test,
   and router eval cases.
 - Decisions: a change to a hard rule or a public contract (tool names, arguments, output shape, env names) needs an
-  ADR (`docs/adr/0001-tasks-and-adrs.md`). Work is tracked in `docs/tasks/`.
+  ADR (`docs/adr/0001-tasks-and-adrs.md`). Work is tracked in `docs/tasks/`. The public contract is recorded in
+  `docs/reference/contract.txt` and guarded by a test (ADR-0035).
 - Commits: Conventional Commits, signed off (`git commit -s`, DCO). Add a changeset (`pnpm changeset`) for any
   change a user of the npm package would notice.
 - Every source file starts with `// SPDX-License-Identifier: Apache-2.0`.

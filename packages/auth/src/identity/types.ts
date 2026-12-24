@@ -1,8 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // The identity provider contract (ADR-0022).
 import type { IdentityProviderId } from '@mirakl-bridge/storage';
+import type { IdentityFailureReason } from './errors.ts';
 
 export type { IdentityProviderId };
+
+/** A fixed reason code: never a part of the token or of the answer. */
+export type AccessTimeFailure =
+  | IdentityFailureReason
+  | 'status_2xx'
+  | 'status_4xx'
+  | 'status_5xx'
+  | 'parse'
+  | 'email_mismatch'
+  | 'iat_missing'
+  | 'iat_future';
 
 /**
  * Who a provider vouches for. Only produced after every check passed: signature, issuer, audience, expiry, nonce
@@ -20,9 +32,16 @@ export interface VerifiedIdentity {
   readonly displayName: string | null;
   /**
    * When the person last authenticated at the provider (epoch ms), when it says so: the ID token's `auth_time`, or the
-   * issue time of a Cloudflare Access assertion. Absent for providers that do not report it (Google, GitHub).
+   * login time of the Cloudflare Access session (`get-identity`, ADR-0039). Absent when the provider does not report it
+   * (GitHub never, Google unless the project enables it).
    */
   readonly authenticatedAt?: number;
+  /** Cloudflare Access only: why `get-identity` gave no login time, when it gave none. Safe to log. */
+  readonly authTimeFailure?: AccessTimeFailure;
+  /** `amr` of the ID token or assertion (RFC 8176), when the provider sends it. */
+  readonly amr?: readonly string[];
+  /** `acr` of the ID token or assertion, when the provider sends it. */
+  readonly acr?: string;
 }
 
 /** What the sign-in route hands a redirect provider to build the authorization request. */

@@ -110,6 +110,16 @@ function coverageSection(rows) {
   );
 }
 
+/** Lists the result holds only in part (ADR-0037): the fields are ours, the numbers are counts. */
+function cutSection(truncated) {
+  if (!isObject(truncated)) return undefined;
+  const parts = Object.entries(truncated)
+    .filter(([, c]) => isObject(c))
+    .map(([field, c]) => `${show(field)}: first ${show(c.shown)} of ${show(c.total)}`);
+  if (parts.length === 0) return undefined;
+  return el('p', 'warning', el('strong', '', 'Lists cut: not every row is shown.'), ` ${parts.join('; ')}.`);
+}
+
 function notesSection(notes) {
   if (!Array.isArray(notes) || notes.length === 0) return undefined;
   return el('section', '', heading(2, 'Notes'), ...notes.map((n) => el('p', 'muted', value(n))));
@@ -180,7 +190,9 @@ function start(title, render, { report = false } = {}) {
         status('This result has nothing to draw. Read the text answer.');
         return;
       }
-      content.replaceChildren(...[...nodes, notesSection(data.notes)].filter(Boolean));
+      content.replaceChildren(
+        ...[cutSection(data.truncated), ...nodes, notesSection(data.notes)].filter(Boolean),
+      );
       say('Result shown.', 'visually-hidden');
     } catch {
       status('This result could not be drawn. Read the text answer.');

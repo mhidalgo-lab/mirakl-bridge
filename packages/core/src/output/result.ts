@@ -30,15 +30,26 @@ export interface TextBlock {
 
 export type Block = RowsBlock | TextBlock;
 
+/** Text that counts rows it shows: `shown(rows)` says how many of a block's array the text holds after the caps. */
+export type Counted = (shown: (rows: readonly Row[]) => number) => string;
+
 export interface ResultSpec {
   /** One line, our words. */
-  readonly summary: string;
+  readonly summary: string | Counted;
   /** Our words. */
-  readonly notes?: readonly string[];
+  readonly notes?: readonly (string | Counted)[];
   readonly blocks?: readonly Block[];
   readonly format?: OutputFormat;
   /** `structuredContent`: rows under `items`, plus any other fields. Always present when the tool has rows. */
   readonly structured?: Readonly<Record<string, unknown>>;
+  /**
+   * For a paged list: how to go on inside the page when not all of `rows` (the array of a block) fits. `at(shown)`
+   * gives the `structured` fields to set, `nextCursor` among them, to continue after the last row shown.
+   */
+  readonly resume?: {
+    readonly rows: readonly Row[];
+    readonly at: (shown: number) => Readonly<Record<string, unknown>>;
+  };
   /** Extra fields for `_meta["mirakl-bridge/result"]`. */
   readonly meta?: Readonly<Record<string, unknown>>;
 }
@@ -73,6 +84,31 @@ function cacheReport(ctx: ToolContext): { hits: number; ageSeconds: number } | u
 
 const isRows = (b: Block): b is RowsBlock => 'rows' in b;
 
+/**
+ * `structured` with the same rows as the text (ADR-0037): a list the text could not show whole is cut at the same row,
+ * and `truncated` says of each such field how many rows it holds and how many there were.
+ */
+function capRows(
+  spec: ResultSpec,
+  structured: Readonly<Record<string, unknown>>,
+  cut: ReadonlyMap<unknown, number>,
+): Readonly<Record<string, unknown>> {
+  if (cut.size === 0) return structured;
+  const truncated: Record<string, { shown: number; total: number }> = {};
+  const out: Record<string, unknown> = { ...structured };
+  for (const [key, value] of Object.entries(structured)) {
+    const shown = cut.get(value);
+    if (shown === undefined || !Array.isArray(value)) continue;
+    out[key] = value.slice(0, shown);
+    truncated[key] = { shown, total: value.length };
+  }
+  const resume = spec.resume;
+  const shown = resume === undefined ? undefined : cut.get(resume.rows);
+  // At least one row is passed, so that following the cursor always ends.
+  if (resume !== undefined && shown !== undefined) Object.assign(out, resume.at(Math.max(1, shown)));
+  return { ...out, truncated };
+}
+
 export function shapeResult(ctx: ToolContext, spec: ResultSpec): ToolOutput<Record<string, unknown>> {
   const id = newEnvelopeId(ctx.random);
   const caps = resolveCaps({ maxRows: ctx.limits.maxOutputRows });
@@ -84,15 +120,20 @@ export function shapeResult(ctx: ToolContext, spec: ResultSpec): ToolOutput<Reco
     );
   const parts: string[] = [];
   let truncated = false;
+  /** Rows shown of each block's array that did not fit. */
+  const cut = new Map<unknown, number>();
   for (const block of spec.blocks ?? []) {
     if (isRows(block)) {
       if (block.rows.length === 0) continue;
       const f = formatRows(block.rows, block.columns, block.format ?? spec.format ?? 'auto', caps);
       if (f.rowsCut > 0) {
         truncated = true;
-        notes.push(
-          `Truncated: ${f.rowsShown} of ${block.rows.length} ${block.source} rows shown. To see the rest, ask for fewer rows per page (limit) and follow nextCursor, or narrow the search.`,
-        );
+        cut.set(block.rows, f.rowsShown);
+        const rest =
+          spec.resume?.rows === block.rows
+            ? 'The next page (nextCursor) starts at the first row not shown.'
+            : 'To see the rest, narrow the search.';
+        notes.push(`Truncated: ${f.rowsShown} of ${block.rows.length} ${block.source} rows shown. ${rest}`);
       }
       if (f.valuesCut > 0) notes.push(`${f.valuesCut} long value(s) in ${block.source} were shortened (…).`);
       parts.push(envelope(f.text, id, block.source));
@@ -106,11 +147,14 @@ export function shapeResult(ctx: ToolContext, spec: ResultSpec): ToolOutput<Reco
       parts.push(envelope(text.length > max ? `${text.slice(0, max)}…` : text, id, block.source));
     }
   }
-  const text = [spec.summary, ...notes.map((n) => `Note: ${n}`), ...parts].join('\n');
+  const say = (line: string | Counted): string =>
+    typeof line === 'string' ? line : line((rows) => cut.get(rows) ?? rows.length);
+  const said = notes.map(say);
+  const text = [say(spec.summary), ...said.map((n) => `Note: ${n}`), ...parts].join('\n');
   const structured =
     spec.structured === undefined
       ? undefined
-      : { ...cleanStructured(spec.structured), ...(notes.length ? { notes } : {}) };
+      : { ...cleanStructured(capRows(spec, spec.structured, cut)), ...(said.length ? { notes: said } : {}) };
   return {
     text,
     ...(structured === undefined ? {} : { structured }),

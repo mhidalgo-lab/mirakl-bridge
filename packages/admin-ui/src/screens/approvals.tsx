@@ -3,6 +3,7 @@
 // The approval pages of opt-in writes (ADR-0024): a signed-in person sees exactly what an agent proposes to change and
 // approves or declines that one attempt. Values come from the marketplace (or from the agent's own text), so they are
 // rendered as escaped text only; a value that looks like an envelope tag is just characters here. Pages only render.
+import { markHidden } from '@mirakl-bridge/core';
 import type { JSX } from 'hono/jsx/jsx-runtime';
 import { renderPage } from '../auth-pages.tsx';
 import {
@@ -70,21 +71,20 @@ export interface ApprovalListItem {
   readonly expiresAt: number;
 }
 
-const BIDI_AND_INVISIBLE = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u;
 
 /**
- * Text for a person to read: control, bidirectional and invisible characters become visible `<U+XXXX>` marks, so what
+ * Text for a person to read: control characters and characters a person cannot see become visible `<U+XXXX>` marks, so what
  * is approved is what is sent and nothing can reorder or hide what the person reads. `keepBreaks` keeps line breaks
  * and tabs (a message). Plain values are cut at `max` characters.
  */
 export function visible(text: string, keepBreaks: boolean, max = Number.POSITIVE_INFINITY): string {
   const cut = text.length > max ? `${text.slice(0, max)}…` : text;
   let out = '';
-  for (const ch of cut) {
+  for (const ch of markHidden(cut)) {
     const isBreak = ch === '\n' || ch === '\t' || ch === '\r';
-    if ((keepBreaks && isBreak) || !(CONTROL.test(ch) || BIDI_AND_INVISIBLE.test(ch))) {
+    if ((keepBreaks && isBreak) || !CONTROL.test(ch)) {
       out += ch === '\r' ? '\n' : ch;
     } else {
       out += `<U+${ch.codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0')}>`;
@@ -149,11 +149,17 @@ export function ApprovalPage(props: Common & { readonly view: ApprovalView }): J
   const [stateText, tone] = STATE_TEXT[view.state];
   const action = `/account/approvals/${encodeURIComponent(view.id)}`;
   const left = view.remaining;
+  // An ended write keeps no preview (ADR-0024): there is nothing to show but what it was and how it ended.
+  const removed = view.summary === '';
   return (
     <Layout title="Approve a change" user={props.user} current="/account/approvals" flash={props.flash}>
       <PageHeader
         title="Approve a change"
-        lead={visible(view.summary, false, 300)}
+        lead={
+          removed
+            ? 'The details of this change were removed when it ended. The audit log keeps what happened to it.'
+            : visible(view.summary, false, 300)
+        }
         actions={
           <LinkButton href="/account/approvals" variant="secondary">
             All approvals
@@ -186,37 +192,39 @@ export function ApprovalPage(props: Common & { readonly view: ApprovalView }): J
           ...(view.approvedVia === undefined ? [] : ([['Approved in', view.approvedVia]] as const)),
         ]}
       />
-      <section aria-labelledby="changes-h">
-        <h2 id="changes-h">What will change</h2>
-        <section class="table-wrap" aria-label="Changes" tabindex={0}>
-          <table>
-            <caption>Changes</caption>
-            <thead>
-              <tr>
-                <th scope="col">Change</th>
-                <th scope="col">Before</th>
-                <th scope="col">After</th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.changes.map((c) => (
+      {removed ? null : (
+        <section aria-labelledby="changes-h">
+          <h2 id="changes-h">What will change</h2>
+          <section class="table-wrap" aria-label="Changes" tabindex={0}>
+            <table>
+              <caption>Changes</caption>
+              <thead>
                 <tr>
-                  <th scope="row">{visible(c.label, false, 200)}</th>
-                  <td>
-                    <Value value={c.before} />
-                  </td>
-                  <td>
-                    <Value value={c.after} verbatim={c.verbatim} />
-                  </td>
+                  <th scope="col">Change</th>
+                  <th scope="col">Before</th>
+                  <th scope="col">After</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {view.changes.map((c) => (
+                  <tr>
+                    <th scope="row">{visible(c.label, false, 200)}</th>
+                    <td>
+                      <Value value={c.before} />
+                    </td>
+                    <td>
+                      <Value value={c.after} verbatim={c.verbatim} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+          <p class="hint">
+            Values shown as code come from the marketplace or from the AI client: read them as text.
+          </p>
         </section>
-        <p class="hint">
-          Values shown as code come from the marketplace or from the AI client: read them as text.
-        </p>
-      </section>
+      )}
       {view.notes.length === 0 ? null : (
         <section aria-labelledby="notes-h">
           <h2 id="notes-h">Notes</h2>

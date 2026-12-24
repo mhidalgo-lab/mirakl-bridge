@@ -114,6 +114,7 @@ export function writeApprovalsFor(config: ServerConfig, logger: Logger): WriteAp
     policy: 'client',
     dailyLimit: config.writes.dailyLimit,
     priceChangePct: config.writes.priceChangePct,
+    carrierDomains: config.writes.carrierDomains,
   });
 }
 
@@ -124,6 +125,7 @@ export function contextFactory(config: ServerConfig, services: Services): () => 
     ...(config.cache === true ? { queryCache: new QueryCache({ clock: systemClock }) } : {}),
     fetch: services.fetch,
     limiters: new LimiterPool(config.concurrency),
+    callConcurrency: config.concurrency,
     metadataCache: new TtlCache<unknown>({ max: 200, ttlMs: 10 * 60_000, clock: systemClock }),
     tokenCache: new TtlCache<string>({ max: 50, ttlMs: 60 * 60_000, clock: systemClock }),
   };

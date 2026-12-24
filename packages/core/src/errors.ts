@@ -96,6 +96,8 @@ export class MbError extends Error {
   readonly hint: string | undefined;
   readonly details: Record<string, unknown> | undefined;
   readonly localDetails: boolean;
+  /** Requests the upstream client had sent for the call that failed with this error; unset outside that client. */
+  requestsSent?: number;
 
   constructor(code: ErrorCode, message: string, options: MbErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });

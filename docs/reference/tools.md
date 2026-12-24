@@ -2,7 +2,7 @@
 
 # Tool reference
 
-Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a call stops when the per-call budget (`MB_CALL_BUDGET`, default 20) runs out. "Shop scope" is how the tool honours a shop allowlist on a team grant (docs/dev/tool-conventions.md).
+Tools of the group `writes` change data: they are experimental and off by default (ADR-0024). Every other tool is read-only. "Cost" is the most Mirakl requests one call can make; a call stops when the per-call budget (`MB_CALL_BUDGET`, default 20) runs out. "Shop scope" is how the tool honours a shop allowlist on a team grant (docs/dev/tool-conventions.md).
 
 | Tool | Group | Roles | Shop scope | Cost |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 | [`get_thread`](#get_thread) | messages | operator, seller | check | 1 |
 | [`list_accounting_documents`](#list_accounting_documents) | accounting | operator, seller | filter | 3 |
 | [`report_shop_health`](#report_shop_health) | reports | operator | filter | 8 |
-| [`report_import_triage`](#report_import_triage) | reports | operator, seller | filter | 8 |
+| [`report_import_triage`](#report_import_triage) | reports | operator, seller | filter | 7 |
 | [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | filter | 4 |
 | [`report_what_changed`](#report_what_changed) | reports | operator, seller | filter | 6 |
 | [`confirm_order_shipment`](#confirm_order_shipment) | writes | operator, seller | check | 3 |
@@ -314,7 +314,7 @@ Every tool is read-only. "Cost" is the most Mirakl requests one call can make; a
 
 ## report_import_triage
 
-**Triage failed imports.** Triage imports that failed or had rejected lines: products and offers (kind picks one, or prices) changed in the last 7 days (or since updated_from, 30 days at most), optionally for one shop. Reads the error reports of the newest limit imports, groups lines by reason (error code, else the masked message) and gives a next step and who must act per group. Lists what it could not read. Cold call: up to 8 Mirakl requests. For one import use get_import_status; to list imports use list_product_imports. Not paged.
+**Triage failed imports.** Triage imports that failed or had rejected lines: products and offers (kind picks one, or prices) changed in the last 7 days (or since updated_from, 30 days at most), optionally for one shop. Reads the error reports of the newest limit imports, groups lines by reason (error code, else the masked message) and gives a next step and who must act per group. Lists what it could not read. Cold call: up to 7 Mirakl requests. For one import use get_import_status; to list imports use list_product_imports. Not paged.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|

@@ -29,6 +29,7 @@ export const OAuthAudit = {
   code: 'oauth.code',
   replay: 'oauth.replay',
   revoke: 'oauth.revoke',
+  refresh: 'oauth.refresh',
   register: 'oauth.register',
   refused: 'oauth.refused',
   clientDisable: 'oauth.client.disable',

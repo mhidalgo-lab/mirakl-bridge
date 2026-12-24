@@ -44,6 +44,7 @@ export async function setup(
     policy?: 'client' | 'panel';
     panel?: boolean;
     dailyLimit?: number;
+    carrierDomains?: readonly string[];
     writes?: boolean;
     connections?: readonly Connection[];
     approvals?: MemoryWriteApprovals;
@@ -74,6 +75,7 @@ export async function setup(
       logger,
       ...(options.dailyLimit === undefined ? {} : { dailyLimit: options.dailyLimit }),
       ...(options.policy === undefined ? {} : { policy: options.policy }),
+      ...(options.carrierDomains === undefined ? {} : { carrierDomains: options.carrierDomains }),
       ...(options.panel === true
         ? { approvalUrl: (id: string) => `https://mb.example.test/account/approvals/${id}` }
         : {}),

@@ -55,15 +55,16 @@ export const getOffer: ToolDefinition = defineTool({
     if (row.active === false) notes.push('The offer is inactive: see inactivity_reasons in the offer block.');
     const links = linkParts(conn, 'offer', [args.offer_id]);
     notes.push(...links.notes);
+    const fields = scalarRows(offer);
     return shapeResult(ctx, {
       summary: `Offer ${args.offer_id} on ${where(conn)}${row.active === undefined ? '' : row.active ? ': active' : ': inactive'}.`,
       notes,
       blocks: [
         { source: 'offer', rows: [row], columns: OFFER_COLUMNS, format: 'json' },
-        { source: 'offer fields', rows: scalarRows(offer), columns: ['field', 'value'] },
+        { source: 'offer fields', rows: fields, columns: ['field', 'value'] },
         ...links.blocks,
       ],
-      structured: { connection: conn.name, offer: row, fields: scalarRows(offer), ...links.structured },
+      structured: { connection: conn.name, offer: row, fields, ...links.structured },
     });
   },
 });

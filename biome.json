@@ -62,7 +62,13 @@
       "linter": { "rules": { "correctness": { "noUnusedVariables": "off" } } }
     },
     {
-      "includes": ["scripts/**", "spikes/**", "apps/cli/**", "live/**", "e2e/**"],
+      "includes": ["site/astro/**/*.astro"],
+      "linter": {
+        "rules": { "correctness": { "noUnusedImports": "off", "noUnusedVariables": "off" } }
+      }
+    },
+    {
+      "includes": ["scripts/**", "spikes/**", "apps/cli/**", "live/**", "e2e/**", "site/**"],
       "linter": {
         "rules": {
           "suspicious": {

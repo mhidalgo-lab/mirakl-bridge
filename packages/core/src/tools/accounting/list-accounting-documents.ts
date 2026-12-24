@@ -11,11 +11,13 @@ import {
   connectionArg,
   cursorArg,
   dateTimeArg,
+  endOfDay,
   formatArg,
   grantedRowsNote,
   keepGrantedRows,
   limitArg,
   operatorOnly,
+  refuseReversedRanges,
   resolveConnection,
   shopIdArg,
   shopNameArg,
@@ -44,10 +46,6 @@ const input = z.object({
   cursor: cursorArg,
   format: formatArg,
 });
-
-/** A date alone means the whole day: send its last second. A full date-time is sent as given. */
-export const endOfDay = (v: string | undefined): string | undefined =>
-  v !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T23:59:59Z` : v;
 
 export const ACCOUNTING_COLUMNS: readonly string[] = [
   'document_id',
@@ -110,6 +108,7 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
       );
     }
     operatorOnly(conn, args, ['shop_id', 'shop_name']);
+    refuseReversedRanges(args, ['created']);
     const shops = await resolveShopFilter(ctx, conn, args, args, args.format, 'one');
     if (shops.kind === 'ambiguous') return shops.output;
     const { cursor, format, limit, ...question } = args;
@@ -135,7 +134,12 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
     const more = total !== undefined ? next < total : read.length === page.size;
     const nextCursor = more && read.length > 0 ? encodeCursor(next, page.size, binding) : undefined;
     return shapeResult(ctx, {
-      summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} accounting document(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
+      summary: (shownOf) => {
+        const n = shownOf(rows);
+        // Cut: the range ends at the last row shown, as the cursor does.
+        const end = n < rows.length ? offset + read.indexOf(rows[n - 1] as (typeof read)[number]) + 1 : next;
+        return `${n}${total === undefined ? '' : ` of ${total}`} accounting document(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${end}` : ''}.`;
+      },
       notes: [
         ...shops.notes,
         ...(granted.dropped > 0 ? [grantedRowsNote(granted.dropped)] : []),
@@ -144,6 +148,16 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
           : []),
       ],
       format,
+      resume: {
+        rows,
+        at: (shown) => ({
+          nextCursor: encodeCursor(
+            offset + read.indexOf(rows[shown - 1] as (typeof read)[number]) + 1,
+            page.size,
+            binding,
+          ),
+        }),
+      },
       blocks: [{ source: 'accounting documents', rows, columns: ACCOUNTING_COLUMNS }],
       structured: {
         connection: conn.name,

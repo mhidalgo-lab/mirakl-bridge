@@ -3,6 +3,10 @@
 - Status: accepted (amended during P4-03: panel pages send `Referrer-Policy: same-origin`, see "The panel"; amended during P4-09: device tokens for someone else are owner-only, see "Roles and CSRF"; identities of generic OIDC and Cloudflare Access are stored as `<issuer>|<sub>` and `<team>|<sub>`, re-authentication through OIDC needs a fresh `auth_time`, panel requests and successful sign-ins are also limited per person, and email binding trusts every enabled provider, so enable only providers that verify email ownership, see "Consequences")
 - Date: 2026-12-16
 
+- Amended by [ADR-0039](0039-sign-in-assurance-and-ending-every-session.md): an Access re-authentication needs a recent
+  Access login (not only a verified assertion), providers can be required to prove recency or send `amr`/`acr`, another
+  site cannot start a sign-in, and an owner can end every session.
+
 ## Context
 
 Until Phase 3 the team server knows people only through tokens: admin tokens for the admin API and CLI, device tokens

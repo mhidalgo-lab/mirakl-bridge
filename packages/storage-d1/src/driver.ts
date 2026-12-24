@@ -11,6 +11,7 @@ import {
   type SqlDriver,
   type SqlRow,
   type SqlStatement,
+  type SqlStorageOptions,
   type Storage,
 } from '@mirakl-bridge/storage';
 
@@ -102,8 +103,12 @@ export function openD1Driver(db: D1DatabaseLike, options: D1DriverOptions = {}):
 }
 
 /** The whole storage on a D1 database; call `migrate()` before use (the Worker does it once per isolate at boot). */
-export function openD1Storage(db: D1DatabaseLike, options: D1DriverOptions = {}): Storage {
-  return createSqlStorage(openD1Driver(db, options));
+export function openD1Storage(
+  db: D1DatabaseLike,
+  options: D1DriverOptions & Pick<SqlStorageOptions, 'onAudit'> = {},
+): Storage {
+  const { onAudit, ...driver } = options;
+  return createSqlStorage(openD1Driver(db, driver), onAudit === undefined ? {} : { onAudit });
 }
 
 /** A running total of D1 work, for tests and benchmarks: `take()` returns the total since the last `take()`. */

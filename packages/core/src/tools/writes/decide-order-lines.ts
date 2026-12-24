@@ -142,7 +142,8 @@ export const decideOrderLines: ToolDefinition = defineWriteTool({
       const refused = decisions.filter((d) => !d).length;
       const changes: PreviewChange[] = lines.map((l, i) => ({
         label: `Line ${i + 1}`,
-        before: `${l.state ?? 'unknown state'}: ${l.title ?? l.offer_sku ?? 'line'} x ${l.quantity ?? '?'}`,
+        // Quantity and state first: a long title is cut at the end and must not push them out of the preview.
+        before: `quantity ${l.quantity ?? '?'}, ${l.state ?? 'unknown state'}: ${l.title ?? l.offer_sku ?? 'line'}`,
         after: decisions[i] === true ? 'accepted' : 'refused',
       }));
       return {

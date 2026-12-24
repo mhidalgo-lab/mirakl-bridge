@@ -48,6 +48,7 @@ import {
 import { openSqliteDriver } from '@mirakl-bridge/storage-sqlite';
 import { ConfigError, type Env, present } from '../config.ts';
 import { parseFlags, UsageError } from './args.ts';
+import { LOCAL_COMMAND_FLAGS } from './local-flags.ts';
 
 export interface MigrateIo {
   readonly env: Env;
@@ -143,11 +144,7 @@ function countsLine(bundle: ExportBundle): string {
 }
 
 export async function exportCommand(io: MigrateIo, args: readonly string[]): Promise<number> {
-  const { flags, positionals } = parseFlags(args, {
-    out: 'string',
-    'skip-audit': 'boolean',
-    force: 'boolean',
-  });
+  const { flags, positionals } = parseFlags(args, LOCAL_COMMAND_FLAGS.export);
   if (positionals.length > 0) throw new UsageError('admin export takes options only.');
   if (flags['remote'] === true) throw new UsageError('admin export works on the local database only.');
   const out = flags['out'];
@@ -213,13 +210,7 @@ function targetKey(io: MigrateIo, file: string | undefined): string {
 }
 
 export async function importSqlCommand(io: MigrateIo, args: readonly string[]): Promise<number> {
-  const { flags, positionals } = parseFlags(args, {
-    in: 'string',
-    out: 'string',
-    'target-key-file': 'string',
-    'max-age-hours': 'number',
-    force: 'boolean',
-  });
+  const { flags, positionals } = parseFlags(args, LOCAL_COMMAND_FLAGS['import-sql']);
   if (positionals.length > 0) throw new UsageError('admin import-sql takes options only.');
   if (flags['remote'] === true) throw new UsageError('admin import-sql works on files only.');
   const inFile = flags['in'];

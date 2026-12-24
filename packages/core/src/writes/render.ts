@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Approval text (ADR-0024, P7-03). An elicitation message is shown by the client as plain text, with no envelope, so a
 // person reads our words and marketplace values side by side. Values are therefore always quoted, cleaned of
-// control, bidirectional and zero-width characters, flattened to one line, cut to a length, and look-alikes of the
+// control characters, their hidden characters written out as <U+XXXX>, flattened to one line, cut to a length, and look-alikes of the
 // envelope tag are neutralised, so a value can neither pass as our text nor as an envelope. A verbatim value (a reply
 // a person must read exactly) keeps its line breaks, each line indented under a marker line.
 import { neutralise } from '../output/envelope.ts';
+import { markHidden } from '../output/hidden.ts';
 import { cleanText } from '../output/text.ts';
 import type { PendingWrite, PreviewChange, PreviewValue, WriteAllowance } from './types.ts';
 
@@ -20,7 +21,9 @@ export const EXPERIMENTAL_LINE =
 export function quoteValue(value: PreviewValue | undefined): string {
   if (value === undefined || value === null) return '(none)';
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  const flat = neutralise(cleanText(value)).replace(/\s+/g, ' ').trim();
+  const flat = neutralise(cleanText(markHidden(value)))
+    .replace(/\s+/g, ' ')
+    .trim();
   const chars = Array.from(flat);
   const cut = chars.length > MAX_QUOTED_CHARS ? `${chars.slice(0, MAX_QUOTED_CHARS).join('')}…` : flat;
   return JSON.stringify(cut);
@@ -29,7 +32,7 @@ export function quoteValue(value: PreviewValue | undefined): string {
 /** A verbatim value: every line kept (cleaned), indented with "| " so no line can start like our own text. */
 export function verbatimBlock(value: PreviewValue | undefined): string {
   if (value === undefined || value === null) return '    | (empty)';
-  const text = neutralise(cleanText(String(value)));
+  const text = neutralise(cleanText(markHidden(String(value))));
   return text
     .split('\n')
     .map((line) => `    | ${line}`)

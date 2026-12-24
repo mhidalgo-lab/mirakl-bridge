@@ -5,10 +5,11 @@
 // are ours.
 import { z } from 'zod';
 import type { ToolContext } from '../../context.ts';
-import { callMirakl } from '../../mirakl/client.ts';
+import { type CallResult, callMirakl } from '../../mirakl/client.ts';
 import type { Connection } from '../../mirakl/connection.ts';
 import { arr, num, ORDER_STATES, obj, orderRow } from '../../mirakl/normalize.ts';
 import { ORDERS } from '../../mirakl/operations.ts';
+import { type Read, readAhead } from '../../mirakl/read-ahead.ts';
 import { shapeResult } from '../../output/result.ts';
 import { bindingHash, decodeCursor, encodeCursor } from '../../paging.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
@@ -192,12 +193,19 @@ const input = z.object({
   format: formatArg,
 });
 
-async function readPart(
+const readOrders = (
   ctx: ToolContext,
   conn: Connection,
   p: Part,
   shopIds: readonly number[] | undefined,
   now: number,
+) =>
+  callMirakl(ctx, conn, ORDERS, { query: { ...p.query(now), shop_ids: shopIds, max: READ_MAX, offset: 0 } });
+
+async function readPart(
+  ctx: ToolContext,
+  conn: Connection,
+  read: Read<CallResult<unknown>>,
 ): Promise<
   | { orders: unknown[]; total: number | undefined; dropped: number }
   | { status: CoverageStatus; detail: string }
@@ -205,9 +213,7 @@ async function readPart(
   if (!ctx.budget.canSpend(1))
     return { status: 'skipped (budget)', detail: 'The call budget was spent before this part.' };
   try {
-    const { data } = await callMirakl(ctx, conn, ORDERS, {
-      query: { ...p.query(now), shop_ids: shopIds, max: READ_MAX, offset: 0 },
-    });
+    const { data } = await read();
     const body = obj(data);
     // Defence in depth for a shop allowlist: orders whose shop is missing or not granted are dropped (fail closed).
     const granted = keepGrantedRows(conn, arr(body['orders']), (o) => orderRow(o).shop_id);
@@ -243,8 +249,12 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
     const all: RiskRow[] = [];
     let droppedRows = 0;
 
-    for (const p of PARTS) {
-      if (!mayRead(ctx, 'search_orders')) {
+    const held = mayRead(ctx, 'search_orders');
+    const reads = PARTS.map((p) => () => readOrders(ctx, conn, p, shopIds, now));
+    const ahead = held ? await readAhead(ctx, conn, reads) : reads;
+
+    for (const [i, p] of PARTS.entries()) {
+      if (!held) {
         coverage.push({
           part: p.part,
           tool: 'search_orders',
@@ -253,7 +263,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
         });
         continue;
       }
-      const read = await readPart(ctx, conn, p, shopIds, now);
+      const read = await readPart(ctx, conn, ahead[i] as Read<CallResult<unknown>>);
       if ('status' in read) {
         coverage.push({ part: p.part, tool: 'search_orders', status: read.status, detail: read.detail });
         continue;
@@ -342,6 +352,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
         : `${lowerBound ? 'At least ' : ''}${distinct} distinct order(s) at risk on ${where(conn)}${text === '' ? '' : `: ${text}`}${nextCursor === undefined ? '' : '; more rows on the next page'}.`,
       notes,
       format,
+      resume: { rows: page, at: (shown) => ({ nextCursor: encodeCursor(offset + shown, limit, binding) }) },
       blocks: [
         {
           source: 'coverage',

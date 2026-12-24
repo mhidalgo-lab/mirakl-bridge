@@ -56,3 +56,15 @@ describe('admin oauth', () => {
     expect((await cli(['admin', 'help'], s.env)).out).toMatch(/oauth disable <client-id>/);
   });
 });
+
+describe('admin session end-all', () => {
+  it('needs a confirmation, then ends every session and says what keeps working', async () => {
+    const no = await cli(['admin', 'session', 'end-all'], s.env);
+    expect(no.code).toBe(2);
+    const done = await cli(['admin', 'session', 'end-all', '--yes'], s.env);
+    expect(done.code).toBe(0);
+    expect(done.out).toMatch(/Ended 0 session\(s\)\. Device tokens and connected apps keep working/);
+    const json = await cli(['admin', 'session', 'end-all', '--yes', '--json'], s.env);
+    expect(json.json()).toEqual({ ended: 0 });
+  });
+});

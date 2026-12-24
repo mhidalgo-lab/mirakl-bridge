@@ -97,7 +97,8 @@ browser ─ /account/*, /admin/* ─▶ requireSession → requireRole → requi
 ```
 
 The state between the redirect and the callback travels in a sealed single-use cookie (`__Host-mb_signin`, a key derived
-from the master key), so an anonymous visitor writes nothing to storage. Providers are configured by environment only.
+from the master key), so an anonymous visitor writes nothing to storage. For Cloudflare Access the server also asks the
+team's `get-identity` endpoint when the person logged in (ADR-0039). Providers are configured by environment only.
 Identities and sessions are two tables (migration 3); a person has at most one identity and 20 sessions.
 
 **Personal mode.** A workspace in mode `personal` has an instance and a role but no shared credential. The access query

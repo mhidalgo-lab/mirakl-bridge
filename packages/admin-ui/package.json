@@ -29,6 +29,7 @@
     "runtime": "web"
   },
   "dependencies": {
+    "@mirakl-bridge/core": "workspace:*",
     "hono": "4.13.27"
   },
   "devDependencies": {

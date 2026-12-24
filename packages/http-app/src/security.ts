@@ -48,14 +48,25 @@ export function checkHostAndOrigin(
   return undefined;
 }
 
+/**
+ * The answer to a request a trusted proxy says came over plain http (ADR-0038): an error, never a redirect, on every
+ * path. A redirect would hide a client that sends its token in clear, and would loop when the proxy reports http for
+ * https requests. Same status and code as the Worker's own refusal.
+ */
+export function plainHttpRefusal(): Response {
+  return errorResponse(421, HttpCode.HostRefused, 'This server only answers over https.', {
+    hint: 'Use the https address; a token sent over http should be revoked and replaced. If you did use https, tell the administrator: the reverse proxy reports http in X-Forwarded-Proto and must send the scheme the client used.',
+  });
+}
+
 const CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 /**
  * Sets the headers every response carries, on the response itself (Hono would merge the old headers back over a
- * replacement). HSTS only when the public URL is https; the CSP is for non-MCP responses. Returns a copy only for a
- * response whose headers are immutable.
+ * replacement). HSTS only when the public URL is https. Returns a copy only for a response whose headers are
+ * immutable.
  */
-export function withSecurityHeaders(res: Response, pub: PublicUrl, mcp: boolean, asset = false): Response {
+export function withSecurityHeaders(res: Response, pub: PublicUrl, asset = false): Response {
   const apply = (headers: Headers) => {
     headers.delete('server');
     headers.delete('x-powered-by');
@@ -67,11 +78,10 @@ export function withSecurityHeaders(res: Response, pub: PublicUrl, mcp: boolean,
     if (pub.protocol === 'https:')
       headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
     else headers.delete('strict-transport-security');
-    if (!mcp) {
-      // A route that needs a looser policy (the bootstrap page) sets its own; everything else gets the closed one.
-      if (!headers.has('content-security-policy')) headers.set('content-security-policy', CSP);
-      headers.set('x-frame-options', 'DENY');
-    }
+    // A route that needs a looser policy (the bootstrap page) sets its own; everything else gets the closed one, the
+    // MCP routes included (OWASP ASVS 3.4.6 asks for frame-ancestors on every response).
+    if (!headers.has('content-security-policy')) headers.set('content-security-policy', CSP);
+    headers.set('x-frame-options', 'DENY');
   };
   try {
     apply(res.headers);
@@ -201,4 +211,19 @@ export function clientBucket(address: string | undefined): string | undefined {
     .slice(0, 4)
     .map((x) => x.toString(16))
     .join(':')}::/64`;
+}
+
+/**
+ * The key of the admin and panel failed-sign-in limit. A public address counts as in `clientBucket`. A private address
+ * also counts, one by one: the host gives one only when it can tell its clients apart (`serve`: a trusted proxy's
+ * `X-Forwarded-For`, or a direct connection once proxies are configured), so a LAN deployment keeps its limit. Loopback,
+ * unspecified and unknown addresses are never blocked: everyone would share them.
+ */
+export function failureBucket(address: string | undefined): string | undefined {
+  const bucket = clientBucket(address);
+  if (bucket !== undefined || address === undefined) return bucket;
+  const text = address.trim().toLowerCase();
+  if (!/^[0-9a-f.:]{2,45}$/.test(text)) return undefined;
+  const local = /^(::ffff:)?127\./.test(text) || text === '0.0.0.0' || /^[0:]+1?$/.test(text);
+  return local ? undefined : text;
 }

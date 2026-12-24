@@ -1,0 +1,32 @@
+---
+import { Aside } from '@astrojs/starlight/components';
+// SPDX-License-Identifier: Apache-2.0
+// The notices of a page (newer than the release, experimental) come from its front matter, not from its text.
+import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+
+const notices = Astro.locals.starlightRoute.entry.data.notices ?? [];
+---
+
+<Default>
+  {/* The same words on many pages: left out of the search. */}
+  {
+    notices.length > 0 && (
+      <div data-pagefind-ignore>
+        {notices.map((n) => (
+          <Aside type={n.type} title={n.title}>
+            <p>
+              {n.text}
+              {n.link && (
+                <>
+                  {' '}
+                  See <a href={n.link.href}>{n.link.label}</a>.
+                </>
+              )}
+            </p>
+          </Aside>
+        ))}
+      </div>
+    )
+  }
+  <slot />
+</Default>

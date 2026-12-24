@@ -8,8 +8,13 @@ import { ErrorCode, MbError } from './errors.ts';
 
 interface CursorBody {
   readonly v: 1;
-  /** Next upstream offset (offset pagination) or the upstream page token (seek pagination). */
-  readonly p: number | string;
+  /**
+   * Next upstream offset (offset pagination) or the upstream page token (seek pagination). Absent: the first page
+   * again, read past `k` rows.
+   */
+  readonly p?: number | string;
+  /** Rows of that page already shown: an answer that could not show a whole page goes on inside it. */
+  readonly k?: number;
   /** Page size the first call used. */
   readonly s: number;
   /** Binding hash. */
@@ -46,8 +51,20 @@ const fromBase64Url = (text: string): string => {
   return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
 };
 
-export function encodeCursor(page: number | string, size: number, binding: string): string {
-  return toBase64Url(JSON.stringify({ v: 1, p: page, s: size, b: binding } satisfies CursorBody));
+export function encodeCursor(
+  page: number | string | undefined,
+  size: number,
+  binding: string,
+  skip = 0,
+): string {
+  const body: CursorBody = {
+    v: 1,
+    ...(page === undefined ? {} : { p: page }),
+    ...(skip > 0 ? { k: skip } : {}),
+    s: size,
+    b: binding,
+  };
+  return toBase64Url(JSON.stringify(body));
 }
 
 const invalid = (why: string) =>
@@ -67,7 +84,7 @@ export function decodeCursor(
   cursor: string,
   binding: string,
   maxSize: number = MAX_CURSOR_PAGE_SIZE,
-): { page: number | string; size: number } {
+): { page: number | string | undefined; size: number; skip?: number } {
   if (cursor.length > MAX_CURSOR_CHARS || !/^[A-Za-z0-9_-]+$/.test(cursor)) throw invalid('malformed');
   let body: unknown;
   try {
@@ -80,10 +97,14 @@ export function decodeCursor(
   if (c.b !== binding)
     throw invalid('it belongs to a different question (tool, connection or filters changed)');
   if (!Number.isInteger(c.s) || c.s < 1 || c.s > 500) throw invalid('page size out of range');
-  if (typeof c.p === 'number') {
+  const skip = c.k ?? 0;
+  if (!Number.isInteger(skip) || skip < 0 || skip > 10_000) throw invalid('malformed');
+  if (c.p === undefined && skip > 0) {
+    // the first page again
+  } else if (typeof c.p === 'number') {
     if (!Number.isInteger(c.p) || c.p < 1 || c.p > 1_000_000) throw invalid('offset out of range');
   } else if (typeof c.p !== 'string' || c.p.length === 0 || c.p.length > 512 || !/^[\x21-\x7e]+$/.test(c.p)) {
     throw invalid('malformed');
   }
-  return { page: c.p, size: Math.min(c.s, maxSize) };
+  return { page: c.p, size: Math.min(c.s, maxSize), ...(skip > 0 ? { skip } : {}) };
 }

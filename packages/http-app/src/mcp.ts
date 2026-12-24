@@ -23,6 +23,7 @@ import {
   buildMcpServer,
   CORE_TOOLS,
   newRequestId,
+  redact,
   requestScopeOf,
   type SharedServices,
   type TelemetrySource,
@@ -47,6 +48,7 @@ import { instancePolicyProblems } from './boot.ts';
 import { HttpCode } from './codes.ts';
 import { type AppDeps, deploymentWrites } from './deps.ts';
 import { errorResponse, retryAfterSeconds, unauthorized } from './http.ts';
+import { createLineThrottle, suppressedField } from './line-throttle.ts';
 import { oauthServed } from './oauth/settings.ts';
 import type { PanelSession } from './panel/context.ts';
 import { auditQuotaRefusal, openQuota, type QuotaGate } from './quotas.ts';
@@ -55,12 +57,24 @@ import { toolContext } from './services.ts';
 import { storageWriteApprovals } from './writes.ts';
 
 const WINDOW_MS = 60_000;
+/** One `authenticated` line per device token in this time, per process. */
+const AUTH_LINE_MS = 10 * WINDOW_MS;
 /** How long after a request that was cut off its tool call may still report what it did (ADR-0029). */
 const LATE_RECORD_MS = 5_000;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 /** The caller's own Mirakl key: visible ASCII of the characters keys and tokens use, 512 at most. */
 const PASS_THROUGH_RE = /^[A-Za-z0-9._~+/=:-]{1,512}$/;
 export const PASS_THROUGH_HEADER = 'x-mirakl-authorization';
+
+/** An SDK error can quote a header or the body of the request: printable ASCII only, and short. */
+function sdkError(error: Error): { name: string; message: string } {
+  return {
+    name: error.name,
+    message: redact(error.message)
+      .replace(/[^\x20-\x7e]/g, '?')
+      .slice(0, 300),
+  };
+}
 
 /**
  * `signal`: the request's abort signal. `session`: the signed-in person of a panel route, set by `requireSession`
@@ -178,6 +192,8 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
   const { storage, config, clock, logger } = deps;
   // Completed values only: when a token was last touched by this process.
   const touched = new TtlCache<true>({ max: 5_000, ttlMs: WINDOW_MS, clock });
+  const announced = new TtlCache<true>({ max: 5_000, ttlMs: AUTH_LINE_MS, clock });
+  const sayRefused = createLineThrottle(clock);
 
   const refuse = async (
     reason: string,
@@ -187,11 +203,16 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
     row?: AccessRow,
   ): Promise<Response> => {
     // The reason is for the operator's log, never for the client: every refusal answers the same way.
-    logger.info('request refused', {
-      reason,
-      workspace: slug,
-      ...(address === undefined ? {} : { address }),
-    });
+    // One line a minute per reason and client, so that hammering cannot flood the log. The slug is the caller's text
+    // and may be anything, a token pasted into the address included: only a well-formed workspace name is written.
+    const held = sayRefused(`${reason}|${clientBucket(address) ?? 'route'}`);
+    if (held !== undefined)
+      logger.info('request refused', {
+        reason,
+        workspace: SLUG_RE.test(slug) ? slug : '(invalid)',
+        ...(address === undefined ? {} : { address }),
+        ...suppressedField(held),
+      });
     const now = clock.now();
     try {
       // Only a real client address counts failures towards a lock-out. Without one (a proxy the host does not know,
@@ -203,7 +224,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
         if (!hit.allowed) await storage.limits.setBackoff(key, hit.resetAt);
       }
       // At most one `token.refused` row per client address (one shared key for the route when there is none; never a value from the request) and minute: anonymous
-      // failures must not flood storage. The row has no count field (schema); the log line above is per failure.
+      // failures must not flood storage. The row has no count field (schema); the log line above carries one.
       const auditKey = `ar:${bucket ?? 'route'}`;
       if ((await storage.limits.hit(auditKey, 1, WINDOW_MS, now)).allowed) {
         const audit: NewAuditRecord = {
@@ -255,7 +276,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
       : undefined;
     const isOAuthAccess = served && token !== undefined && oauthSecretKind(token) === 'access';
     if (token === undefined || (tokenKind(token) !== 'device' && !isOAuthAccess) || !SLUG_RE.test(slug))
-      return refuse('malformed credentials or workspace name', address, slug.slice(0, 40), challenge);
+      return refuse('malformed credentials or workspace name', address, slug, challenge);
     const hash = await hashToken(token);
     let row: AccessRow | undefined;
     try {
@@ -451,6 +472,12 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
           clock.now(),
         );
     }
+    // A successful authentication that calls no tool leaves no audit row: say so in the log (ASVS 16.3.1), once in a
+    // while per token. A line and not a row: clients list tools all day, and every row is a database write.
+    if (called === undefined && announced.get(row.token.id) === undefined) {
+      announced.set(row.token.id, true);
+      logger.info('authenticated', { userId, authId: row.token.id, workspace: slug, requestId });
+    }
     // Tasks (ADR-0030): bound to this person, token, grant, workspace and what the caller can reach right now. Never
     // for pass-through workspaces, whose key is not kept beyond the request.
     let taskEnded: ToolCallEvent | undefined;
@@ -523,7 +550,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
           ...(monitoring === undefined ? {} : { telemetry: monitoring.observer }),
         }),
       {
-        onerror: (error) => logger.warn('mcp handler error', { requestId, error }),
+        onerror: (error) => logger.warn('mcp handler error', { requestId, error: sdkError(error) }),
         maxRequestBodySize: config.maxRequestBytes,
       },
     );

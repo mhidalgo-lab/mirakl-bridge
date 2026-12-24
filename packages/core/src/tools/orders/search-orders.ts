@@ -19,6 +19,7 @@ import {
   orderIdsArg,
   orderStatesArg,
   productSkusArg,
+  refuseReversedRanges,
   resolveConnection,
   shopIdsArg,
   shopNameArg,
@@ -61,6 +62,7 @@ export const searchOrders: ToolDefinition = defineTool({
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['commercial_ids', 'shop_ids', 'shop_name', 'product_skus']);
+    refuseReversedRanges(args, ['created', 'updated']);
     const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
     if (shops.kind === 'ambiguous') return shops.output;
     const { cursor, format, limit, ...question } = args;
@@ -105,9 +107,20 @@ export const searchOrders: ToolDefinition = defineTool({
     if (rows.length === 0 && cursor === undefined)
       notes.push('No orders match. Dates are compared in UTC; widen the date range or remove a filter.');
     return shapeResult(ctx, {
-      summary: `${rows.length}${total === undefined ? '' : ` of ${total}`} order(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${next}` : ''}.`,
+      summary: (shownOf) => {
+        const n = shownOf(rows);
+        // Cut: the range ends at the last row shown, as the cursor does.
+        const end = n < rows.length ? offset + read.indexOf(granted.rows[n - 1]) + 1 : next;
+        return `${n}${total === undefined ? '' : ` of ${total}`} order(s) on ${where(conn)}${read.length > 0 ? `, rows ${offset + 1}-${end}` : ''}.`;
+      },
       notes,
       format,
+      resume: {
+        rows,
+        at: (shown) => ({
+          nextCursor: encodeCursor(offset + read.indexOf(granted.rows[shown - 1]) + 1, page.size, binding),
+        }),
+      },
       blocks: [
         {
           source: 'orders',

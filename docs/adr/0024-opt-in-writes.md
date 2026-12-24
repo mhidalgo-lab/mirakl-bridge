@@ -106,8 +106,10 @@ by `whoami`.
 **Audit.** Team server rows of kind `write`: `write.proposed`, `write.approved` or `write.declined` (with the route,
 client or panel), `write.intent` (fail closed, before the request) and `write.outcome`. They hold the tool, operation
 code, pending id, fingerprint, person, token and workspace: names, ids and counts, never message text or values. The
-pending write (which holds the request, so possibly reply text) is deleted 24 hours after it ends. stdio writes the
-same events to its log on stderr.
+pending write is deleted 24 hours after it ends. The text it holds (summary, preview, notes, confirmations and request,
+so possibly reply text) is removed earlier (amended in Phase 9): by the statement that declines it or records its
+outcome, and for one that only expired by the next purge. The ids, tool, operation, fingerprint, targets and outcome
+stay until the row is deleted. stdio writes the same events to its log on stderr.
 
 **Experimental.** Until P7-09 passes, every write tool's description starts with "Experimental (unverified on a real
 Mirakl instance)" and every approval says so; removing the label for a verified write needs a changeset.

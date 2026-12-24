@@ -72,7 +72,8 @@ Options: `--public-url URL`, `--name NAME` (Worker name), `--database NAME`, `--
 `--exact-limiter`, which binds the optional exact per-credential limiter (a Durable Object, class `CredentialLimiter`,
 binding `LIMITER`, see [ADR-0020](../adr/0020-worker-limits.md)); it needs a Workers plan that includes Durable Objects.
 
-Settings that are not secrets (`MB_ALLOWED_INSTANCE_DOMAINS`, `MB_AUDIT_RETENTION_DAYS`, `MB_PASS_THROUGH`, the
+Settings that are not secrets (`MB_ALLOWED_INSTANCE_DOMAINS`, `MB_AUDIT_RETENTION_DAYS`, `MB_AUDIT_LOG` (audit rows also
+in Workers Logs, [ADR-0040](../adr/0040-audit-log-copy-and-integrity.md)), `MB_PASS_THROUGH`, the
 `MB_LIMITS_*` family, `MB_CACHE`; the full list is in [ADR-0019](../adr/0019-worker-contracts.md)) go in the `vars` of
 `apps/worker/wrangler.deploy.jsonc`; setup keeps what you add there when it runs again. Run
 `pnpm --filter @mirakl-bridge/worker exec wrangler deploy --config wrangler.deploy.jsonc` to apply a change.
@@ -122,7 +123,7 @@ address is `https://<your-worker>/auth/callback/<provider>`), who may sign in, r
 - **Everything else is a `var`** in `apps/worker/wrangler.deploy.jsonc` (setup keeps what you add): `MB_GOOGLE_CLIENT_ID`,
   `MB_GOOGLE_HOSTED_DOMAIN`, `MB_GITHUB_CLIENT_ID`, `MB_OIDC_ISSUER`, `MB_OIDC_CLIENT_ID`, `MB_OIDC_LABEL`,
   `MB_OIDC_SCOPES`, `MB_CF_ACCESS_TEAM`, `MB_CF_ACCESS_AUD`, `MB_LOGIN_ALLOW_DOMAINS`, `MB_SESSION_IDLE_MINUTES`,
-  `MB_SESSION_MAX_HOURS`. Deploy again to apply a change. A half-configured provider makes the Worker answer 503 until
+  `MB_SESSION_MAX_HOURS`, `MB_REAUTH_REQUIRE_PROOF`, `MB_LOGIN_REQUIRE_AMR`, `MB_LOGIN_REQUIRE_ACR`. Deploy again to apply a change. A half-configured provider makes the Worker answer 503 until
   fixed; `wrangler tail` names the missing setting.
 - **The first owner** can sign in instead of using the admin token: the one-time code is the part of the setup link after
   the `#`; sign in, then paste it at `/auth/setup` (see [section 2](#2-the-first-owner) and the guide's
@@ -136,7 +137,9 @@ address is `https://<your-worker>/auth/callback/<provider>`), who may sign in, r
 
 Writes are off. They need `MB_WRITES` and `MB_WRITES_EXPERIMENTAL` set to `"true"` as `vars`, plus the workspace, grant
 and device-token switches ([ADR-0024](../adr/0024-opt-in-writes.md)). `MB_WRITE_LIMIT_GRANT` (default 20 a day),
-`MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. The write path costs a call
+`MB_WRITE_LIMIT_DEPLOYMENT` (200) and `MB_WRITE_PRICE_CHANGE_PCT` (20) are optional `vars`. So is
+`MB_WRITE_CARRIER_DOMAINS` (none: any domain), the domains a tracking page set by a write may be on, subdomains included
+([ADR-0036](../adr/0036-carrier-domain-allow-list.md)). The write path costs a call
 up to 8 more D1 queries ([limits](cloudflare-limits.md#writes)) and the daily purge also deletes ended pending writes.
 
 ## Views (MCP Apps)
@@ -215,6 +218,17 @@ with `https://<your-worker>/w/<slug>/mcp` as the address.
 
 A Worker has no reverse proxy to configure: TLS is Cloudflare's, and the client address for the failure limit is the
 `CF-Connecting-IP` header Cloudflare sets. `/healthz` answers `ok`.
+
+**Minimum TLS version (custom domain).** Set the zone's minimum TLS version to 1.2: in the dashboard, SSL/TLS, Edge
+Certificates, **Minimum TLS Version**
+([Cloudflare's page](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/minimum-tls/)). It applies
+to every proxied host name of the zone. Cloudflare's default cipher list still has older suites; narrowing it needs their
+Advanced Certificate Manager add-on
+([cipher suites](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/cipher-suites/)). On a
+`workers.dev` address TLS is Cloudflare's and these zone settings do not exist. Neither was tried on a deployed Worker.
+
+With an `https` public URL the Worker refuses plain `http` requests with 421. Leave the zone's "Always Use HTTPS"
+off for this host name if you want API clients that use `http` by mistake to see the error instead of a redirect.
 
 ## 4. Limits on the Free plan
 

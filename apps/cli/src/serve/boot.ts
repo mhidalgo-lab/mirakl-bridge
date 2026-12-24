@@ -9,11 +9,11 @@ import {
   systemClock,
   webCryptoRandom,
 } from '@mirakl-bridge/core';
-import { type AppDeps, checkInstances } from '@mirakl-bridge/http-app';
+import { type AppDeps, auditLogLine, checkInstances } from '@mirakl-bridge/http-app';
 import type { Storage } from '@mirakl-bridge/storage';
-import { openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
+import { looseFileModes, openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
 import { ConfigError } from '../config.ts';
-import { clientAddress } from './client-address.ts';
+import { clientAddress, proxyReportsHttp } from './client-address.ts';
 import { dnsCheckedFetch, resolveAll } from './dns-fetch.ts';
 import { isLoopbackHost, type ServeConfig } from './env.ts';
 
@@ -95,7 +95,11 @@ export async function openRuntime(config: ServeConfig, options: OpenOptions): Pr
   const keyring = await loadKeys(config);
   let storage: Storage;
   try {
-    storage = openSqliteStorage(config.database);
+    // Its own logger: the copy does not depend on MB_LOG_LEVEL (the admin commands run at `warn`).
+    storage = openSqliteStorage(
+      config.database,
+      config.auditLog ? { onAudit: auditLogLine(createLogger({ level: 'info' })) } : {},
+    );
   } catch {
     throw new ConfigError(
       'MB_DATABASE cannot be opened. Check that the path is correct, that its directory exists and that this user may read and write the file.',
@@ -111,6 +115,12 @@ export async function openRuntime(config: ServeConfig, options: OpenOptions): Pr
       );
     }
     const logger = options.logger ?? createLogger({ level: config.logLevel });
+    const loose = looseFileModes(config.database);
+    if (loose.length > 0)
+      logger.warn('database files are open to other users of this host', {
+        files: loose.map((f) => `${f.file} (${f.mode})`),
+        hint: 'They hold sealed secrets and personal data: chmod 600 them, unless a group needs them on purpose.',
+      });
     const deps: AppDeps = {
       storage,
       keyring,
@@ -137,6 +147,14 @@ export async function openRuntime(config: ServeConfig, options: OpenOptions): Pr
           (env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket
             ?.remoteAddress,
           request.headers.get('x-forwarded-for'),
+          config.trustedProxies,
+        ),
+      // Plain http as a trusted proxy reports it (ADR-0038); anybody else's header says nothing.
+      reportsPlainHttp: (request, env) =>
+        proxyReportsHttp(
+          (env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket
+            ?.remoteAddress,
+          request.headers.get('x-forwarded-proto'),
           config.trustedProxies,
         ),
     };

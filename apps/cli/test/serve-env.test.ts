@@ -55,6 +55,15 @@ describe('serve environment', () => {
     expect(fails({ ...BASE, MB_CACHE: 'maybe' })).toMatch(/MB_CACHE/);
   });
 
+  it('reads MB_WRITE_CARRIER_DOMAINS and refuses to start on a bad one (ADR-0036)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.writes?.carrierDomains).toEqual([]);
+    const on = parseServeEnv({ ...BASE, MB_WRITE_CARRIER_DOMAINS: 'carrier.example' }, { mode: 'serve' });
+    expect(on.app.writes?.carrierDomains).toEqual(['carrier.example']);
+    expect(fails({ ...BASE, MB_WRITE_CARRIER_DOMAINS: 'https://carrier.example' })).toMatch(
+      /MB_WRITE_CARRIER_DOMAINS/,
+    );
+  });
+
   it('keeps MCP Apps views off unless MB_VIEWS=true (ADR-0033)', () => {
     expect(parseServeEnv(BASE, { mode: 'serve' }).app.views).toBe(false);
     expect(parseServeEnv({ ...BASE, MB_VIEWS: 'true' }, { mode: 'serve' }).app.views).toBe(true);

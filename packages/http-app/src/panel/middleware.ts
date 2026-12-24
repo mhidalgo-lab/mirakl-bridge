@@ -12,12 +12,14 @@ import {
 } from '@mirakl-bridge/auth';
 import { newRequestId, type SharedServices } from '@mirakl-bridge/core';
 import type { Context, MiddlewareHandler } from 'hono';
+import { routePath } from 'hono/route';
 import type { AppDeps } from '../deps.ts';
 import type { AppVariables } from '../mcp.ts';
+import { createSecurityLog, type SecurityLog } from '../security-log.ts';
 import { createSharedServices } from '../services.ts';
 import type { PanelSession } from './context.ts';
 import { clearCookie, htmlResponse, readCookie, redirectResponse, safeReturn } from './http.ts';
-import { type AuthPages, defaultPages } from './pages.ts';
+import { type AuthPages, defaultPages, type PanelUser } from './pages.ts';
 
 export const SESSION_REQUESTS_PER_MINUTE = 120;
 /** All of a person's sessions together: minting new sessions does not reset it. */
@@ -33,8 +35,21 @@ export interface PanelKit {
   readonly secureCookies: boolean;
   readonly limits: SessionLimits;
   readonly sessionCookie: string;
-  /** A full-page error through the injected renderer. */
-  errorPage(status: number, title: string, message: string, headers?: Record<string, string>): Response;
+  /** Where refusals leave their trace (P9-13). */
+  readonly security: SecurityLog;
+  /**
+   * A full-page error through the injected renderer. With `user`, or when returned behind `requireSession`, the page
+   * shows who is signed in and the sign-out button.
+   */
+  errorPage(
+    status: number,
+    title: string,
+    message: string,
+    headers?: Record<string, string>,
+    user?: PanelUser,
+  ): Response;
+  /** The same page for `user`, when `res` is an error page of this kit without one; otherwise `res`. */
+  signedIn(res: Response, user: PanelUser): Response;
 }
 
 export interface PanelGuards {
@@ -59,6 +74,20 @@ export function createPanelKit(
     idleMs: identity?.sessionIdleMs ?? 30 * 60_000,
     maxMs: identity?.sessionMaxMs ?? 12 * 3_600_000,
   };
+  // Error pages made without a person, so the session guard can add one: the page is rendered again, never edited.
+  const anonymous = new WeakMap<
+    Response,
+    { status: number; title: string; message: string; headers: Record<string, string> }
+  >();
+  const errorPage: PanelKit['errorPage'] = (status, title, message, headers = {}, user) => {
+    const res = htmlResponse(
+      pages.error({ status, title, message, ...(user === undefined ? {} : { user }) }),
+      status,
+    );
+    for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
+    if (user === undefined) anonymous.set(res, { status, title, message, headers });
+    return res;
+  };
   return {
     deps,
     services,
@@ -66,15 +95,20 @@ export function createPanelKit(
     secureCookies,
     limits,
     sessionCookie: cookieNameFor(secureCookies),
-    errorPage(status, title, message, headers = {}) {
-      const res = htmlResponse(pages.error({ status, title, message }), status);
-      for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
-      return res;
+    security: createSecurityLog(deps),
+    errorPage,
+    signedIn(res, user) {
+      const made = anonymous.get(res);
+      return made === undefined ? res : errorPage(made.status, made.title, made.message, made.headers, user);
     },
   };
 }
 
 export const requestIdOf = (deps: AppDeps): string => newRequestId(deps.random);
+
+/** A panel refusal of a signed-in person, for `SecurityLog.refused`. */
+export const refusalOf = (deps: AppDeps, action: 'role.refused' | 'csrf.refused', userId: string) =>
+  ({ action, kind: 'auth', userId, errorCode: 'MB_FORBIDDEN', requestId: requestIdOf(deps) }) as const;
 
 /** The path and query of a request, for `?return=`. */
 const here = (c: Context): string => {
@@ -158,6 +192,7 @@ export function createGuards(kit: PanelKit): PanelGuards {
       for (const x of clear) res.headers.append('set-cookie', x);
       return res;
     }
+    const user: PanelUser = { name: found.user.name, role: found.user.role, csrf: found.csrf };
     try {
       const bySession = await deps.storage.limits.hit(
         `ses:${found.session.id}`,
@@ -171,17 +206,25 @@ export function createGuards(kit: PanelKit): PanelGuards {
       const hit = bySession.allowed ? byUser : bySession;
       if (!hit.allowed) {
         const wait = Math.max(1, Math.ceil((hit.resetAt - now) / 1000));
-        return kit.errorPage(429, 'Slow down', `Too many requests. Try again in ${wait} seconds.`, {
-          'retry-after': String(wait),
-        });
+        return kit.errorPage(
+          429,
+          'Slow down',
+          `Too many requests. Try again in ${wait} seconds.`,
+          { 'retry-after': String(wait) },
+          user,
+        );
       }
     } catch (error) {
       deps.logger.error('panel limit check failed', {
         error: error instanceof Error ? error.name : 'unknown',
       });
-      return kit.errorPage(503, 'Try again', 'The server could not complete the check for your request.', {
-        'retry-after': '5',
-      });
+      return kit.errorPage(
+        503,
+        'Try again',
+        'The server could not complete the check for your request.',
+        { 'retry-after': '5' },
+        user,
+      );
     }
     const session: PanelSession = {
       sessionId: found.session.id,
@@ -193,14 +236,23 @@ export function createGuards(kit: PanelKit): PanelGuards {
     };
     c.set('session', session);
     await next();
+    const withUser = kit.signedIn(c.res, user);
+    if (withUser !== c.res) c.res = withUser;
     return undefined;
   };
 
   const requireRole: PanelGuards['requireRole'] = (minimum) => async (c, next) => {
     const role = c.get('session').role;
     const ok = minimum === 'owner' ? role === 'owner' : role === 'owner' || role === 'admin';
-    if (!ok)
+    if (!ok) {
+      await kit.security.refused(
+        refusalOf(deps, 'role.refused', c.get('session').userId),
+        'panel request refused: the role does not allow it',
+        // The route's pattern, never the path the caller typed.
+        { role, required: minimum, route: routePath(c) },
+      );
       return kit.errorPage(403, 'Not allowed', 'Your role does not allow this. Ask an owner of this server.');
+    }
     await next();
     return undefined;
   };
@@ -225,12 +277,18 @@ export function createGuards(kit: PanelKit): PanelGuards {
     const cookie = readCookie(c.req.header('cookie'), kit.sessionCookie);
     const secret = cookie?.slice(cookie.indexOf('.') + 1);
     // The token is the HMAC of this session's secret, so a token of another session never matches.
-    if (secret === undefined || !(await csrfMatches(secret, presented)))
+    if (secret === undefined || !(await csrfMatches(secret, presented))) {
+      await kit.security.refused(
+        refusalOf(deps, 'csrf.refused', c.get('session').userId),
+        'panel request refused: missing or wrong CSRF token',
+        { route: routePath(c) },
+      );
       return kit.errorPage(
         403,
         'Request refused',
         'This form is no longer valid. Go back, reload the page and try again.',
       );
+    }
     await next();
     return undefined;
   };

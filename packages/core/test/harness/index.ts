@@ -26,6 +26,7 @@ import {
 
 export * from './fake-mirakl.ts';
 export * from './marketplace.ts';
+export * from './worst-case.ts';
 
 export const operatorConnection = (name = 'default'): Connection =>
   makeConnection({
@@ -80,6 +81,7 @@ export function testContext(options: TestContextOptions): ToolContext {
     services: {
       fetch: options.fetch,
       limiters: new LimiterPool(3),
+      callConcurrency: 3,
       metadataCache: new TtlCache({ max: 50, ttlMs: 60_000, clock: systemClock }),
       tokenCache:
         options.tokenCache ?? new TtlCache<string>({ max: 10, ttlMs: 3_600_000, clock: systemClock }),

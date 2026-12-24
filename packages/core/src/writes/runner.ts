@@ -292,6 +292,7 @@ function askOnPanel(
       requestState: id,
     });
   }
+  const preview = previewRows(plan.changes);
   const minutes = Math.max(1, Math.round((expiresAt - ctx.clock.now()) / 60_000));
   return shapeResult(ctx, {
     summary: `Approval needed: nothing was sent. ${plan.summary}`,
@@ -300,7 +301,7 @@ function askOnPanel(
       `Ask the person to open ${url} and approve or decline the change (the link works for ${minutes} more minute(s), once).`,
       `After they approve, call ${def.name} again with the same arguments and approval_id "${id}".`,
     ],
-    blocks: [{ source: 'proposed change', rows: previewRows(plan.changes), columns: PREVIEW_COLUMNS }],
+    blocks: [{ source: 'proposed change', rows: preview, columns: PREVIEW_COLUMNS }],
     structured: {
       status: 'approval_required',
       approvalId: id,
@@ -308,7 +309,7 @@ function askOnPanel(
       expiresAt: new Date(expiresAt).toISOString(),
       operation: plan.operation.code,
       targets: plan.targets,
-      items: previewRows(plan.changes),
+      items: preview,
     },
     meta: { write: { status: 'approval_required', operation: plan.operation.code } },
   });
@@ -406,24 +407,26 @@ async function execute(
   }
   // The write is applied: a failure from here on must not read as "nothing changed".
   try {
+    const applied = previewRows(plan.changes);
+    const readBack = after === undefined ? undefined : previewRows(after);
     const extra = spec.result?.(plan, response);
     notes.push(...(extra?.notes ?? []));
     return shapeResult(ctx, {
       summary: `Done: ${plan.summary}`,
       notes,
       blocks: [
-        { source: 'applied change', rows: previewRows(plan.changes), columns: PREVIEW_COLUMNS },
-        ...(after === undefined
+        { source: 'applied change', rows: applied, columns: PREVIEW_COLUMNS },
+        ...(readBack === undefined
           ? []
-          : [{ source: 'state after the write', rows: previewRows(after), columns: PREVIEW_COLUMNS }]),
+          : [{ source: 'state after the write', rows: readBack, columns: PREVIEW_COLUMNS }]),
       ],
       structured: {
         status: 'done',
         approvalId: pending.id,
         operation: plan.operation.code,
         targets: plan.targets,
-        items: previewRows(plan.changes),
-        ...(after === undefined ? {} : { readBack: previewRows(after) }),
+        items: applied,
+        ...(readBack === undefined ? {} : { readBack }),
         ...(extra?.data ?? {}),
       },
       meta: { write: { status: 'done', operation: plan.operation.code } },

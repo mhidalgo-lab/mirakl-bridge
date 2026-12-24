@@ -16,6 +16,8 @@ export type SqlValue = string | number | null;
 export interface SqlStatement {
   readonly sql: string;
   readonly params?: readonly SqlValue[];
+  /** Set on a statement that inserts one audit row: what it inserts, for `SqlStorageOptions.onAudit`. */
+  readonly auditRow?: NewAuditRecord;
 }
 
 export type SqlRow = Readonly<Record<string, SqlValue>>;
@@ -483,7 +485,10 @@ export type PendingClaim = 'claimed' | 'not_approved' | 'mismatch' | 'expired';
  * in the same batch and only when the change applies; a failing audit insert rolls the batch back.
  */
 export interface PendingWriteStore {
-  /** Inserts the pending write while the person holds fewer than `maxPending` live ones (`conflict`, `pending-cap`). */
+  /**
+   * Inserts the pending write while the person holds fewer than `maxPending` live ones (`conflict`, `pending-cap`) and
+   * the grant is theirs and the token is neither revoked nor expired (`conflict`, `access-ended`).
+   */
   create(
     input: NewPendingWrite,
     now: number,
@@ -909,6 +914,8 @@ export interface Storage {
     /** Sets `last_seen_at` when the stored value is a minute or more behind; best effort, never throws. */
     touch(id: string, now: number): Promise<void>;
     delete(id: string, opts?: MutationOptions): Promise<boolean>;
+    /** Ends every session of everyone in one statement (ADR-0039); returns how many. The audit row is always written. */
+    deleteAll(opts?: MutationOptions): Promise<number>;
     /** Ends every session of a user; returns how many. */
     deleteForUser(userId: string, opts?: MutationOptions): Promise<number>;
     countForUser(userId: string): Promise<number>;

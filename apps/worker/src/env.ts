@@ -16,6 +16,7 @@ import {
   isLoopbackEndpoint,
   type Limits,
   MAX_CONCURRENCY,
+  parseCarrierDomains,
   parseRoleBackofficeLinks,
   parseTelemetrySettings,
   type RoleBackofficeLinks,
@@ -52,6 +53,8 @@ export const WORKER_ENV_KEYS = [
   'MB_PUBLIC_URL',
   'MB_ALLOWED_INSTANCE_DOMAINS',
   'MB_AUDIT_RETENTION_DAYS',
+  // Audit rows also as log lines (ADR-0040): they reach Workers Logs.
+  'MB_AUDIT_LOG',
   'MB_PASS_THROUGH',
   'MB_TEST_MODE',
   'MB_TEST_ENDPOINT',
@@ -79,6 +82,7 @@ export const WORKER_ENV_KEYS = [
   'MB_WRITE_LIMIT_GRANT',
   'MB_WRITE_LIMIT_DEPLOYMENT',
   'MB_WRITE_PRICE_CHANGE_PCT',
+  'MB_WRITE_CARRIER_DOMAINS',
   // MCP Apps views (ADR-0033).
   'MB_VIEWS',
   // Self-monitoring (ADR-0029). MB_OTEL_HEADERS is a Worker secret (`wrangler secret put`), never a `var`.
@@ -104,6 +108,8 @@ export interface WorkerConfig {
   readonly masterKey: string | undefined;
   readonly masterKeyPrevious: string | undefined;
   readonly endpointOverride: string | undefined;
+  /** `MB_AUDIT_LOG` (default false): every audit row also goes to the Worker's log (ADR-0040). */
+  readonly auditLog: boolean;
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
 }
 
@@ -297,7 +303,16 @@ function writesFrom(env: WorkerEnv, plan: PlanPreset): WritesConfig {
       DEFAULT_WRITE_PRICE_CHANGE_PCT,
       50,
     ),
+    carrierDomains: carrierDomainsFrom(env),
   };
+}
+
+function carrierDomainsFrom(env: WorkerEnv): readonly string[] {
+  try {
+    return parseCarrierDomains(text(env, 'MB_WRITE_CARRIER_DOMAINS'));
+  } catch (error) {
+    throw new WorkerConfigError((error as Error).message);
+  }
 }
 
 /** Self-monitoring (ADR-0029): nothing unless MB_OTEL is on. */
@@ -377,6 +392,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     masterKey: text(env, 'MB_MASTER_KEY'),
     masterKeyPrevious: text(env, 'MB_MASTER_KEY_PREVIOUS'),
     endpointOverride,
+    auditLog: flag('MB_AUDIT_LOG', text(env, 'MB_AUDIT_LOG')),
     logLevel: level as WorkerConfig['logLevel'],
   };
 }
