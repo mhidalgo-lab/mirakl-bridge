@@ -53,6 +53,8 @@ V6.8.4, V7.1.1, V7.1.3, V7.5.1, V7.6.1, V7.6.2.
 - `/auth/start/<provider>` starts only for `Sec-Fetch-Site` `same-origin`, `none` or absent; Access also accepts the
   value the sign-in page gave its button.
 - Admin panel guide: pathways, strength, lifetimes, the reason for the limits, provider sessions.
+- After review: a generic provider without `auth_time` is never recent; Access without a login time has its own page
+  and a logged reason; Google is asked for `auth_time` at every sign-in; Access `amr` falls back to `get-identity`.
 - Evidence: `packages/http-app/test/panel-assurance.test.ts` (Node and Worker), `packages/auth/test/identity`.
 - Met: V6.1.3, V6.8.4, V7.1.1, V7.1.3, V7.6.1, V7.6.2. Partly, as accepted risk or owner decision (ADR-0039): V6.3.3,
   V6.3.4, V6.8.1, V7.5.1.

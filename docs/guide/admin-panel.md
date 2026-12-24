@@ -58,7 +58,9 @@ export MB_GOOGLE_HOSTED_DOMAIN=example.com    # optional: only accounts of this 
 (which a person can remove), so it is a real restriction. Accounts outside the domain are refused.
 
 **Strict re-authentication.** Sensitive actions ask for a sign-in under ten minutes old (section 6). Google documents no
-`prompt=login`; the server asks for `auth_time` through the `claims` parameter and refuses a value older than five minutes.
+`prompt=login`; the server asks for `auth_time` through the `claims` parameter on every sign-in, treats an old value as an
+old sign-in, and accepts a re-authentication only with a value at most five minutes old. So with `auth_time` on, a person
+whose Google session is old may have to sign out of Google before a sensitive action.
 Google sends `auth_time` only when the project is set up to send it: if the ID token has none, the round trip through
 Google counts as the re-authentication, which is weaker (a person who is still signed in to Google is sent back without
 typing anything). For the strict form, enable `auth_time` in the Google settings of your Cloud project and check with a
@@ -104,8 +106,10 @@ some providers send it). Stored identities include the issuer, so changing `MB_O
 `sub` at the new provider sign in as someone bound under the old one: people bind again.
 
 For re-authentication the server sends `max_age=0` and `prompt=login` and requires an `auth_time` claim at most five
-minutes old. A provider that ignores `max_age` or sends no `auth_time` cannot complete a re-authentication: people
-will be sent back to the sign-in page when they try a sensitive action. Ask the provider to include `auth_time`.
+minutes old. A sign-in without `auth_time` is never recent, whether or not it was a re-authentication: people can sign in
+and read, but a sensitive action shows a page saying that the provider did not say when they signed in. Ask the provider
+to include `auth_time`, or make the change with `mirakl-bridge admin` or the admin API. The first owner setup still
+works.
 
 ### Cloudflare Access
 
@@ -130,9 +134,11 @@ Access reuses its session without asking the person anything, and the assertion'
 token was issued. So the server asks your team's `/cdn-cgi/access/get-identity` endpoint when the person logged in. A
 re-authentication needs a login at most five minutes old. When it is older, the panel shows a link that signs the person
 out of Access (every application behind it) so that the next sign-in is a new one. Access may take that new login from a
-live session at your identity provider without a password prompt. If the endpoint cannot be read (a binding cookie on
-the Access application can cause this; not tried against a live account), sign-in works but sensitive actions are never
-allowed for that session.
+live session at your identity provider without a password prompt. The call is the one Cloudflare documents for the
+[application token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/).
+If it gives no usable login time, sign-in works but sensitive actions are refused with a page that says so (see
+Troubleshooting). An Access application with a binding cookie is untested: that cookie never reaches this server, so
+the call may be refused.
 
 The team and the audience come from configuration only; the server ignores a `CF_Authorization` cookie that a browser
 sends and refuses a service-token assertion (no email). A request to `/auth/start/cf-access` that does not come through Access has no header and
@@ -174,8 +180,8 @@ Access's own multi-factor setting).
 
 | Pathway | Who it is | What it proves | Re-authentication for a sensitive action | Lifetime |
 |---|---|---|---|---|
-| Generic OpenID Connect | a person | the issuer's sign-in; `amr`, `acr` if it sends them | strong: a new prompt, with `auth_time` at most five minutes old | session limits below |
-| Google | a person | a Google sign-in; `amr` only if the project enables it | strong only if the project sends `auth_time`; otherwise weaker: may be silent | session limits below |
+| Generic OpenID Connect | a person | the issuer's sign-in; `amr`, `acr` if it sends them | strong: a new prompt, with `auth_time` at most five minutes old; without `auth_time` no sign-in is recent | session limits below |
+| Google | a person | a Google sign-in; `amr` only if the project enables it | strong only if the project sends `auth_time` (asked at every sign-in); otherwise weaker: may be silent | session limits below |
 | Cloudflare Access | a person | your Access policy | an Access login at most five minutes old; may be silent at the identity provider | session limits below, and Access's own |
 | GitHub | a person | a GitHub sign-in | weaker: GitHub cannot be made to prompt, so it may be silent | session limits below |
 | Setup code | the first owner | a sign-in above plus a one-time code | not applicable | code: one hour, once |
@@ -192,7 +198,7 @@ enable only providers that verify email ownership.
 
 | Setting | Effect | Default |
 |---|---|---|
-| `MB_REAUTH_REQUIRE_PROOF` | `true`: sensitive actions need a sign-in time the provider states. GitHub can never do them in the panel; Google and generic OpenID Connect only when they send `auth_time`. Use the command line or the admin API instead, or another provider (unbind the person first). The server warns at start when no enabled provider can prove it. | `false` |
+| `MB_REAUTH_REQUIRE_PROOF` | `true`: sensitive actions need a sign-in time the provider states. GitHub can never do them in the panel; Google only when it sends `auth_time` (generic OpenID Connect needs it with the setting off too). Use the command line or the admin API instead, or another provider (unbind the person first). The server warns at start when no enabled provider can prove it. | `false` |
 | `MB_LOGIN_REQUIRE_AMR` | comma-separated `amr` values; a sign-in must carry one of them, for example `mfa,hwk,otp` | unset |
 | `MB_LOGIN_REQUIRE_ACR` | comma-separated `acr` values; a sign-in's `acr` must be one of them (also sent to generic OpenID Connect as `acr_values`) | unset |
 
@@ -203,7 +209,7 @@ With `MB_LOGIN_REQUIRE_AMR` or `MB_LOGIN_REQUIRE_ACR`, a sign-in without the cla
 | Generic OpenID Connect | if the issuer sends it (optional in the standard) | if the issuer sends it |
 | Google | only if enabled in the Google project (the server asks for it) | not documented |
 | GitHub | never: every GitHub sign-in is refused | never |
-| Cloudflare Access | Cloudflare says it is in the assertion when your identity provider shares it; check yours before you rely on it | not documented |
+| Cloudflare Access | from the assertion, else from the `get-identity` answer for the same email; present only when your identity provider shares it, so check yours first | not documented |
 
 Read what your provider really sends before turning these on: a wrong value locks everyone out of the panel. The command
 line on the host still works. Existing sessions are not checked again: end every session after a change.
@@ -425,6 +431,14 @@ Troubleshooting: a refused sign-in gives the same page for every reason, so read
 a reason code, never an email or a code) and the audit log (`auth`, `signin.refused`). Typical causes: the redirect
 address registered with the provider differs from `<MB_PUBLIC_URL>/auth/callback/<provider>`; the email is not verified;
 the person has no account and the domain is not in `MB_LOGIN_ALLOW_DOMAINS`; the person is disabled.
+
+"Cloudflare Access did not report a login time": the log has `access login time unavailable` with a reason
+(`status_4xx`, `status_5xx`, `status_2xx`, `redirect`, `timeout`, `unreachable`, `blocked`, `too_large`, `parse`,
+`email_mismatch`, `iat_missing`, `iat_future`). `status_4xx` with a binding cookie on the Access application is the
+untested combination above; `iat_future` points at the server's clock. Signing out of Access does not help while the
+reason persists: use `mirakl-bridge admin` or the admin API.
+
+"Your provider did not say when you signed in": the ID token has no `auth_time`. Turn it on at the provider.
 
 ## Settings reference
 

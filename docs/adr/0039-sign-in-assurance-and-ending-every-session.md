@@ -35,18 +35,26 @@ None of this was tried against a live Cloudflare Access, Google or GitHub accoun
 
 **Access re-authentication** needs a login time from `get-identity` at most five minutes old. The assertion's own `iat`
 is not used. The answer must name the same email as the verified assertion. If the time cannot be read, the sign-in
-works and never counts as recent. The session's `authenticated_at` is that login time (or 0), so an ordinary sign-in
+works and never counts as recent; a fixed reason code is logged, and the re-authentication shows a page that points to
+the command line and the admin API instead of asking for a logout that would not help. The session's `authenticated_at` is that login time (or 0), so an ordinary sign-in
 through an old Access session is not recent either. The re-authentication page of an Access session links to
 `/cdn-cgi/access/logout?returnTo=` itself; nothing on the way back redirects by itself, so there is no loop.
 
-**Proof on request.** `MB_REAUTH_REQUIRE_PROOF=true` (default `false`) gives a session `authenticated_at = 0` unless the
-provider stated a time: GitHub always, Google and generic OpenID Connect when `auth_time` is absent. Where signing in
-again cannot help (GitHub, or Google answering a re-authentication without `auth_time`) the panel says so and points to
+**Without a stated time.** Generic OpenID Connect and Access sign-ins without a login time are never recent
+(`authenticated_at = 0`). The owner's two exceptions are GitHub, and Google when it omits `auth_time`: they count as just
+made. Every Google sign-in asks for `auth_time` as a voluntary claim (`essential: false`), and an old value is honoured.
+Google documents that the claim is left out when the project has not enabled it
+([security bundle](https://developers.google.com/identity/siwg/security-bundle)); its examples use `essential: true`,
+and OIDC Core 5.5.1 forbids an error for a claim that is not returned, essential or voluntary. Not tried live.
+
+**Proof on request.** `MB_REAUTH_REQUIRE_PROOF=true` (default `false`) removes the two exceptions. Where signing in again
+cannot help (GitHub, or a provider answering a re-authentication without `auth_time`) the panel says so and points to
 another provider, the command line and the admin API. The server warns at boot when no enabled provider can prove it.
 
 **Required claims.** `MB_LOGIN_REQUIRE_AMR` and `MB_LOGIN_REQUIRE_ACR` (comma-separated, default unset). A sign-in or
 re-authentication must carry one of the listed `amr` values and one of the listed `acr` values, of whichever settings are
-set. A missing claim refuses the sign-in, from every provider, before anyone is bound or created. Google is asked for
+set. For Access, `amr` comes from the assertion, else from the `get-identity` answer after its email check.
+A missing claim refuses the sign-in, from every provider, before anyone is bound or created. Google is asked for
 `amr` and generic OpenID Connect for the `acr` values (`acr_values`). Without these settings the server assumes a single
 factor: enforce multi-factor authentication at the provider.
 
@@ -74,7 +82,12 @@ them.
   Access may then get the login from a live provider session without a password prompt.
 - Every Access sign-in makes one more request to the team's domain. An Access application with a binding cookie may
   refuse it; then no Access session is ever recent.
-- With the settings off, GitHub, Google without `auth_time` and a generic provider that sends none keep counting a fresh
-  sign-in as recent.
+- With the settings off, GitHub and Google without `auth_time` keep counting a fresh sign-in as recent. Known weakness:
+  both round trips may be silent.
+- A generic provider that sends no `auth_time` in ordinary ID tokens now needs a re-authentication (which sends
+  `max_age=0`, so a conforming provider states the time) before a sensitive action; one that never sends it cannot make
+  such changes in the panel.
+- A Google project with `auth_time` enabled and a person with an old Google session: Google cannot be forced to prompt,
+  so they may have to sign out of Google first.
 - Turning a required-claim setting on does not end existing sessions: end every session after changing it.
 - New names in the public contract: the three variables, the admin route and the CLI command.
