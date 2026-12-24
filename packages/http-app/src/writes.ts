@@ -185,6 +185,12 @@ export function storageWriteApprovals(o: StorageApprovalsOptions): WriteApproval
               hint: 'Ask the person to approve or decline the pending ones (/account/approvals), or wait for them to expire.',
             },
           );
+        if (error instanceof StorageError && error.message === 'access-ended')
+          throw new MbError(
+            ErrorCode.WritesOff,
+            'Your access to this workspace ended while the call ran; nothing was proposed or sent.',
+            { hint: 'Ask an owner or admin of the server whether your access or token was removed.' },
+          );
         throw error;
       }
       return { id, expiresAt };

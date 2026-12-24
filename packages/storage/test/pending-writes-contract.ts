@@ -255,6 +255,33 @@ export function describePendingWritesContract(name: string, make: () => Promise<
       });
     });
 
+    describe('a proposer who lost access while the call ran (P9-14)', () => {
+      const refused = async (w: W, n: number) => {
+        const before = (await rows()).length;
+        await expect(propose(w, n)).rejects.toMatchObject({ code: 'conflict', message: 'access-ended' });
+        expect(await s.pendingWrites.get(pid(n), w.scope)).toBeUndefined();
+        expect((await rows()).length).toBe(before); // no proposal row either
+      };
+
+      it('stores nothing for a person erased meanwhile', async () => {
+        const w = await world();
+        await s.users.create({ name: 'Root', email: 'root@harbor.test', role: 'owner' }, T0);
+        await s.users.erase(w.ada.id, T0);
+        await refused(w, 1);
+      });
+
+      it('stores nothing with a revoked token or a removed grant', async () => {
+        const w = await world();
+        await s.tokens.revoke(w.tok.id, T0);
+        await refused(w, 1);
+        await propose(w, 2, { tokenId: w.tok2.id });
+        await s.grants.delete(w.grant.id, T0);
+        await expect(propose(w, 3, { tokenId: w.tok2.id })).rejects.toMatchObject({
+          message: 'access-ended',
+        });
+      });
+    });
+
     describe('decide', () => {
       it('approves once, charges both windows and writes the audit row', async () => {
         const w = await world();
@@ -544,7 +571,30 @@ export function describePendingWritesContract(name: string, make: () => Promise<
         await s.pendingWrites.claim(pid(3), w.scope, 'f'.repeat(64), T0 + 2 * MIN, {
           audit: wrote('write.intent'),
         });
-        await s.pendingWrites.create(input(w, 4, { userId: w.bob.id }), T0, {
+        const bobsGrant = await s.grants.create(
+          {
+            workspaceId: w.ws.id,
+            userId: w.bob.id,
+            groups: ['orders'],
+            customerData: false,
+            accounting: false,
+            writes: true,
+          },
+          T0,
+        );
+        const bobsToken = await s.tokens.create(
+          {
+            kind: 'device',
+            userId: w.bob.id,
+            workspaceId: w.ws.id,
+            name: 'desk',
+            hash: hex(3),
+            writes: true,
+          },
+          T0,
+        );
+        const bobs = { userId: w.bob.id, grantId: bobsGrant.id, tokenId: bobsToken.id };
+        await s.pendingWrites.create(input(w, 4, bobs), T0, {
           maxPending: 50,
           audit: wrote('write.proposed'),
         });

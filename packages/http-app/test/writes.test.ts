@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Opt-in writes on the team server (ADR-0024), end to end: the switches, the approval pages of the panel, approval in
 // the client, one use per approval, the daily limits and the audit trail. confirm_order_shipment is the example write.
+
+import type { ToolContext } from '@mirakl-bridge/core';
 import { describe, expect, it } from 'vitest';
 import { hashToken, newToken } from '../../auth/src/index.ts';
+import { storageWriteApprovals } from '../src/writes.ts';
 import { type Seeded, type SeedOptions, WRITES_ON } from './helpers.ts';
 import { ADA, BEN, type Browser, type Panel, panel } from './panel-harness.ts';
 
@@ -557,5 +560,41 @@ describe('approval in the client', () => {
     expect(r.structuredContent?.['status']).toBe('approval_required');
     expect(seen).toHaveLength(0);
     expect(sc.puts()).toBe(0);
+  });
+});
+
+describe('a proposal after the access ended (P9-14)', () => {
+  it('is refused with MB_WRITES_OFF and stores nothing', async () => {
+    const sc = await scene();
+    await sc.p.storage.tokens.revoke(sc.s.tokenId, sc.p.clock.now());
+    const approvals = storageWriteApprovals({
+      storage: sc.p.storage,
+      config: sc.p.deps.config,
+      clock: sc.p.clock,
+      random: sc.p.deps.random,
+      caller: {
+        userId: sc.s.userId,
+        tokenId: sc.s.tokenId,
+        workspaceId: sc.s.workspace.id,
+        grantId: sc.s.grantId,
+      },
+      policy: 'panel',
+    });
+    const proposal = {
+      tool: TOOL,
+      connection: 'harbor-lane',
+      operation: 'OR24',
+      fingerprint: 'a'.repeat(64),
+      summary: 'x',
+      changes: [],
+      confirmations: [],
+      notes: [],
+      targets: ['ORD-1002-A'],
+      request: {},
+    };
+    await expect(approvals.propose(proposal, { requestId: 'r' } as ToolContext)).rejects.toMatchObject({
+      code: 'MB_WRITES_OFF',
+    });
+    expect(await sc.writeRows()).toEqual([]);
   });
 });

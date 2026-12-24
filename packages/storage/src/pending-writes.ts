@@ -155,17 +155,29 @@ export function createPendingWriteStore(deps: PendingWriteDeps): PendingWriteSto
         sql: `(SELECT COUNT(*) FROM pending_writes WHERE user_id = ? AND status = 'pending' AND expires_at > ?) < ?`,
         params: [input.userId, now, opts.maxPending],
       };
+      // The proposer must still be allowed in: an erasure or a revocation can land while its request is running.
+      const access: Guard = {
+        sql: `EXISTS (SELECT 1 FROM grants gr, tokens t
+          WHERE gr.id = ? AND gr.user_id = ? AND gr.workspace_id = ?
+          AND t.id = ? AND t.user_id = ? AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?))`,
+        params: [input.grantId, input.userId, input.workspaceId, input.tokenId, input.userId, now],
+      };
+      const guard: Guard = { sql: `${cap.sql} AND ${access.sql}`, params: [...cap.params, ...access.params] };
       const [res] = await write(
         [
           {
             sql: `INSERT INTO pending_writes (id, user_id, token_id, workspace_id, grant_id, tool, connection, operation, fingerprint, summary, changes_json, confirmations_json, notes_json, targets_json, request_json, status, created_at, expires_at)
-              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ? WHERE ${cap.sql}`,
-            params: [...values, ...cap.params],
+              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ? WHERE ${guard.sql}`,
+            params: [...values, ...guard.params],
           },
         ],
-        { audit: opts.audit, guard: cap },
+        { audit: opts.audit, guard },
       );
-      if (!res?.changes) throw new StorageError('conflict', 'pending-cap');
+      if (!res?.changes) {
+        // Asked only after a refusal, to say which of the two it was.
+        const [row] = await driver.all({ sql: `SELECT ${access.sql} AS allowed`, params: access.params });
+        throw new StorageError('conflict', Number(row?.['allowed']) === 1 ? 'pending-cap' : 'access-ended');
+      }
       return (await read(input.id, { userId: input.userId })) as PendingWriteRecord;
     },
 
