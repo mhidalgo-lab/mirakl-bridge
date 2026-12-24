@@ -14,7 +14,7 @@ real-instance and real-client check. Mark a line done only with a link to the ev
 | no | Every Phase 6 tool on a real instance | `pnpm test:live` | P6-20 |
 | no | Every write on a **writable** instance; experimental label removed for those that pass | [ADR-0024](../adr/0024-opt-in-writes.md) | P7-09, P7-10 |
 | no | Back-office link templates on a real operator and a real seller back office | [ADR-0026](../adr/0026-back-office-deep-links.md) | P8-02 |
-| no | Sign-in with each real provider: Google, GitHub, an OpenID Connect provider, Cloudflare Access | [admin panel guide](../guide/admin-panel.md) | P9-08 |
+| no | Sign-in with each real provider: Google, GitHub, an OpenID Connect provider, Cloudflare Access; then a sensitive panel action with each, which needs a recent sign-in (ADR-0039) | [admin panel guide](../guide/admin-panel.md) | P9-08 |
 | no | OAuth with every client of the matrix: connects, refreshes, revokes | [how to check](../reference/compatibility.md#how-to-check-a-real-client) | P5-08 |
 | no | Every configuration snippet in its real client | [compatibility](../reference/compatibility.md#configuration-formats) | P8-06 |
 | no | The Claude Code plugin, with and without settings | branch `feat/p8-plugin` | P8-06 |
