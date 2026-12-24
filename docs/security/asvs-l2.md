@@ -62,7 +62,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
 | V2.1.1 | 1 | Input validation rules are documented | Met | `docs/reference/tools.md`, `docs/dev/tool-conventions.md` |
-| V2.1.2 | 2 | Consistency rules across related fields are documented | Partly | Enforced in tool code and some descriptions (`docs/reference/tools.md`); no list of the cross-field rules. P9-14 |
+| V2.1.2 | 2 | Consistency rules across related fields are documented | Met | Listed in `docs/reference/input-rules.md`, with two tests that compare parts of it with the code. It records that four tools do not check their date ranges against each other |
 | V2.1.3 | 2 | Business limits are documented, per user and global | Met | Rate limits and quotas `docs/guide/self-hosting.md`, `docs/adr/0028-grant-quotas.md`; write limits `docs/adr/0024-opt-in-writes.md` |
 | V2.2.1 | 1 | Input is validated against business expectations | Met | `packages/core/src/tool.ts`, `packages/core/src/registry.ts`, `packages/http-app/src/admin/schemas.ts` |
 | V2.2.2 | 1 | Validation is enforced on the server | Met | Every check is server-side: `packages/core/src/registry.ts`, `packages/http-app/src/admin/api.ts` |
@@ -251,7 +251,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
-| V11.1.1 | 2 | Written key management policy and lifecycle (NIST SP 800-57) | Partly | Rotation is documented; there is no lifecycle policy. P9-14: `docs/security/cryptography.md` |
+| V11.1.1 | 2 | Written key management policy and lifecycle (NIST SP 800-57) | Met | Lifecycle per key and secret: `docs/security/cryptography.md` (section 14). Rotation periods of operator-held keys are recommendations; the software enforces none |
 | V11.1.2 | 2 | Cryptographic inventory | Met | `docs/security/cryptography.md` |
 | V11.2.1 | 2 | Validated implementations | Met | Web Crypto and `jose`: `packages/auth/src/seal.ts`, `packages/auth/src/identity/jwt.ts` |
 | V11.2.2 | 2 | Crypto agility | Partly | Records are versioned and keys rotate; algorithms are fixed in code. Accepted risk A3: `packages/auth/src/seal.ts` |
@@ -303,11 +303,11 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
 | V14.1.1 | 2 | Sensitive data is identified and classified | Met | `docs/security/data-protection.md` |
-| V14.1.2 | 2 | Protection requirements per level | Partly | Sensitivity is noted per field; no levels with requirements. P9-14: `docs/security/data-protection.md` |
+| V14.1.2 | 2 | Protection requirements per level | Met | Four levels with requirements, each field assigned: `docs/security/data-protection.md` (section 10) |
 | V14.2.1 | 1 | No secrets in URLs or query strings | Met | Tokens in headers; the bootstrap code is in the fragment: `packages/http-app/src/mcp.ts`, `packages/http-app/src/admin/bootstrap-link.ts` |
 | V14.2.2 | 2 | Sensitive data is not cached on the server | Met | `no-store`; the optional cache excludes personal data: `packages/http-app/src/security.ts`, `docs/security/data-protection.md` |
 | V14.2.3 | 2 | No sensitive data to third parties | Met | No trackers; telemetry is opt-in and holds no values: `packages/core/src/telemetry` |
-| V14.2.4 | 2 | Controls per protection level are implemented | Partly | The controls exist; they cannot be checked against levels that are not written. P9-14: `docs/security/data-protection.md` |
+| V14.2.4 | 2 | Controls per protection level are implemented | Partly | Controls listed per requirement in `docs/security/data-protection.md` (section 10); four are not met (F1 to F4): pending writes stored unsealed and left by erasure, plain http not refused, the mode of an existing database file not checked |
 | V14.3.1 | 1 | Client storage is cleared after the session | Met | No browser storage is used and pages are `no-store`: `packages/admin-ui/src`, `packages/http-app/src/security.ts` |
 | V14.3.2 | 2 | `Cache-Control: no-store` | Met | `packages/http-app/src/security.ts` |
 | V14.3.3 | 2 | No sensitive data in browser storage | Met | Only session cookies: `packages/http-app/src/panel/http.ts` |
@@ -316,10 +316,10 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
-| V15.1.1 | 1 | Risk-based time frames to fix vulnerable components | Not met | None written. P9-14: `SECURITY.md` |
+| V15.1.1 | 1 | Risk-based time frames to fix vulnerable components | Met | Time limits by severity: `SECURITY.md` |
 | V15.1.2 | 2 | Inventory of components from trusted sources | Met | Lockfile, pinned registry rules, SBOM on releases: `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `docs/dev/releasing.md` |
 | V15.1.3 | 2 | Resource-demanding functions are documented | Met | Each tool states its upstream cost: `docs/reference/tools.md` |
-| V15.2.1 | 1 | No component is past its update or fix time frame | Partly | Renovate and `pnpm audit` run, but there is no time frame to check against. P9-14: `renovate.json`, `.github/workflows/security.yml` |
+| V15.2.1 | 1 | No component is past its update or fix time frame | Met | The weekly run fails on an advisory past its limit, on `main` and on the latest release: `scripts/check-advisories.ts`, `.github/workflows/security.yml`, `.github/workflows/docker.yml`. Medium and low findings of the base image rely on the weekly digest update: `renovate.json` |
 | V15.2.2 | 2 | Defences for resource-demanding functions | Met | Cost ceilings, concurrency, timeouts, caps: `packages/core/src/http/upstream-gate.ts`, `packages/http-app/src/app.ts` |
 | V15.2.3 | 2 | Production holds no test or sample code | Met | Published package and image ship `dist` only: `apps/cli/package.json`, `docker/Dockerfile` |
 | V15.3.1 | 1 | Only the needed fields are returned | Met | `packages/http-app/src/admin/views.ts`, `packages/core/src/output` |

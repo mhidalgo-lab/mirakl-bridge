@@ -1,7 +1,7 @@
 ---
 id: P9-14
 title: Written security rules
-status: todo
+status: done
 priority: medium
 depends: [P9-05, P9-06]
 adr: []
@@ -29,4 +29,21 @@ to fix a vulnerable dependency, no key lifecycle, no protection levels for data,
 
 ## Acceptance
 
-- [ ] The documents exist and the rows are updated
+- [x] The documents exist and the rows are updated
+
+## Done
+
+- Time limits (owner decision 12): `SECURITY.md`; checked weekly by `scripts/check-advisories.ts`
+  (`scripts/test/advisories.test.ts`) in `.github/workflows/security.yml`, on `main` and the latest release.
+- Key lifecycle: `docs/security/cryptography.md`, section 14.
+- Protection levels and findings F1 to F4: `docs/security/data-protection.md`, section 10.
+- Combined-input rules: `docs/reference/input-rules.md` (`packages/http-app/test/input-rules.test.ts`).
+- Admin API reference: `docs/reference/admin-api.md` (`packages/http-app/test/admin-api-docs.test.ts`).
+
+## Open
+
+- F1 to F4 of `data-protection.md`; V14.2.4 stays partly met. F3 is P9-10.
+- `search_orders`, `list_returns`, `list_shipments` and `list_accounting_documents` do not refuse a date range that ends
+  before it starts.
+- The weekly check has not run on GitHub yet. Medium and low findings in the base image have no scan.
+
