@@ -8,6 +8,7 @@ import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import type { AppDeps } from '../deps.ts';
 import { failureBucket } from '../security.ts';
+import { createSecurityLog } from '../security-log.ts';
 import {
   AdminCode,
   ApiError,
@@ -101,16 +102,29 @@ async function readText(c: Context, max: number): Promise<string> {
   }
 }
 
-async function authenticate(c: Context, deps: AppDeps, now: number): Promise<Actor> {
+/** `known`: told about a refused caller who presented a real token, so that the refusal can name the person. */
+async function authenticate(
+  c: Context,
+  deps: AppDeps,
+  now: number,
+  known: (token: TokenRecord) => Promise<void>,
+): Promise<Actor> {
   const text = bearerToken(c.req.header('authorization') ?? null);
   if (text === undefined || tokenKind(text) !== 'admin') throw unauthenticated();
   const hash = await hashToken(text);
   const token = await deps.storage.tokens.byHash(hash);
   if (token === undefined || !timingSafeEqualHex(token.hash, hash)) throw unauthenticated();
-  if (token.kind !== 'admin' || !isLive(token, now)) throw unauthenticated();
-  const user = await deps.storage.users.get(token.userId);
-  if (user === undefined || user.disabledAt !== undefined) throw unauthenticated();
-  if (user.role !== 'owner' && user.role !== 'admin') throw unauthenticated();
+  const user =
+    token.kind === 'admin' && isLive(token, now) ? await deps.storage.users.get(token.userId) : undefined;
+  if (
+    user === undefined ||
+    user.disabledAt !== undefined ||
+    (user.role !== 'owner' && user.role !== 'admin')
+  ) {
+    await known(token);
+    // The same answer as for an unknown token.
+    throw unauthenticated();
+  }
   if (token.lastUsedAt === undefined || now - token.lastUsedAt >= TOUCH_EVERY_MS)
     await deps.storage.tokens.touch(token.id, now);
   return { user, token };
@@ -214,6 +228,7 @@ function respond(c: Context, err: ApiError, requestId: string): Response {
 /** Registers routes on `app` with the shared frame. */
 export function createRouter(app: Hono, deps: AppDeps, services: SharedServices): Router {
   const maxBytes = deps.config.maxRequestBytes;
+  const security = createSecurityLog(deps);
   return {
     deps,
     services,
@@ -228,7 +243,20 @@ export function createRouter(app: Hono, deps: AppDeps, services: SharedServices)
           const address = deps.clientAddress?.(c.req.raw, c.env);
           await refuseBlockedAddress(deps, address, now);
           try {
-            actor = await authenticate(c, deps, now);
+            actor = await authenticate(c, deps, now, (token) =>
+              security.refused(
+                {
+                  action: 'admin.access.refused',
+                  kind: 'auth',
+                  userId: token.userId,
+                  tokenId: token.id,
+                  errorCode: AdminCode.Unauthenticated,
+                  requestId,
+                },
+                'admin request refused: this token or its owner may not use the admin API',
+                { route: path },
+              ),
+            );
           } catch (e) {
             if (e instanceof ApiError && e.status === 401)
               await recordAuthFailure(deps, address, now, requestId);
@@ -336,6 +364,21 @@ export function createRouter(app: Hono, deps: AppDeps, services: SharedServices)
               deps.logger.warn('admin refusal could not be audited', { requestId });
             }
           }
+          // A refused read: a mutation left its row above, a read leaves a throttled one (P9-13).
+          if (actor !== undefined && spec.action === undefined && err.status === 403)
+            await security.refused(
+              {
+                // The first segment of our own route, `/instances/:id` -> `instances.read`.
+                action: `${path.split('/')[1]}.read`,
+                kind: 'admin',
+                userId: actor.user.id,
+                tokenId: actor.token.id,
+                errorCode: err.code,
+                requestId,
+              },
+              'admin read refused: the role does not allow it',
+              { route: path },
+            );
           deps.logger.info('admin request refused', {
             requestId,
             ...(actor === undefined ? {} : { userId: actor.user.id, authId: actor.token.id }),

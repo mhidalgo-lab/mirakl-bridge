@@ -78,7 +78,8 @@ export MB_MASTER_KEY="$(mirakl-bridge admin key generate)"
 ```
 
 The database file is created readable by its owner only (mode 0600). Run the server as a dedicated user and keep the
-directory private.
+directory private. An existing file keeps its mode: when users other than the owner can read or write it, or its `-wal`
+or `-shm` file, the server and the local `admin` commands log a warning and change nothing (not on Windows).
 
 ## 2. First owner
 
@@ -485,8 +486,8 @@ needs `MB_TRUSTED_PROXIES` behind a proxy) and an audit row for them ([threat mo
 
 ## 11. TLS and reverse proxy
 
-The server speaks plain HTTP. Put TLS in front of it and keep the listener on loopback (the default) or a private
-network. `MB_PUBLIC_URL` is the https address people use; it must be an origin without a path. It drives three things:
+The server speaks plain HTTP. Put TLS in front of it and keep the listener on loopback (the default): see
+[the link from the proxy to the server](#the-link-from-the-proxy-to-the-server). `MB_PUBLIC_URL` is the https address people use; it must be an origin without a path. It drives three things:
 
 - **Host check.** A request whose `Host` is not the public URL's host is refused with 421 `MB_HOST_REFUSED`, before
   anything else; this is the defence against DNS rebinding. Your proxy must forward the original `Host` header (not the
@@ -509,28 +510,132 @@ OAuth for MCP clients adds two more public prefixes, `/.well-known/` (the metada
 page, the token and revocation endpoints). Pass them unchanged, keep them out of any sign-in gateway, and do not add CORS
 headers for them: the server answers CORS itself. See [Connecting with OAuth](oauth.md#8-behind-a-reverse-proxy).
 
-A reverse proxy needs: TLS with a certificate you renew, forwarding to the listener with `Host` preserved, response
-buffering off for `/w/*/mcp` (answers can be server-sent event streams), a request timeout of at least 120 s (the
-server's own limit), and a body limit of at least 1 MiB. Examples (not run by the check; adapt, do not paste blindly):
+### TLS versions and ciphers
 
+The proxy must accept **TLS 1.2 and TLS 1.3 only**. For TLS 1.2 offer only suites with forward secrecy and
+authenticated encryption (ECDHE with AES-GCM or ChaCha20-Poly1305), as both examples do; the TLS 1.3 suites of nginx and
+Caddy are all of that kind. nginx's own default cipher list is wider, so the example sets one. Renew the certificate
+automatically.
+
+### Plain http
+
+API clients must get an **error** over http, not a redirect. A redirect hides the mistake: the client's token has already
+crossed the network in clear, and the client keeps working, so nobody fixes it. Redirect only the pages people open in a
+browser (`GET` of `/`, `/admin`, `/account`, `/auth`) and refuse everything else (`/w/`, `/oauth/`, `/.well-known/`,
+`/admin/api/`), as both examples do.
+
+The server helps when a proxy gets this wrong: with `MB_PUBLIC_URL` on https, a request from a proxy listed in
+`MB_TRUSTED_PROXIES` that says `X-Forwarded-Proto: http` is refused with 421 `MB_HOST_REFUSED`, on every path but
+`/healthz`, and the log says so once a minute ([ADR-0038](../adr/0038-plain-http-behind-a-trusted-proxy.md)). Without the
+header, or without `MB_TRUSTED_PROXIES`, the server cannot tell and serves the request. So set both.
+
+**Check this before you upgrade, and if clients use https and still get that error.** The error then means that some hop
+reports its own connection instead of the client's. Known cases:
+
+| Setup | What the server receives | Fix |
+|---|---|---|
+| Traefik behind a load balancer that ends TLS and reaches it over http | `http`: Traefik drops the header of a sender it does not trust | list the load balancer in the entry point's `forwardedHeaders.trustedIPs` |
+| nginx with `X-Forwarded-Proto $scheme` behind another TLS proxy, a load balancer or `cloudflared` over http | `http` | `proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;`, only if nothing but that outer hop can reach nginx |
+| Caddy without `trusted_proxies` behind another proxy, a load balancer or `cloudflared` over http | `http`: Caddy ignores the header of a sender it does not trust | list the outer hop in the `trusted_proxies` server option |
+| A chain where each hop appends its own value | `https, http`: `http` anywhere counts | let the hop that ends TLS set the header and the others pass it on unchanged |
+
+A proxy that can do neither may send no header (nginx: `proxy_set_header X-Forwarded-Proto "";`): the server then serves
+the request and no longer checks.
+
+**If the error was right, a token crossed the network in clear.** The server refuses before it reads the token, so its
+own log cannot say which one. Look in the proxy's access log for the requests that came over http: the time, the client
+address and the path (`/w/<workspace>/mcp`). Find whose assistant runs at that address and fix its URL to https, then
+revoke that person's token (`mirakl-bridge admin token list --workspace <slug>`, `mirakl-bridge admin token revoke <id>`)
+and issue a new one. If you cannot tell whose it was, revoke every token of the workspace.
+
+### The link from the proxy to the server
+
+That link is plain http and carries tokens and marketplace data. Keep it on **loopback**, or at least on one host (a
+private container network of that host). If the proxy runs on another machine, the network between them must encrypt
+(WireGuard, IPsec, a mesh with mutual TLS); a private network alone is not enough. Never publish the listener's port.
+
+### Proxy examples
+
+Both examples assume that the proxy itself ends TLS, with nothing that ends it in front. For other setups see
+[plain http](#plain-http).
+
+A reverse proxy needs: TLS as above, forwarding to the listener with `Host` preserved, response buffering off for
+`/w/*/mcp` (answers can be server-sent event streams), a request timeout of at least 120 s (the server's own limit), and a
+body limit of at least 1 MiB. `pnpm check:guide` does not run these two. They were tried by hand on 2026-12-24 with
+nginx 1.29 and Caddy 2.10 and a test certificate: API paths over http answered 421 and were not redirected, pages
+redirected, https worked, and TLS 1.1 was refused. Adapt them, do not paste blindly. With nginx, if other sites share the
+address and port, nginx takes the protocols from the default server: set the same `ssl_protocols` there.
+
+```nginx
+# nginx: both blocks go inside http { }. Only browser pages are redirected to https; everything else is refused.
+map "$request_method $uri" $mirakl_bridge_page {
+    default                                    0;
+    "~^\S+ /admin/api(/|$)"                    0;
+    "~^(GET|HEAD) /$"                          1;
+    "~^(GET|HEAD) /(admin|account|auth)(/|$)"  1;
+}
+
+server {
+    listen 80;
+    server_name mirakl-bridge.example.com;
+    default_type application/json;
+    if ($mirakl_bridge_page) { return 308 https://mirakl-bridge.example.com$request_uri; }
+    location / {
+        return 421 '{"error":{"code":"MB_HOST_REFUSED","message":"This server only answers over https.","hint":"Use the https address. A token sent over http should be revoked and replaced."}}';
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name mirakl-bridge.example.com;
+    ssl_certificate     /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+
+    location / {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_read_timeout 130s;
+        client_max_body_size 1m;
+    }
+}
 ```
-# Caddy: Host is forwarded by default
+
+```caddyfile
+# Caddy gets and renews the certificate itself, forwards Host and sets X-Forwarded-For and X-Forwarded-Proto.
 mirakl-bridge.example.com {
-    reverse_proxy 127.0.0.1:8787 { flush_interval -1 }
+    tls {
+        protocols tls1.2 tls1.3
+        ciphers TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+    }
+    reverse_proxy 127.0.0.1:8787 {
+        flush_interval -1
+    }
+}
+
+# Written out, so that Caddy does not redirect every path: only browser pages go to https, everything else is refused.
+http://mirakl-bridge.example.com {
+    @page {
+        method GET HEAD
+        path / /auth/* /account /account/* /admin /admin/*
+        not path /admin/api /admin/api/*
+    }
+    handle @page {
+        redir https://mirakl-bridge.example.com{uri} 308
+    }
+    handle {
+        header Content-Type application/json
+        respond `{"error":{"code":"MB_HOST_REFUSED","message":"This server only answers over https.","hint":"Use the https address. A token sent over http should be revoked and replaced."}}` 421
+    }
 }
 ```
 
-```
-# nginx (inside a server block with your TLS settings)
-location / {
-    proxy_pass http://127.0.0.1:8787;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_buffering off;
-    proxy_read_timeout 130s;
-    client_max_body_size 1m;
-}
-```
+Both forward from the same host, so the server sees them on loopback: set `MB_TRUSTED_PROXIES=127.0.0.1` (or `::1`, or
+the proxy's exact address as the server sees it, for example the gateway of a container network).
 
 **Client addresses behind a proxy (`MB_TRUSTED_PROXIES`).** The server limits repeated authentication failures per
 client address. By default that address is the connection's, and `X-Forwarded-For` (a header the caller could forge) is
@@ -540,8 +645,11 @@ anyone would block everyone. So the server does **not** block on an address that
 it which proxies to believe:
 
 ```sh
-export MB_TRUSTED_PROXIES=127.0.0.1,172.16.0.0/12,fd00::/8   # IPs or CIDR ranges of YOUR reverse proxies, IPv4 or IPv6
+export MB_TRUSTED_PROXIES=127.0.0.1,::1   # the exact addresses of YOUR reverse proxy
 ```
+
+Name the proxy's own address. The setting takes CIDR ranges too, but everything in a listed range is believed: a whole
+private range lets any machine or container in it choose the client address it reports.
 
 When a connection comes from one of those addresses, the client is the first address of `X-Forwarded-For`, read from the
 right, that is not itself a trusted proxy. A header on a connection from any other address is ignored, so a caller
@@ -598,11 +706,23 @@ default) unless you want the server indexed: the path then answers like any unkn
 
 ## 13. Audit
 
-Every tool call, every refused sign-in, every limit refusal and every change made through the admin API leaves one row:
+Every tool call and every change made through the admin API leaves a row. So do refusals, but throttled ones: a refused
+sign-in or limit, and a refused role check or CSRF token of a signed-in person (at most one row per person, action and
+minute; a wrong CSRF token on the first-owner form leaves none). A row says
 who (user and token ids), what (tool or admin action, target id), when, the outcome (`ok`, `error`, `refused`), the error
 code, how many upstream requests it made and how long it took. **Never** an argument value, a response, a key, a token or
 a client address ([logging inventory](../security/logging.md)). Admin changes are written in the same transaction as
 the change: if the audit row cannot be written, the change is not made.
+
+The table is on the server's machine and whoever can write the database can change it. Set `MB_AUDIT_LOG=true` to have
+every row written to standard error too, as one JSON line with `"msg":"audit"`, whatever `MB_LOG_LEVEL` says, and let your
+log system keep that second copy ([ADR-0040](../adr/0040-audit-log-copy-and-integrity.md)). The lines carry no sequence
+number, so a gap in the copy does not show by itself. A local `admin` command prints the lines of its rows to its own
+terminal, not to the service's log collector: capture that output too if the copy must be complete.
+
+A refusal also leaves a `warn` line in the process log: a wrong `Host` or `Origin` (nothing of the request), and a
+refused role, CSRF token or admin token of a known person. A repeated line is written once a minute, and the next one
+says in `suppressed` how many were held back.
 
 <!-- check-guide -->
 ```sh
@@ -787,7 +907,7 @@ errors arrive as `{"error":{"code","message","hint"}}`.
 | 409 `MB_CONFLICT` | Admin API: a duplicate name, a record still in use, the last owner, or the limit of 10 live tokens. | Read the hint; revoke an old token. |
 | 413 `MB_PAYLOAD_TOO_LARGE` | The body is over 1 MiB. | Send less. |
 | 415 `MB_UNSUPPORTED_MEDIA_TYPE` | The admin API takes `application/json` only. | Set `Content-Type: application/json`. |
-| 421 `MB_HOST_REFUSED` | The `Host` header is not the host of `MB_PUBLIC_URL`. | Use the published address; make the proxy forward `Host`; fix `MB_PUBLIC_URL`. |
+| 421 `MB_HOST_REFUSED` | The `Host` header is not the host of `MB_PUBLIC_URL`. Or ("only answers over https") a trusted proxy said the request came over http. | Use the published address; make the proxy forward `Host`; fix `MB_PUBLIC_URL`. For http: use https, or fix the proxy's `X-Forwarded-Proto` ([plain http](#plain-http)). |
 | 429 `MB_RATE_LIMITED` | Over a limit of this server (`limit`: `device`, `person`, `authentication`, or an admin token). | Wait `Retry-After` seconds ([section 12](#12-limits-and-what-a-429-means)). |
 | 400 `MB_PASS_THROUGH_NOT_ALLOWED` | `X-Mirakl-Authorization` was sent to a workspace that stores its credential. | Remove the header. |
 | 400 `MB_INPUT_INVALID` / 422 | Admin API: a field is missing or wrong; the message names it. | Fix the field. |
@@ -893,8 +1013,9 @@ in [verify a release](verify-release.md).
 | `MB_LISTEN` | `host:port` to listen on | `127.0.0.1:8787` |
 | `MB_ALLOWED_INSTANCE_DOMAINS` | custom instance domains besides `*.mirakl.net` | none |
 | `MB_ALLOW_PRIVATE_ADDRESSES` | allow instances on private addresses (also turns off the DNS re-check below) | `false` |
-| `MB_TRUSTED_PROXIES` | IPs or CIDR ranges of your reverse proxies, whose `X-Forwarded-For` is believed | none |
+| `MB_TRUSTED_PROXIES` | IPs or CIDR ranges of your reverse proxies, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed | none |
 | `MB_AUDIT_RETENTION_DAYS` | audit rows older than this are purged | `90` |
+| `MB_AUDIT_LOG` | `true` also writes every audit row as a log line on standard error ([audit](#13-audit)) | `false` |
 | `MB_PASS_THROUGH` | serve pass-through workspaces | `false` |
 | `MB_ADMIN_URL`, `MB_ADMIN_TOKEN` | remote target of `admin` commands | none |
 | `MB_GOOGLE_CLIENT_ID`, `MB_GOOGLE_CLIENT_SECRET`, `MB_GOOGLE_HOSTED_DOMAIN` | Google sign-in for the panel, optionally only one Workspace domain | off |

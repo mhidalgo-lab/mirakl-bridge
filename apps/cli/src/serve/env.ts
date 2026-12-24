@@ -51,6 +51,8 @@ export const SERVE_ENV_KEYS = [
   'MB_ALLOW_PRIVATE_ADDRESSES',
   'MB_TRUSTED_PROXIES',
   'MB_AUDIT_RETENTION_DAYS',
+  // Audit rows also as log lines (ADR-0040).
+  'MB_AUDIT_LOG',
   'MB_PASS_THROUGH',
   'MB_TEST_MODE',
   'MB_TEST_ENDPOINT',
@@ -106,6 +108,8 @@ export interface ServeConfig {
   /** Self-monitoring (ADR-0029): absent when off. */
   readonly telemetry?: TelemetrySettings;
   readonly endpointOverride: string | undefined;
+  /** `MB_AUDIT_LOG` (default false): every audit row also goes to standard error as a line (ADR-0040). */
+  readonly auditLog: boolean;
   /** `MB_TASKS` (default false): offer MCP Tasks (ADR-0030, experimental). */
   readonly tasks: boolean;
   /** Reverse proxies whose X-Forwarded-For is believed (MB_TRUSTED_PROXIES). Empty: the socket address only. */
@@ -277,6 +281,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     ...(options.mode === 'serve' ? telemetryFrom(env) : {}),
     endpointOverride,
     tasks: flag('MB_TASKS', env['MB_TASKS']),
+    auditLog: flag('MB_AUDIT_LOG', env['MB_AUDIT_LOG']),
     trustedProxies: parseTrustedProxies(list(env['MB_TRUSTED_PROXIES']) ?? []),
     logLevel: oneOf('MB_LOG_LEVEL', env['MB_LOG_LEVEL'], ['debug', 'info', 'warn', 'error'] as const, 'info'),
   };

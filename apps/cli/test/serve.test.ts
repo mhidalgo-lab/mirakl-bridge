@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // `serve`: every fail-closed boot path (messages never hold key material) and a running server.
+import { chmodSync, statSync } from 'node:fs';
 import { generateMasterKey } from '@mirakl-bridge/auth';
 import { createLogger } from '@mirakl-bridge/core';
 import { openSqliteStorage } from '@mirakl-bridge/storage-sqlite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeMirakl } from '../../../packages/core/test/harness/index.ts';
 import { ConfigError } from '../src/config.ts';
 import { type ServeHandle, startServe } from '../src/serve/index.ts';
@@ -245,5 +246,82 @@ describe('serve: running', () => {
     expect((await after.audit.list({ limit: 100 })).items.some((r) => r.at === 1_000)).toBe(false);
     expect((await after.audit.list({ limit: 100 })).items.length).toBeGreaterThan(0);
     await after.close();
+  });
+});
+
+describe('serve: plain http as a trusted proxy reports it (ADR-0038)', () => {
+  const send = async (port: number, path: string, headers: Record<string, string>) => {
+    const { request } = await import('node:http');
+    return new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const r = request({ host: '127.0.0.1', port, path, method: 'POST', headers }, (res) => {
+        let body = '';
+        res.on('data', (part) => {
+          body += part;
+        });
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+      });
+      r.on('error', reject);
+      r.end('{}');
+    });
+  };
+
+  it('is refused from a trusted proxy only, and an absent header changes nothing', async () => {
+    const s = make();
+    await seed(s.env);
+    const host = 'bridge.example.com';
+    for (const [proxies, expected] of [
+      ['127.0.0.1', 421],
+      ['10.0.0.0/8', 401],
+      [undefined, 401],
+    ] as const) {
+      const h = await startServe(
+        await serveEnv(s, {
+          MB_PUBLIC_URL: `https://${host}`,
+          ...(proxies === undefined ? {} : { MB_TRUSTED_PROXIES: proxies }),
+        }),
+        { logger },
+      );
+      try {
+        const marked = await send(h.port, '/w/harbor/mcp', { host, 'x-forwarded-proto': 'http' });
+        expect(marked.status, String(proxies)).toBe(expected);
+        expect((await send(h.port, '/w/harbor/mcp', { host })).status).toBe(401);
+        expect((await send(h.port, '/w/harbor/mcp', { host, 'x-forwarded-proto': 'https' })).status).toBe(
+          401,
+        );
+      } finally {
+        await h.close();
+      }
+    }
+  });
+
+  it('copies audit rows to standard error with MB_AUDIT_LOG, whatever the log level', async () => {
+    const s = make({ MB_AUDIT_LOG: 'true' });
+    const said: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line) => void said.push(String(line)));
+    try {
+      await seed(s.env);
+    } finally {
+      spy.mockRestore();
+    }
+    const actions = said.filter((l) => l.includes('"msg":"audit"')).map((l) => JSON.parse(l).action);
+    expect(actions).toContain('owner.bootstrap');
+    expect(actions).toContain('token.create');
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('serve: database file modes (P9-14, finding F4)', () => {
+  it('warns about a database others can read, leaves the mode alone and starts', async () => {
+    const s = make();
+    await seed(s.env);
+    const path = s.env['MB_DATABASE'] as string;
+    const warned = () => lines.filter((l) => l.includes('open to other users'));
+    lines.length = 0;
+    handles.push(await startServe(await serveEnv(s), { logger }));
+    expect(warned()).toEqual([]);
+    chmodSync(path, 0o644);
+    handles.push(await startServe(await serveEnv(s), { logger }));
+    expect(warned()).toHaveLength(1);
+    expect(warned()[0]).toContain('(0644)');
+    expect(statSync(path).mode & 0o777).toBe(0o644);
   });
 });

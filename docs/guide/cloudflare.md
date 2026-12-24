@@ -72,7 +72,8 @@ Options: `--public-url URL`, `--name NAME` (Worker name), `--database NAME`, `--
 `--exact-limiter`, which binds the optional exact per-credential limiter (a Durable Object, class `CredentialLimiter`,
 binding `LIMITER`, see [ADR-0020](../adr/0020-worker-limits.md)); it needs a Workers plan that includes Durable Objects.
 
-Settings that are not secrets (`MB_ALLOWED_INSTANCE_DOMAINS`, `MB_AUDIT_RETENTION_DAYS`, `MB_PASS_THROUGH`, the
+Settings that are not secrets (`MB_ALLOWED_INSTANCE_DOMAINS`, `MB_AUDIT_RETENTION_DAYS`, `MB_AUDIT_LOG` (audit rows also
+in Workers Logs, [ADR-0040](../adr/0040-audit-log-copy-and-integrity.md)), `MB_PASS_THROUGH`, the
 `MB_LIMITS_*` family, `MB_CACHE`; the full list is in [ADR-0019](../adr/0019-worker-contracts.md)) go in the `vars` of
 `apps/worker/wrangler.deploy.jsonc`; setup keeps what you add there when it runs again. Run
 `pnpm --filter @mirakl-bridge/worker exec wrangler deploy --config wrangler.deploy.jsonc` to apply a change.
@@ -217,6 +218,14 @@ with `https://<your-worker>/w/<slug>/mcp` as the address.
 
 A Worker has no reverse proxy to configure: TLS is Cloudflare's, and the client address for the failure limit is the
 `CF-Connecting-IP` header Cloudflare sets. `/healthz` answers `ok`.
+
+**Minimum TLS version (custom domain).** Set the zone's minimum TLS version to 1.2: in the dashboard, SSL/TLS, Edge
+Certificates, **Minimum TLS Version**
+([Cloudflare's page](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/minimum-tls/)). It applies
+to every proxied host name of the zone. Cloudflare's default cipher list still has older suites; narrowing it needs their
+Advanced Certificate Manager add-on
+([cipher suites](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/cipher-suites/)). On a
+`workers.dev` address TLS is Cloudflare's and these zone settings do not exist. Neither was tried on a deployed Worker.
 
 With an `https` public URL the Worker refuses plain `http` requests with 421. Leave the zone's "Always Use HTTPS"
 off for this host name if you want API clients that use `http` by mistake to see the error instead of a redirect.

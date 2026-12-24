@@ -17,6 +17,7 @@ import {
   dateTimeArg,
   formatArg,
   notEnabledNote,
+  refuseReversedRanges,
   refuseWhenShopScoped,
   resolveConnection,
   where,
@@ -56,6 +57,7 @@ export const listReturns: ToolDefinition = defineTool({
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     refuseWhenShopScoped(conn, 'list_returns');
+    refuseReversedRanges(args, ['created', 'updated']);
     const { cursor, format, ...question } = args;
     const binding = bindingHash({ tool: 'list_returns', connection: conn.name, ...question });
     // Mirakl sets the page size for returns; the cursor records a nominal one.

@@ -21,9 +21,9 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 
 | Level | Met | Partly | Not met | N/A | Total |
 |---|---|---|---|---|---|
-| 1 | 47 | 7 | 1 | 15 | 70 |
-| 2 | 99 | 32 | 1 | 51 | 183 |
-| 1 and 2 | 146 | 39 | 2 | 66 | 253 |
+| 1 | 50 | 5 | 0 | 15 | 70 |
+| 2 | 114 | 18 | 0 | 51 | 183 |
+| 1 and 2 | 164 | 23 | 0 | 66 | 253 |
 
 ## V1 Encoding and Sanitization
 
@@ -62,11 +62,11 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
 | V2.1.1 | 1 | Input validation rules are documented | Met | `docs/reference/tools.md`, `docs/dev/tool-conventions.md` |
-| V2.1.2 | 2 | Consistency rules across related fields are documented | Partly | Enforced in tool code and some descriptions (`docs/reference/tools.md`); no list of the cross-field rules. P9-14 |
+| V2.1.2 | 2 | Consistency rules across related fields are documented | Met | Listed in `docs/reference/input-rules.md`, with two tests that compare parts of it with the code. A date range that ends before it starts is refused before any request |
 | V2.1.3 | 2 | Business limits are documented, per user and global | Met | Rate limits and quotas `docs/guide/self-hosting.md`, `docs/adr/0028-grant-quotas.md`; write limits `docs/adr/0024-opt-in-writes.md` |
 | V2.2.1 | 1 | Input is validated against business expectations | Met | `packages/core/src/tool.ts`, `packages/core/src/registry.ts`, `packages/http-app/src/admin/schemas.ts` |
 | V2.2.2 | 1 | Validation is enforced on the server | Met | Every check is server-side: `packages/core/src/registry.ts`, `packages/http-app/src/admin/api.ts` |
-| V2.2.3 | 2 | Combinations of related inputs are checked | Met | Tool handlers check ranges and combinations: `packages/core/src/tools` (for example `reports/what-changed.ts`); admin operations check role and mode combinations: `packages/http-app/src/admin/workspaces.ts` |
+| V2.2.3 | 2 | Combinations of related inputs are checked | Met | Tool handlers check ranges and combinations: `packages/core/src/tools` (for example `refuseReversedRanges` in `common.ts`, tested by `packages/core/test/date-ranges.test.ts`); admin operations check role and mode combinations: `packages/http-app/src/admin/workspaces.ts` |
 | V2.3.1 | 1 | Business flows cannot be run out of order or skip steps | Met | Sign-in state, single-use codes, write approval before execution: `packages/http-app/src/panel/routes.ts`, `packages/storage/src/oauth.ts`, `packages/core/src/writes/runner.ts` |
 | V2.3.2 | 2 | Documented business limits are enforced | Met | `packages/http-app/src/quotas.ts`, `packages/core/src/writes/runner.ts`, `packages/storage/src/limits.ts` |
 | V2.3.3 | 2 | A business operation succeeds entirely or not at all | Met | Mutation and audit row in one transaction: `packages/storage/src/sql-storage.ts` |
@@ -102,7 +102,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
 | V4.1.1 | 1 | `Content-Type` matches the body, with charset where the type needs it | Met | `packages/http-app/src/http.ts`, `packages/http-app/src/admin/api.ts` |
-| V4.1.2 | 2 | Only browser pages redirect http to https; APIs do not | Partly | The Worker refuses http (P9-06). The guide's Caddy example redirects every path. P9-10: `apps/worker/src/index.ts`, `docs/guide/self-hosting.md` |
+| V4.1.2 | 2 | Only browser pages redirect http to https; APIs do not | Met | The Worker refuses http. `serve` refuses what a trusted proxy marks http, without redirecting (ADR-0038). The guide's proxy examples redirect browser pages only: `apps/cli/src/serve/client-address.ts`, `packages/http-app/src/app.ts`, `docs/guide/self-hosting.md` |
 | V4.1.3 | 2 | Headers set by intermediaries cannot be spoofed by users | Met | `X-Forwarded-For` only from trusted proxies; `CF-Connecting-IP` is Cloudflare's: `apps/cli/src/serve/client-address.ts`, `apps/worker/src/edge.ts` |
 | V4.2.1 | 2 | Message boundaries are determined correctly (request smuggling) | Met | Node's and Cloudflare's HTTP parsers; no own framing: `apps/cli/src/serve/node-http.ts` |
 | V4.3.1 | 2 | GraphQL cost limits | N/A | No GraphQL. |
@@ -251,7 +251,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
-| V11.1.1 | 2 | Written key management policy and lifecycle (NIST SP 800-57) | Partly | Rotation is documented; there is no lifecycle policy. P9-14: `docs/security/cryptography.md` |
+| V11.1.1 | 2 | Written key management policy and lifecycle (NIST SP 800-57) | Met | Lifecycle per key and secret: `docs/security/cryptography.md` (section 14). Rotation periods of operator-held keys are recommendations; the software enforces none |
 | V11.1.2 | 2 | Cryptographic inventory | Met | `docs/security/cryptography.md` |
 | V11.2.1 | 2 | Validated implementations | Met | Web Crypto and `jose`: `packages/auth/src/seal.ts`, `packages/auth/src/identity/jwt.ts` |
 | V11.2.2 | 2 | Crypto agility | Partly | Records are versioned and keys rotate; algorithms are fixed in code. Accepted risk A3: `packages/auth/src/seal.ts` |
@@ -270,14 +270,14 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
-| V12.1.1 | 1 | Only TLS 1.2 and 1.3 | Partly | TLS ends at the operator's proxy or at Cloudflare. P9-10: `docs/security/cryptography.md`, `docs/guide/self-hosting.md` |
-| V12.1.2 | 2 | Only recommended cipher suites | Partly | Same; the guide says nothing. P9-10: `docs/guide/self-hosting.md` |
+| V12.1.1 | 1 | Only TLS 1.2 and 1.3 | Met | A deployment setting. The guide requires TLS 1.2 and 1.3 (the nginx and Caddy examples refused 1.1 when tried) and the Cloudflare zone's minimum of 1.2 for a custom domain: `docs/guide/self-hosting.md`, `docs/guide/cloudflare.md` |
+| V12.1.2 | 2 | Only recommended cipher suites | Partly | The proxy examples offer only forward-secret AEAD suites. Cloudflare's default list has older ones; narrowing it needs a paid add-on: `docs/guide/self-hosting.md`, `docs/guide/cloudflare.md` |
 | V12.1.3 | 2 | mTLS client certificate validation | N/A | No mTLS. |
-| V12.2.1 | 1 | TLS for all client traffic, no fallback | Partly | The Worker refuses http; `serve` speaks http and only warns about an http public URL. P9-10: `apps/worker/src/index.ts`, `apps/cli/src/serve/index.ts` |
+| V12.2.1 | 1 | TLS for all client traffic, no fallback | Partly | The Worker refuses http; `serve` refuses it when a trusted proxy says so (ADR-0038). Without `MB_TRUSTED_PROXIES` or the header it cannot tell, and an http `MB_PUBLIC_URL` only warns: `packages/http-app/src/app.ts`, `apps/cli/src/serve/index.ts` |
 | V12.2.2 | 1 | Publicly trusted certificates | Met | Cloudflare's, or the proxy's (the guide's Caddy example uses a public CA): `docs/guide/self-hosting.md` |
-| V12.3.1 | 2 | Encryption on every inbound and outbound connection | Partly | Outbound is https (loopback excepted); proxy to `serve` is plain http. P9-10: `packages/core/src/outbound.ts`, `docs/guide/self-hosting.md` |
+| V12.3.1 | 2 | Encryption on every inbound and outbound connection | Partly | Outbound is https (loopback excepted). Proxy to `serve` is plain http: the guide requires loopback, one host or an encrypted network, and the server does not enforce it: `packages/core/src/outbound.ts`, `docs/guide/self-hosting.md` |
 | V12.3.2 | 2 | TLS clients validate certificates | Met | Platform `fetch` defaults, never disabled: `packages/core/src/outbound.ts` |
-| V12.3.3 | 2 | TLS between internal HTTP services | Partly | Only proxy to `serve`; loopback by default, plain http on a private network is possible. P9-10: `docs/guide/self-hosting.md` |
+| V12.3.3 | 2 | TLS between internal HTTP services | Partly | Only proxy to `serve`, as above: `docs/guide/self-hosting.md` |
 | V12.3.4 | 2 | Trusted certificates between internal services | N/A | No internal TLS. |
 
 ## V13 Configuration
@@ -303,11 +303,11 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
 | V14.1.1 | 2 | Sensitive data is identified and classified | Met | `docs/security/data-protection.md` |
-| V14.1.2 | 2 | Protection requirements per level | Partly | Sensitivity is noted per field; no levels with requirements. P9-14: `docs/security/data-protection.md` |
+| V14.1.2 | 2 | Protection requirements per level | Met | Four levels with requirements, each field assigned: `docs/security/data-protection.md` (section 10) |
 | V14.2.1 | 1 | No secrets in URLs or query strings | Met | Tokens in headers; the bootstrap code is in the fragment: `packages/http-app/src/mcp.ts`, `packages/http-app/src/admin/bootstrap-link.ts` |
 | V14.2.2 | 2 | Sensitive data is not cached on the server | Met | `no-store`; the optional cache excludes personal data: `packages/http-app/src/security.ts`, `docs/security/data-protection.md` |
 | V14.2.3 | 2 | No sensitive data to third parties | Met | No trackers; telemetry is opt-in and holds no values: `packages/core/src/telemetry` |
-| V14.2.4 | 2 | Controls per protection level are implemented | Partly | The controls exist; they cannot be checked against levels that are not written. P9-14: `docs/security/data-protection.md` |
+| V14.2.4 | 2 | Controls per protection level are implemented | Partly | Controls listed per requirement in `docs/security/data-protection.md` (section 10); three are not met (F1, F3, F4): pending writes not sealed until they end or expire, plain http refused only when a trusted proxy reports it, the mode of an existing database file only warned about |
 | V14.3.1 | 1 | Client storage is cleared after the session | Met | No browser storage is used and pages are `no-store`: `packages/admin-ui/src`, `packages/http-app/src/security.ts` |
 | V14.3.2 | 2 | `Cache-Control: no-store` | Met | `packages/http-app/src/security.ts` |
 | V14.3.3 | 2 | No sensitive data in browser storage | Met | Only session cookies: `packages/http-app/src/panel/http.ts` |
@@ -316,10 +316,10 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
-| V15.1.1 | 1 | Risk-based time frames to fix vulnerable components | Not met | None written. P9-14: `SECURITY.md` |
+| V15.1.1 | 1 | Risk-based time frames to fix vulnerable components | Met | Time limits by severity: `SECURITY.md` |
 | V15.1.2 | 2 | Inventory of components from trusted sources | Met | Lockfile, pinned registry rules, SBOM on releases: `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `docs/dev/releasing.md` |
 | V15.1.3 | 2 | Resource-demanding functions are documented | Met | Each tool states its upstream cost: `docs/reference/tools.md` |
-| V15.2.1 | 1 | No component is past its update or fix time frame | Partly | Renovate and `pnpm audit` run, but there is no time frame to check against. P9-14: `renovate.json`, `.github/workflows/security.yml` |
+| V15.2.1 | 1 | No component is past its update or fix time frame | Met | The weekly run fails on an advisory past its limit, on `main` and on the latest release, and on a fixable critical or high finding in the published image of the latest release: `scripts/check-advisories.ts`, `.github/workflows/security.yml`, `.github/workflows/docker.yml`. Medium and low findings of the image rely on the weekly digest update: `renovate.json` |
 | V15.2.2 | 2 | Defences for resource-demanding functions | Met | Cost ceilings, concurrency, timeouts, caps: `packages/core/src/http/upstream-gate.ts`, `packages/http-app/src/app.ts` |
 | V15.2.3 | 2 | Production holds no test or sample code | Met | Published package and image ship `dist` only: `apps/cli/package.json`, `docker/Dockerfile` |
 | V15.3.1 | 1 | Only the needed fields are returned | Met | `packages/http-app/src/admin/views.ts`, `packages/core/src/output` |
@@ -340,13 +340,13 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V16.2.3 | 2 | Logs go only to documented sinks | Met | `docs/security/logging.md` |
 | V16.2.4 | 2 | Common log format | Met | JSON lines: `packages/core/src/logger.ts` |
 | V16.2.5 | 2 | Sensitive data is logged by its protection level | Met | Redaction, `Secret`, argument names only: `packages/core/src/redact.ts`, `docs/security/logging.md` |
-| V16.3.1 | 2 | Authentication successes and failures are logged | Partly | Sign-ins, refusals, admin requests and tool calls are logged; a successful token authentication that calls no tool, and a token refresh, are not. P9-13: `packages/http-app/src/panel/routes.ts`, `packages/http-app/src/mcp.ts`, `packages/http-app/src/admin/api.ts`, `packages/http-app/src/oauth/token.ts` |
-| V16.3.2 | 2 | Failed authorization is logged | Partly | MCP and admin changes are; a refused panel role check or admin read leaves no audit row. P9-13: `packages/http-app/src/panel/middleware.ts`, `docs/security/logging.md` |
-| V16.3.3 | 2 | Attempts to bypass controls are logged | Partly | Limits and grants are; CSRF, Origin and Host refusals are not. P9-13: `packages/http-app/src/panel/middleware.ts`, `packages/http-app/src/security.ts` |
+| V16.3.1 | 2 | Authentication successes and failures are logged | Met | Sign-ins, token refreshes (a row per device and hour), refusals, admin requests, tool calls, and an `authenticated` line for MCP use that calls no tool: `packages/http-app/src/mcp.ts`, `packages/http-app/src/oauth/token.ts`, `docs/security/logging.md` |
+| V16.3.2 | 2 | Failed authorization is logged | Met | MCP and admin changes leave rows; a refused panel role, admin read or admin token of a known person leaves a line and a throttled row: `packages/http-app/src/security-log.ts`, `docs/security/logging.md` |
+| V16.3.3 | 2 | Attempts to bypass controls are logged | Met | Limits, grants, CSRF tokens, `Host`, `Origin` and reported plain http leave a log line (a known person also a row): `packages/http-app/src/security-log.ts`, `packages/http-app/src/app.ts`, `apps/worker/src/index.ts` |
 | V16.3.4 | 2 | Unexpected errors and control failures are logged | Met | `packages/core/src/logger.ts`, `packages/http-app/src/mcp.ts` |
 | V16.4.1 | 2 | Log injection is prevented | Met | `JSON.stringify` per line: `packages/core/src/logger.ts` |
-| V16.4.2 | 2 | Logs are protected from reading and modification | Partly | Role-gated reads; the table is not tamper-evident. P9-13: `docs/security/logging.md` |
-| V16.4.3 | 2 | Logs are sent to a separate system | Not met | Left to the operator; the audit table is not shipped. P9-13: `docs/security/logging.md` |
+| V16.4.2 | 2 | Logs are protected from reading and modification | Partly | Role-gated reads; `MB_AUDIT_LOG` puts a copy off the database (off by default). The table is not tamper-evident: accepted risk, ADR-0040 |
+| V16.4.3 | 2 | Logs are sent to a separate system | Partly | `MB_AUDIT_LOG` (off by default) writes every audit row to standard error for the operator's log system; sending it there is the operator's: ADR-0040, `docs/security/logging.md` |
 | V16.5.1 | 2 | Generic messages on unexpected errors | Met | `packages/http-app/src/app.ts`, `packages/http-app/src/http.ts` |
 | V16.5.2 | 2 | Secure behaviour when an external resource fails | Met | Timeouts, pauses and capped retries: `packages/core/src/http/upstream-gate.ts`, `packages/core/src/outbound.ts` |
 | V16.5.3 | 2 | Fails closed | Met | A failing limit store or access lookup refuses: `packages/http-app/src/mcp.ts`, `packages/http-app/src/panel/middleware.ts` |

@@ -14,6 +14,7 @@ See also: [cryptography](cryptography.md), [data protection](data-protection.md)
 |---|---|---|---|
 | Process log (JSON lines on standard error) | `createLogger` in `packages/core/src/logger.ts`, used by `serve`, the admin CLI and `http-app` | the host operator (journald, container log driver, file redirect) | decided by the host, not by the server |
 | `audit` table of the database | `packages/http-app/src/audit.ts` (tool calls, auth and limit refusals), the admin API (`admin/api.ts` and storage mutations with `audit` options), `bootstrapOwner`, `key rotate` | owners and admins via `GET /admin/api/v1/audit` / `admin audit list` and the panel's audit viewer, CSV export and usage page (`/admin/audit`, `/admin/usage`); the host operator via the database | `MB_AUDIT_RETENTION_DAYS` (default 90, maximum 3650), purged at start and every six hours |
+| Audit copy (JSON lines on standard error; only with `MB_AUDIT_LOG=true`, [ADR-0040](../adr/0040-audit-log-copy-and-integrity.md)) | the storage, for every audit row it stores, from any code path | whoever reads the process log, and the operator's log system | decided by that system |
 | `tokens.last_used_at` | `storage.tokens.touch` (at most once a minute per token and process) | owners and admins (`token list`) | with the token row |
 | `sessions` table | the panel's sign-in (`packages/http-app/src/panel`) | the person (their own), owners and admins (counts and times in Users) | until sign-out, expiry or the idle limit; purged with the audit purge (see 5) |
 | `limit_windows`, `limit_leases`, `limit_backoff` tables | the limiter (`packages/storage/src/limits.ts`) | the host operator; never the API | expired rows are purged with the audit purge (see 5) |
@@ -43,10 +44,14 @@ an id, a person, a host or any text, and the process log above is not forwarded.
 | warnings at start: `MB_PUBLIC_URL is http…`, `MB_TEST_MODE is on…`, `MB_TEST_ENDPOINT is set…` | warn | none |
 | `shutting down` | info | `signal` |
 | `audit purge`, `audit purge failed` | info, error | `deleted`, `retentionDays`; the error (redacted) |
-| `request refused` | info | `reason` (our own wording: malformed credentials or workspace name; no live token, enabled user and grant; inconsistent access row; missing or malformed pass-through key), `workspace` (the slug from the URL, at most 40 characters), **`address` (the client's socket address, when the host provides one)** |
+| `authenticated` (a valid device or OAuth access token used for something that calls no tool; once per token and 10 minutes, per process) | info | `userId`, `authId` (the token's row id), `workspace`, `requestId` |
+| `request refused: the Host header…`, `…the Origin header…`, `…X-Forwarded-Proto: http…` (ADR-0038), `first-owner setup refused: missing or wrong CSRF token` | warn | `event` only: nothing of the request. At most one line a minute for each, per process; `suppressed` is how many were held back since the last one |
+| `request refused: plain http while MB_PUBLIC_URL is https…` (the Worker, before it starts) | warn | `event`: nothing of the request. At most one line a minute per isolate; `suppressed` as above |
+| `panel request refused: …`, `sign-out refused: …`, `consent refused: …`, `admin read refused: …`, `admin request refused: this token or its owner may not use the admin API` | warn | `event` (the audit action), `userId`, `authId` (admin API), `requestId`, the route's own pattern, and for a role refusal `role` and `required`. At most one a minute per person, event, admin token and (role refusals) route, per process; `suppressed` as above |
+| `request refused` | info | `reason` (our own wording: malformed credentials or workspace name; no live token, enabled user and grant; inconsistent access row; missing or malformed pass-through key), `workspace` (the slug from the URL when it is a well-formed workspace name, else `(invalid)`), **`address` (the client's socket address, when the host provides one)**. At most one line a minute per reason and client address (one shared key when there is no address), per process; `suppressed` is how many were held back since the last one |
 | `could not record a refusal`, `limit store unavailable`, `access lookup failed`, `could not record token use`, `audit write failed`, `shared limits unavailable: refusing the upstream request` | error, warn | the redacted error; `action` and `kind` for audit failures |
 | `workspace cannot be served` | error | `workspace` (slug), `code` (our reason code) |
-| `mcp handler error` | warn | `requestId`, the redacted error |
+| `mcp handler error` | warn | `requestId`, the error's name and its redacted message, printable ASCII, at most 300 characters (it may quote the request) |
 | `tool error` | warn | `requestId`, `tool`, `ms`, `code`, the redacted error (our own message) |
 | `tool ok` | debug | `requestId`, `tool`, `ms`, `requests` |
 | `admin request` | info | `requestId`, `userId`, `authId` (the token's row id, never the token), `action` (`token.create`, or `GET /users`), `status` |
@@ -85,6 +90,9 @@ that tokens and keys are never passed to a logging call in the first place; `aut
 `passthrough.test.ts`, `admin-credentials.test.ts` ("never lets a secret reach a response, an audit row, a record view or
 a log line") and `smoke:serve` (which scans every output of a full run for the master key, the Mirakl key and both
 token kinds) hold that line.
+
+**The audit copy.** With `MB_AUDIT_LOG=true` each stored row is also a line `{"level":"info","msg":"audit",…}` with the
+columns below (`token_id` as `authId`, no `seq`), written by a logger of its own, so `MB_LOG_LEVEL` does not drop it.
 
 ## 3. The audit log
 
@@ -159,6 +167,21 @@ minimisation), and it is also what limits the log's usefulness for investigating
   token, a code, a verifier, a client secret, a redirect address or a fetched document. The panel's Connected apps screen
   counts the `oauth.refused` rows of the last 24 hours by kind.
 
+- Refusals of a known person (P9-13), each at most one row a minute per person and action (held by a shared limit, so
+  across processes too):
+  - `role.refused` (kind `auth`): the panel refused the person's role;
+  - `csrf.refused` (kind `auth`): a panel form, sign-out or the OAuth consent came without the session's CSRF token;
+  - `admin.access.refused` (kind `auth`, with the token id): a real admin token that is expired or revoked, or whose owner
+    is disabled or no longer an admin. The answer is the same 401 as for an unknown token, whose own row
+    (`admin.token.refused`) is written too;
+  - `<resource>.read` (kind `admin`, `MB_FORBIDDEN`): an admin API read the role does not allow. No read is owner-only
+    today, so none is written yet. Refused changes have their own row, as above.
+- `oauth.refresh` (kind `auth`, `ok`): a refresh token was rotated. At most one row per device and hour, so that a client
+  rotating in a loop cannot fill the table: the row says the device was refreshing, not how often.
+
+**Unauthenticated refusals** (`Host`, `Origin`, reported plain http, the first-owner form) write a log line and no row:
+there is nobody to name, and a row would let anyone fill the database.
+
 **Not recorded:** reads of the admin API and of panel pages (who listed users, who read the audit log), `/healthz`. A failed
 admin-API sign-in leaves an `auth` / `admin.token.refused` row, at most one a minute per client address.
 
@@ -166,10 +189,11 @@ admin-API sign-in leaves an `auth` / `admin.token.refused` row, at most one a mi
 six hours, in batches of 1,000 (`purgeAudit`); `admin audit purge [--before ISO-date]` does it by hand (owners only). The
 The same run deletes expired and idle `sessions` rows and revoked or expired `tokens` rows older than the retention (and,
 on the Worker, the daily scheduled run does it in bounded steps). The
-database is the only copy; rows are not archived. Export (`admin audit list --json`) what you must keep longer, and
+database is the only copy unless `MB_AUDIT_LOG` is on; rows are not archived. Export (`admin audit list --json`) what you must keep longer, and
 delete it again when your own retention ends.
 
-**Integrity.** The log is a table, not a signed or chained log. Anyone with write access to the database file (the host
+**Integrity.** The log is a table, not a signed or chained log. This is an accepted risk
+([ADR-0040](../adr/0040-audit-log-copy-and-integrity.md)); `MB_AUDIT_LOG` keeps a second copy off the database. Anyone with write access to the database file (the host
 operator) can alter or delete rows, and an owner can purge them through the API (the purge row survives). It records what
 the *server* did, for operations and accountability among the team; it is not evidence against a determined host
 operator (see the threat model, T18). Durability: SQLite runs in WAL mode with `synchronous=NORMAL`, so an operating
@@ -201,7 +225,7 @@ proxy that is not listed, this is the proxy's address (see the guide's
 
 Where an address goes:
 
-- **The process log**: in the `request refused` line (`address`), at `info` level, for every refused MCP request. It is
+- **The process log**: in the `request refused` line (`address`), at `info` level, for refused MCP requests (throttled, see 2). It is
   not redacted (an address is not a secret). The log line is the operator's means to find who is guessing tokens;
   retention is the host's. If your policy treats IP addresses as personal data, route and rotate the process log
   accordingly, or run with `MB_LOG_LEVEL=warn` (the line is `info`, so it disappears).
@@ -216,7 +240,7 @@ it counts client addresses in memory for one minute.
 
 `limit_windows` (fixed-window counters), `limit_leases` (concurrency leases, which expire and are removed on the next
 acquire for the same key) and `limit_backoff` (pauses) are keyed by strings that include identifiers: `d:<token id>`,
-`u:<user id>`, `a:<admin token id>`, `aaf:<client address bucket>` (failed admin and panel sign-ins), `ra:<token id>`, `af:<client address>`, the OAuth namespaces (`<namespace>:<32 hex characters>`, an HMAC of the address, session, app or host: no address or id is readable from them), `cc:<credential id>`,
+`u:<user id>`, `a:<admin token id>`, `aaf:<client address bucket>` (failed admin and panel sign-ins), `ra:<token id>`, `af:<client address>`, `sev:<action>:<user id>:<admin token id>:<route pattern>` (one refusal row a minute), `rf:<device token id>` (one refresh row an hour), the OAuth namespaces (`<namespace>:<32 hex characters>`, an HMAC of the address, session, app or host: no address or id is readable from them), `cc:<credential id>`,
 `op:<credential id>:<operation code>`, `bo:<credential id>`, and for pass-through `pt:<workspace id>:<user id>`
 inside the credential part. **Expired rows are purged** with the audit purge (at start and every six hours): windows and pauses that ended
 before the purge disappear, so addresses and user ids do not outlive their limit window. Pass-through keys are

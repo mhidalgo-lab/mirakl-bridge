@@ -7,7 +7,7 @@ import { newId, secureRandom } from './ids.ts';
 import { createLimitStore } from './limits.ts';
 import { MIGRATIONS, MIGRATIONS_TABLE, migrationBatch } from './migrations.ts';
 import { createOAuthStore } from './oauth.ts';
-import { createPendingWriteStore } from './pending-writes.ts';
+import { CLEAR_TEXT, createPendingWriteStore } from './pending-writes.ts';
 import { checkQuotas, createQuotaStore, quotaPurgeStatement } from './quotas.ts';
 import {
   ACCESS_SELECT,
@@ -68,6 +68,8 @@ import {
 export interface SqlStorageOptions {
   /** Random bytes for ids; defaults to the platform CSPRNG. Injectable for tests. */
   readonly random?: (n: number) => Uint8Array;
+  /** Called with every audit row once it is written (ADR-0040: a second copy outside the database). */
+  readonly onAudit?: (row: NewAuditRecord) => void;
 }
 
 /** The `settings` row that holds the hash and expiry of the one-time bootstrap code (ADR-0021). */
@@ -147,6 +149,43 @@ function auditStatement(a: NewAuditRecord, guard: Guard | undefined): SqlStateme
   return {
     sql: `INSERT INTO audit (at, kind, action, outcome, user_id, token_id, workspace_id, target_id, arg_names, error_code, upstream_requests, duration_ms, request_id, pass_through) SELECT ${params.map(() => '?').join(', ')}${guard ? ` WHERE ${guard.sql}` : ''}`,
     params: [...params, ...(guard?.params ?? [])],
+    auditRow: a,
+  };
+}
+
+/**
+ * Tells `onAudit` of every audit row that was written, whichever path wrote it: after the statement or the whole batch
+ * succeeded, and only when the row went in (a guarded insert may add none). The listener cannot fail a write.
+ */
+function watchAudit(driver: SqlDriver, onAudit: (row: NewAuditRecord) => void): SqlDriver {
+  const tell = (statement: SqlStatement, changes: number | undefined): void => {
+    if (statement.auditRow === undefined || !changes) return;
+    try {
+      onAudit(statement.auditRow);
+    } catch {
+      // the row is stored; a listener must not turn that into an error
+    }
+  };
+  return {
+    // An insert with RETURNING comes through here: a row back is a row written.
+    async all(s) {
+      const rows = await driver.all(s);
+      tell(s, rows.length);
+      return rows;
+    },
+    async run(s) {
+      const result = await driver.run(s);
+      tell(s, result.changes);
+      return result;
+    },
+    async batch(statements) {
+      const results = await driver.batch(statements);
+      statements.forEach((s, i) => {
+        tell(s, results[i]?.changes);
+      });
+      return results;
+    },
+    close: () => driver.close(),
   };
 }
 
@@ -296,7 +335,8 @@ function grantSets(patch: Parameters<Storage['grants']['update']>[1]): Sets {
   return sets;
 }
 
-export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions = {}): Storage {
+export function createSqlStorage(base: SqlDriver, options: SqlStorageOptions = {}): Storage {
+  const driver = options.onAudit === undefined ? base : watchAudit(base, options.onAudit);
   const random = options.random ?? secureRandom;
   const id = (prefix: string): string => newId(prefix, random);
 
@@ -533,7 +573,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       if ((await users.get(uid)) === undefined) notFound('user');
       // Every statement carries the same guard; none of them changes who is an enabled owner before the last one.
       const lastOwner = otherOwnerRemains(uid);
-      const [, , , , , , erased] = await write(
+      const [, , , , , , , , erased] = await write(
         [
           {
             sql: `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND ${lastOwner.sql}`,
@@ -554,6 +594,16 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
           // Their personal keys (ADR-0022): the grants that pointed at them are gone, so the secrets go with the person.
           {
             sql: `DELETE FROM credentials WHERE user_id = ? AND ${lastOwner.sql}`,
+            params: [uid, ...lastOwner.params],
+          },
+          // Their proposed writes (ADR-0024). One being sent right now keeps its row, without the text, so that its
+          // outcome is still recorded in the audit; the purge deletes it a day after it ends.
+          {
+            sql: `DELETE FROM pending_writes WHERE user_id = ? AND status <> 'executing' AND ${lastOwner.sql}`,
+            params: [uid, ...lastOwner.params],
+          },
+          {
+            sql: `UPDATE pending_writes SET ${CLEAR_TEXT} WHERE user_id = ? AND status = 'executing' AND ${lastOwner.sql}`,
             params: [uid, ...lastOwner.params],
           },
           // Their task records and sealed results (ADR-0030).
@@ -1463,7 +1513,7 @@ export function createSqlStorage(driver: SqlDriver, options: SqlStorageOptions =
       const stmt = auditStatement(row, undefined);
       let rows: SqlRow[];
       try {
-        rows = await driver.all({ sql: `${stmt.sql} RETURNING seq`, params: stmt.params ?? [] });
+        rows = await driver.all({ ...stmt, sql: `${stmt.sql} RETURNING seq` });
       } catch (e) {
         throw mapDbError(e, undefined);
       }

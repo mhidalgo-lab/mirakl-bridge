@@ -49,6 +49,7 @@ import {
   safeReturn,
   withPanelHeaders,
 } from '../panel/http.ts';
+import { refusalOf } from '../panel/middleware.ts';
 import type { OAuthApp, OAuthCtx, OAuthKit } from './context.ts';
 import { isFormType, readCappedText, withQuery } from './http.ts';
 import { bucketOf, hit, OAUTH_LIMITS, recordRefusal, WINDOWS } from './limits.ts';
@@ -424,7 +425,11 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         return all.length === 1 ? all[0] : undefined;
       };
 
-      if (!(await csrfMatches(session.csrfSecret, one('_csrf'))))
+      if (!(await csrfMatches(session.csrfSecret, one('_csrf')))) {
+        await kit.panel.security.refused(
+          refusalOf(deps, 'csrf.refused', session.user.id),
+          'consent refused: missing or wrong CSRF token',
+        );
         return withPanelHeaders(
           kit.panel.errorPage(
             403,
@@ -434,6 +439,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
             { name: session.user.name, role: session.user.role, csrf: session.csrf },
           ),
         );
+      }
 
       const payload = await openAuthorizationRequest(
         deps.keyring,

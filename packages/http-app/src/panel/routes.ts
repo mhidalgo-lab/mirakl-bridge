@@ -31,7 +31,7 @@ import { BOOTSTRAP_CODE_PATTERN } from '../admin/bootstrap-link.ts';
 import { ApiError, isStorageError } from '../admin/errors.ts';
 import type { AppVariables } from '../mcp.ts';
 import { clearCookie, htmlResponse, readCookie, redirectResponse, safeReturn, setCookie } from './http.ts';
-import type { PanelKit } from './middleware.ts';
+import { type PanelKit, refusalOf } from './middleware.ts';
 import type { PanelUser, ProviderButton, SignInNotice } from './pages.ts';
 
 const SIGNIN_COOKIE = '__Host-mb_signin';
@@ -674,12 +674,14 @@ export function registerAuthRoutes(
         form = Object.fromEntries(new URLSearchParams(text));
       }
       const csrf = str(form['_csrf']);
-      if (!(await csrfMatches(pending.csrf, csrf)))
+      if (!(await csrfMatches(pending.csrf, csrf))) {
+        kit.security.anonymous('setup-csrf', 'first-owner setup refused: missing or wrong CSRF token');
         return kit.errorPage(
           403,
           'Request refused',
           'This form is no longer valid. Go back, reload the page and try again.',
         );
+      }
       const code = str(form['code'])?.trim() ?? '';
       const page = (refused: boolean): Response =>
         htmlResponse(
@@ -761,12 +763,17 @@ export function registerAuthRoutes(
           back = safeReturn(form.get('return'), '');
         }
       }
-      if (!(await csrfMatches(found.secret, presented)))
+      if (!(await csrfMatches(found.secret, presented))) {
+        await kit.security.refused(
+          refusalOf(deps, 'csrf.refused', found.user.id),
+          'sign-out refused: missing or wrong CSRF token',
+        );
         return kit.errorPage(
           403,
           'Request refused',
           'This form is no longer valid. Go back, reload the page and try again.',
         );
+      }
       await deps.storage.sessions.delete(found.session.id, {
         audit: { at: now, kind: 'auth', action: 'signout', outcome: 'ok', userId: found.user.id, requestId },
       });

@@ -35,6 +35,7 @@ import { blockedFor, bucketOf, hit, OAUTH_LIMITS, recordFailure, recordRefusal, 
 import { OAuthAudit } from './settings.ts';
 
 const MAX_FORM_BYTES = 8 * 1024;
+const REFRESH_ROW_MS = 3_600_000;
 
 interface Minted {
   readonly accessToken: string;
@@ -189,6 +190,20 @@ export function mountToken(app: OAuthApp, kit: OAuthKit): void {
 
   const failure = (code: TokenErrorCode, basic: boolean): Response => oauthError(code, { basic });
 
+  /**
+   * A refresh is a successful authentication (ASVS 16.3.1), but a client may rotate in a loop, as fast as this
+   * endpoint's per-minute limits let it: one row per device and hour. The tokens are already rotated here, so this
+   * never fails the answer.
+   */
+  async function recordRefresh(device: TokenRecord, requestId: string, now: number): Promise<void> {
+    try {
+      if (!(await storage.limits.hit(`rf:${device.id}`, 1, REFRESH_ROW_MS, now)).allowed) return;
+      await appendAudit(storage, logger, authRow(now, OAuthAudit.refresh, 'ok', device, requestId));
+    } catch (error) {
+      logger.error('could not record a token refresh', { requestId, error });
+    }
+  }
+
   // ---- /oauth/token -----------------------------------------------------------------------------------------------
 
   app.post('/oauth/token', (c) =>
@@ -276,6 +291,7 @@ export function mountToken(app: OAuthApp, kit: OAuthKit): void {
       );
       if (out.outcome === 'rotated') {
         await storage.oauth.clients.touch(client.id, now);
+        await recordRefresh(device, requestId, now);
         return tokenResponse(minted.grace, now, device.writes);
       }
       if (out.outcome === 'grace') {

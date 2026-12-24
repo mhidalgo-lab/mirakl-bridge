@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Cloudflare Worker (Phase 3): the same Hono app as `mirakl-bridge serve`, on D1 (ADR-0012, ADR-0019). `fetch`
 // boots the isolate once (boot.ts) and hands the request to the app; `scheduled` runs the housekeeping jobs.
+import { createLogger, systemClock } from '@mirakl-bridge/core';
+import { createLineThrottle, suppressedField } from '@mirakl-bridge/http-app';
 import { bootRuntime, IsolateBoot } from './boot.ts';
 import { edgeThrottle } from './edge.ts';
 import type { WorkerEnv } from './env.ts';
@@ -17,6 +19,19 @@ export interface WorkerContext {
 
 /** One per isolate: module state holds the completed boot only (boot.ts). */
 const isolate = new IsolateBoot((env) => bootRuntime(env));
+
+/** A time and a count: one line a minute per isolate, however many requests come over http. */
+const plainHttpLine = createLineThrottle(systemClock);
+
+function sayPlainHttp(): void {
+  const held = plainHttpLine('plain-http');
+  if (held === undefined) return;
+  // Before the boot, so the default logger. Nothing of the request: no URL, header or address.
+  createLogger().warn(
+    'request refused: plain http while MB_PUBLIC_URL is https. Turn on Always Use HTTPS for the zone; a token sent over http must be revoked.',
+    { event: 'plain-http', ...suppressedField(held) },
+  );
+}
 
 /** Answer while the isolate cannot serve: no detail for the client, the reason is in the Worker's log. */
 export function notReady(retryAfterMs: number): Response {
@@ -64,7 +79,10 @@ export default {
   async fetch(request: Request, env: WorkerEnv, ctx: WorkerContext): Promise<Response> {
     // Before the boot and before any D1 query: a request refused at the edge costs no database work.
     const plain = plainHttpRefusal(request, env);
-    if (plain !== undefined) return plain;
+    if (plain !== undefined) {
+      sayPlainHttp();
+      return plain;
+    }
     const throttled = await edgeThrottle(request, env);
     if (throttled !== undefined) return throttled;
     const boot = await isolate.get(env);

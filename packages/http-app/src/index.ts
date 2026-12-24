@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 export { adminApi, BOOTSTRAP_CODE_PATTERN, bootstrapOwner } from './admin/index.ts';
 export { createApp } from './app.ts';
-export { purgeAudit } from './audit.ts';
+export { auditLogLine, purgeAudit } from './audit.ts';
 export { checkInstances } from './boot.ts';
 export { type ExportedConfig, exportConfig } from './config-transfer/export.ts';
 export {
@@ -27,6 +27,7 @@ export {
   type RateLimits,
   type WritesConfig,
 } from './deps.ts';
+export { createLineThrottle, type LineThrottle, suppressedField } from './line-throttle.ts';
 export {
   type AuthPages,
   defaultPages,

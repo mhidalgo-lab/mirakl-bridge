@@ -15,7 +15,8 @@ import { errorResponse } from './http.ts';
 import { type AppVariables, buildCatalogue, mcpRoute } from './mcp.ts';
 import { mountOAuth, originExempt } from './oauth/index.ts';
 import { mountPanel } from './panel/index.ts';
-import { checkHostAndOrigin, parsePublicUrl, withSecurityHeaders } from './security.ts';
+import { checkHostAndOrigin, parsePublicUrl, plainHttpRefusal, withSecurityHeaders } from './security.ts';
+import { createSecurityLog } from './security-log.ts';
 import { createSharedServices } from './services.ts';
 
 class RequestTimeout extends Error {}
@@ -39,7 +40,9 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
     c.res = withSecurityHeaders(c.res, pub, path.startsWith('/assets/'));
   });
 
-  // DNS-rebinding defence (L-205). /healthz is exempt: it reveals nothing and orchestrators call it by address.
+  const security = createSecurityLog(deps);
+  // DNS-rebinding defence (L-205), then plain http (ADR-0038). /healthz is exempt: it reveals nothing and orchestrators
+  // and load balancers call it by address, often without TLS.
   app.use('*', async (c, next) => {
     if (new URL(c.req.url).pathname !== '/healthz') {
       const refusal = checkHostAndOrigin(
@@ -48,7 +51,20 @@ export function createApp(deps: AppDeps): Hono<{ Variables: AppVariables }> {
         // The OAuth endpoints browser-based clients call from their own origin skip the Origin check (ADR-0023).
         originExempt(deps, c.req.path) ? null : (c.req.header('origin') ?? null),
       );
-      if (refusal !== undefined) return refusal;
+      if (refusal !== undefined) {
+        // Nothing of the request goes into the line: both headers are the caller's text.
+        if (refusal.status === 421)
+          security.anonymous('host', 'request refused: the Host header is not the host of the public URL');
+        else security.anonymous('origin', 'request refused: the Origin header is not the public origin');
+        return refusal;
+      }
+      if (pub.protocol === 'https:' && deps.reportsPlainHttp?.(c.req.raw, c.env) === true) {
+        security.anonymous(
+          'plain-http',
+          'request refused: a trusted proxy sent X-Forwarded-Proto: http. If clients do use https, make the proxy send the scheme the client used (nginx: proxy_set_header X-Forwarded-Proto $scheme on the TLS server; behind another TLS proxy, pass its header on) or remove the header. A token sent over http must be revoked.',
+        );
+        return plainHttpRefusal();
+      }
     }
     await next();
   });

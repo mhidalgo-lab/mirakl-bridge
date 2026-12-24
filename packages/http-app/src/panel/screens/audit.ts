@@ -68,7 +68,7 @@ const MSG = {
   name: 'Use letters, digits, dots, dashes and underscores (up to 64).',
   id: 'Use an id such as usr_... or wsp_...',
   date: 'Use a date like 2026-12-31.',
-  order: 'The end must be after the start.',
+  order: 'The "To" date is before the "From" date.',
   span: `Choose at most ${MAX_SPAN_DAYS} days.`,
   long: `Use at most ${MAX_VALUE_LENGTH} characters.`,
   future: 'The start cannot be in the future.',
