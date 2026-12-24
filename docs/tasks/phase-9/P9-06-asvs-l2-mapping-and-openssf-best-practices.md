@@ -54,7 +54,7 @@ ASVS 5.0 L2 rows mapped; OpenSSF badge; Scorecard items fixed.
 
 - Private vulnerability reporting: on since 2026-12-23 (it was off).
 - Branch ruleset on `main`: active since 2026-12-23. No force push or deletion, pull request with 0 approvals, CI and
-  Security checks required, admin bypass on pull requests. The release version pull request gets those checks (seen on
+  Security checks required (not the macOS job, since 2026-12-24), admin bypass on pull requests. The release version pull request gets those checks (seen on
   pull request 75).
   `Code-Review` and the higher `Branch-Protection` tiers stay unmet with one maintainer.
 - Release immutability (Settings, General, Releases): protects published assets and tags. Confirm first that the
