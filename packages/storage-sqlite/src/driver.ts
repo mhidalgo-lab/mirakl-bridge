@@ -12,6 +12,7 @@ import {
   type SqlDriver,
   type SqlRow,
   type SqlStatement,
+  type SqlStorageOptions,
   type Storage,
 } from '@mirakl-bridge/storage';
 
@@ -94,6 +95,10 @@ export function openSqliteDriver(path: string, options: SqliteOptions = {}): Sql
 }
 
 /** The whole storage on a SQLite file; call `migrate()` before use. */
-export function openSqliteStorage(path: string, options: SqliteOptions = {}): Storage {
-  return createSqlStorage(openSqliteDriver(path, options));
+export function openSqliteStorage(
+  path: string,
+  options: SqliteOptions & Pick<SqlStorageOptions, 'onAudit'> = {},
+): Storage {
+  const { onAudit, ...driver } = options;
+  return createSqlStorage(openSqliteDriver(path, driver), onAudit === undefined ? {} : { onAudit });
 }

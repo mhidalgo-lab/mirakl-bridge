@@ -5,7 +5,7 @@
 // one after another, as they do on Node.
 
 import { env } from 'cloudflare:workers';
-import type { SqlDriver, Storage } from '@mirakl-bridge/storage';
+import type { SqlDriver, SqlStorageOptions, Storage } from '@mirakl-bridge/storage';
 import { createSqlStorage } from '@mirakl-bridge/storage';
 import { openD1Driver } from '@mirakl-bridge/storage-d1';
 
@@ -47,6 +47,6 @@ export function openSqliteDriver(_path: string): SqlDriver {
   return freshD1Driver();
 }
 
-export function openSqliteStorage(_path: string): Storage {
-  return createSqlStorage(freshD1Driver());
+export function openSqliteStorage(_path: string, options: SqlStorageOptions = {}): Storage {
+  return createSqlStorage(freshD1Driver(), options);
 }
