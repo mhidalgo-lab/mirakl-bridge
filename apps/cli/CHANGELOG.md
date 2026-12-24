@@ -1,5 +1,94 @@
 # mirakl-bridge
 
+## 0.9.0
+
+### Minor Changes
+
+- b8bb859: New setting `MB_WRITE_CARRIER_DOMAINS`: when set, the tracking page a write gives a customer must be on one of these
+  domains or a subdomain (ADR-0036). Unset, nothing changes.
+- 290ac21: `serve` now refuses plain http that your reverse proxy reports (ADR-0038). When `MB_PUBLIC_URL` is https, a request from
+  an address in `MB_TRUSTED_PROXIES` with `X-Forwarded-Proto: http` gets 421 `MB_HOST_REFUSED` on every path but
+  `/healthz`.
+  
+  **Before you upgrade, if you set `MB_TRUSTED_PROXIES`, check what your proxy sends in `X-Forwarded-Proto`.** It must be
+  the scheme the client used (nginx: `proxy_set_header X-Forwarded-Proto $scheme;` on the server that ends TLS). These
+  report `http` for https clients and would now refuse them:
+  
+  - Traefik behind a TLS load balancer without that balancer in `forwardedHeaders.trustedIPs`;
+  - nginx with `$scheme` behind another TLS proxy, a load balancer or `cloudflared` over http;
+  - Caddy without `trusted_proxies` behind another proxy, a load balancer or `cloudflared` over http;
+  - a chain that appends values (`https, http`): `http` anywhere counts.
+  
+  The guide's "Plain http" section has the fix for each. No header changes nothing. The self-hosting guide has new nginx and Caddy examples and requires TLS 1.2 or later.
+- 7d2e144: Claude Code plugin: the API key is now optional, so the plugin can be installed first and set up later. Without a key the server starts in setup mode and says what is missing. Two new skills help to set the plugin up and to choose one server when several are connected.
+- 0a53881: Team server sign-in (ADR-0039). Owners can end every panel session at once (Users page, `admin session end-all`,
+  `POST /admin/api/v1/sessions/end-all`). A Cloudflare Access re-authentication now needs a new Access login, not only a
+  valid assertion.
+  
+  Check this before you upgrade, it can affect existing deployments: a generic OpenID Connect sign-in without `auth_time`
+  no longer counts as recent (ask your provider to send it, or use `mirakl-bridge admin`); a Google project that sends
+  `auth_time` now has an old Google login treated as old; and when Cloudflare Access reports no login time, sensitive
+  actions are refused with a page and a reason in the log. Another site can no longer start a sign-in. New optional settings: `MB_REAUTH_REQUIRE_PROOF`,
+  `MB_LOGIN_REQUIRE_AMR`, `MB_LOGIN_REQUIRE_ACR`. The OAuth consent page and error pages have a sign-out button.
+- 290ac21: More security events are logged: a refused panel role, CSRF token, `Host` or `Origin`, a refused admin token of a known
+  person, a successful MCP authentication that calls no tool, and an OAuth token refresh (an audit row per device and
+  hour). Refusals are throttled and the next line counts what was held back; a known person also gets an audit row. New setting `MB_AUDIT_LOG=true` (`serve`, `admin`, Worker) writes every audit row to
+  standard error too, as a second copy for your log system (ADR-0040).
+- 18cfb1b: `structuredContent` now holds the same rows as the text (ADR-0037). A list the text cuts is cut there too, and
+  `truncated` says for each such field how many rows are shown and how many there were. Paged tools continue with
+  `nextCursor` after the last row shown.
+
+### Patch Changes
+
+- a93afb3: The OAuth consent page says how long the approval lasts.
+- a757716: `serve` and the local `admin` commands warn when the database file, or its `-wal` or `-shm` file, can be read or written by
+  other users of the host. Nothing is changed: a mode chosen on purpose stays.
+- 56d3bc7: The team server removes the preview and the request of a proposed write as soon as it is declined or sent, and those of
+  an expired one at the next purge. Before, they stayed until the row was deleted a day later.
+- 8540591: Erasing a person also deletes the writes proposed in their name, in the same transaction. One being sent at that moment
+  still records its outcome in the audit log.
+- f84439f: The composite reports (`report_shop_health`, `report_orders_at_risk`, `report_what_changed`, `report_import_triage`) now send
+  their independent Mirakl requests side by side, so they wait for fewer round trips: up to `MB_CONCURRENCY` over stdio, one
+  less on a team server. The requests
+  and the answers are the same. A Worker at its default 4 MiB response cap still
+  reads one at a time, to bound its memory.
+- 864f88c: Hardening of untrusted text and input:
+  
+  - Characters a person cannot see (tag characters, variation selectors, filler letters, zero-width and others) are
+    removed from what is read, written out in write approvals and refused in what a write sends. Emoji sequences and the
+    joiners of Persian and Indic text are kept.
+  - Look-alikes of the untrusted-data marker written with accents, invisible characters, other dashes or full-width
+    letters are neutralised. Letters of other scripts are not covered.
+  - OAuth codes, tokens and client secrets are redacted from log text, percent-encoded ones included.
+  - A client metadata address whose host a URL parser reads as an IPv4 address, or cannot read, is refused.
+- e4c54d4: The team server no longer stores a proposed write for a person whose grant or token was removed while the call was
+  running.
+- 657d21b: The team server sends `Content-Security-Policy` and `X-Frame-Options` on the MCP routes too, not only on the others.
+- e01d08d: Write approvals:
+  
+  - `update_order_tracking` shows the whole `carrier_url`, never shortened. The address must be printable ASCII `https`
+    with its host written as the parser reads it (other scripts as punycode, no IP address), and a `carrier_name` with leading, trailing
+    or repeated spaces is refused.
+  - `decide_order_lines` shows the quantity and state of each line before the title, so a long title cannot cut them off.
+  - Every write refuses text the approval cannot show as sent, ids and tracking numbers included: look-alikes of the
+    untrusted-data marker, private-use, unassigned and format characters.
+- 2da5006: Security fix, team server: the `request refused` log line wrote the workspace name from the URL as the caller sent it.
+  A device token pasted into the address left most of itself (40 of its 47 characters) in the log, and control
+  characters reached the line. It now writes the name only when it is a well-formed workspace name, else `(invalid)`.
+  
+  If anyone has pasted a token into the server address, revoke that token (`mirakl-bridge admin token revoke`) and
+  issue a new one. Old log lines keep what they hold: check who can read them.
+  
+  The line is also written at most once a minute per reason and client address, with a `suppressed` count.
+- c0d6cfc: `report_import_triage` now says when an error report was longer than the 500 lines it groups, and `report_what_changed`
+  says when more shops changed than the 100 it lists.
+- 686e592: `search_orders`, `list_returns`, `list_shipments` and `list_accounting_documents` refuse a date range that ends before it
+  starts (`MB_INPUT_INVALID`, naming both arguments) before asking Mirakl. The panel's audit filters say which field is
+  wrong.
+- cdf80dd: The team server counts failed admin and panel sign-ins of a public IPv6 client by its /64. Private addresses reported
+  through a trusted proxy are still counted one by one; loopback is never blocked. The admin request log lines now name the
+  user and token ids.
+
 ## 0.8.1
 
 ### Patch Changes
