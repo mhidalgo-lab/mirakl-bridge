@@ -24,7 +24,7 @@
 | **6** | Tool breadth | Messages, incidents, returns, refunds, order documents, offer and sync imports, offer exports, shop details and name resolution; composite reports (shop health, orders at risk, import triage, what changed); prompts, resources, LLM evals | shipped in 0.2.0 (the next minor after 0.1.0) | shipped in 0.2.0; review fixes (P6-20) in the next patch, 0.6.1; live verification open |
 | **7** | Opt-in writes | Accept/refuse lines, tracking, shipment confirmation, message replies, incidents, one offer's price or stock: previewed, approved by a person, audited, limited | 0.7.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.7.0 (2026-12-22) as experimental; verification on a writable instance (P7-09) blocked |
 | **8** | Power features | Cache, back-office deep links, MCP Apps views, fuller `doctor`, config import/export, more clients, self-monitoring, keychain, quotas, MCP Tasks, public tool catalogue | 0.8.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.8.0 (2026-12-22); checks with real clients and a real back office (P8-02, P8-10) and the plugin update (P8-06) open |
-| **9** | Hardening + launch | Threat-model final review, external review, performance, docs site, support policy | **v1.0** | in progress: threat model, performance, documentation site, support policy and ASVS mapping done; 1.0.0 waits for the external review (P9-02) and every open real-instance and real-client check ([launch checklist](dev/launch-checklist.md)) |
+| **9** | Hardening + launch | Threat-model final review, external review, performance, docs site, support policy | **v1.0** | in progress: threat model, performance, documentation site, support policy, ASVS mapping and its follow-ups done; 1.0.0 waits for the external review (P9-02) and every open real-instance and real-client check ([launch checklist](dev/launch-checklist.md)) |
 
 ```mermaid
 flowchart LR
@@ -211,11 +211,11 @@ Mostly independent of each other; pick by demand.
 | P9-07 | [Release verification guide and signed releases](tasks/phase-9/P9-07-release-verification-guide-and-signed-releases.md) | medium | P9-05 | doing |
 | P9-08 | [Launch checklist and 1.0.0](tasks/phase-9/P9-08-launch-checklist-and-1-0-0.md) | high | P9-02, P9-03, P9-04, P9-05, P9-06, P9-07 | doing |
 | P9-09 | [Dependency updates release themselves](tasks/phase-9/P9-09-dependency-updates-release-themselves.md) | medium | P1-05 | done |
-| P9-10 | [Transport security at the edge](tasks/phase-9/P9-10-transport-security.md) | medium | P9-06 | todo |
-| P9-11 | [Sign-in assurance and federated sessions](tasks/phase-9/P9-11-sign-in-assurance.md) | medium | P9-06 | todo |
-| P9-12 | [Session termination](tasks/phase-9/P9-12-session-termination.md) | low | P9-06 | todo |
-| P9-13 | [Security event logging](tasks/phase-9/P9-13-security-logging.md) | medium | P9-06 | todo |
-| P9-14 | [Written security rules](tasks/phase-9/P9-14-written-security-rules.md) | medium | P9-05, P9-06 | todo |
+| P9-10 | [Transport security at the edge](tasks/phase-9/P9-10-transport-security.md) | medium | P9-06 | done |
+| P9-11 | [Sign-in assurance and federated sessions](tasks/phase-9/P9-11-sign-in-assurance.md) | medium | P9-06 | done |
+| P9-12 | [Session termination](tasks/phase-9/P9-12-session-termination.md) | low | P9-06 | done |
+| P9-13 | [Security event logging](tasks/phase-9/P9-13-security-logging.md) | medium | P9-06 | done |
+| P9-14 | [Written security rules](tasks/phase-9/P9-14-written-security-rules.md) | medium | P9-05, P9-06 | done |
 
 Non-goals for now: sending catalog or offer files (imports), refunds, cancellations, payment and accounting
 operations (reading invoices and credit notes comes in P6-08 as an opt-in group), anything that runs an arbitrary API path (ADR-0007),
