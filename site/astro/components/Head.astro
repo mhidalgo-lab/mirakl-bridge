@@ -1,0 +1,12 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+// As the theme's, except the title: the theme writes it as HTML, so a heading with "</title>" in it would end the
+// element.
+const { head } = Astro.locals.starlightRoute;
+---
+
+{
+  head.map(({ tag: Tag, attrs, content }) =>
+    Tag === 'title' ? <title>{content}</title> : <Tag {...attrs} set:html={content} />,
+  )
+}

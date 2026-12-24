@@ -39,5 +39,5 @@ apps/worker/.mb-master-key*
 
 # Documentation site: generated pages, caches and output (docs/dev/site.md)
 site/.build/
-site/.vitepress/.temp/
-site/.vitepress/cache/
+site/.astro/
+site/astro/content/

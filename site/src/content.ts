@@ -10,41 +10,54 @@ import { repoFiles } from '../../scripts/files.ts';
 import { REFERENCE_INTRO, renderToolBody, renderToolTable } from '../../scripts/tool-render.ts';
 import { DETAILED_HELP, GUIDES, parseCommands } from './cli.ts';
 import {
-  afterTitle,
-  escapeHtml,
   escapeMarkdown,
   type LinkContext,
   mapLinks,
+  pageUrl,
   refuseFrontMatter,
-  section,
   siteLink,
+  splitTitle,
   stripComments,
   titleOf,
 } from './markdown.ts';
-import { type Doc, SECTIONS, selectDocs } from './nav.ts';
-import { GITHUB, NAV, REPO, SITE, STAGE } from './paths.ts';
+import { type Doc, FOLDERS, type Group, selectDocs, sidebar } from './nav.ts';
+import { GITHUB, NAV, REPO, STAGE } from './paths.ts';
 import { type Release, release, toolState } from './release.ts';
 
-export interface NavItem {
-  readonly text: string;
-  readonly link: string;
-}
-export interface NavGroup {
-  readonly text: string;
-  readonly collapsed: boolean;
-  readonly items: NavItem[];
-}
 export interface Manifest {
   readonly version: string;
-  readonly sidebar: NavGroup[];
+  /** The tag of the release, or the commit that stands in for it. */
+  readonly releaseRef: string;
+  readonly sidebar: Group[];
+}
+
+export interface Notice {
+  readonly type: 'note' | 'caution';
+  readonly title: string;
+  readonly text: string;
+  readonly link?: { readonly label: string; readonly href: string };
+}
+
+export interface FrontMatter {
+  readonly title: string;
+  /** Where the text is edited; generated pages have none. */
+  readonly editUrl?: string;
+  readonly notices?: readonly Notice[];
 }
 
 const read = (path: string): string => readFileSync(join(REPO, path), 'utf8');
 
-function write(page: string, text: string): void {
+/** The only front matter there is: the generator's. Each value is JSON, which YAML reads as data. */
+export function withFrontMatter({ title, editUrl, notices = [] }: FrontMatter, body: string): string {
+  const data = { title, editUrl: editUrl ?? false, notices };
+  const lines = Object.entries(data).map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
+  return `---\n${lines.join('\n')}\n---\n\n${body}\n`;
+}
+
+function write(page: string, front: FrontMatter, body: string): void {
   const target = join(STAGE, page);
   mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, text);
+  writeFileSync(target, withFrontMatter(front, body));
 }
 
 function kind(path: string): 'file' | 'dir' | undefined {
@@ -53,9 +66,16 @@ function kind(path: string): 'file' | 'dir' | undefined {
   return stat.isDirectory() ? 'dir' : 'file';
 }
 
-const link = (page: string): string => `/${page.replace(/(index)?\.md$/, '')}`;
-const notice = (type: 'info' | 'warning', title: string, text: string): string =>
-  `::: ${type} ${title}\n${text}\n:::`;
+/**
+ * An image is copied next to the pages, so only an image may be: a `.md` file would become a page with front matter of
+ * its own, and an SVG opened by itself runs its script on this origin, without the policy of the pages.
+ */
+export function refuseUnlessImage(source: string, path: string): void {
+  if (!/\.(png|jpe?g|gif|webp|avif)$/i.test(path))
+    throw new Error(
+      `${source}: "${path}" cannot be an image of the site: use a png, jpg, gif, webp or avif file`,
+    );
+}
 
 function contextFor(source: string, page: string, pageOf: ReadonlyMap<string, string>): LinkContext {
   return {
@@ -65,6 +85,7 @@ function contextFor(source: string, page: string, pageOf: ReadonlyMap<string, st
     kind,
     github: GITHUB,
     image: (path) => {
+      refuseUnlessImage(source, path);
       const copy = path.replace(/^docs\//, '');
       mkdirSync(dirname(join(STAGE, copy)), { recursive: true });
       copyFileSync(join(REPO, path), join(STAGE, copy));
@@ -76,114 +97,115 @@ function contextFor(source: string, page: string, pageOf: ReadonlyMap<string, st
 const rewrite = (markdown: string, context: LinkContext): string =>
   mapLinks(stripComments(markdown), (target, image) => siteLink(target, context, image));
 
-function newerNotice(state: 'new' | 'changed' | undefined): string {
-  if (state === undefined) return '';
+function newerNotices(state: 'new' | 'changed' | undefined): Notice[] {
+  if (state === undefined) return [];
   const text =
     state === 'new'
       ? `This page is newer than release ${VERSION}. It may describe something that release does not have.`
       : `This page changed after release ${VERSION}. Parts of it may describe something that release does not have.`;
-  return notice('info', `Not in ${VERSION}`, text);
+  return [{ type: 'note', title: `Not in ${VERSION}`, text }];
 }
 
-function docPages(docs: readonly Doc[], pageOf: ReadonlyMap<string, string>, since: Release): NavGroup[] {
-  const titles = new Map<string, string>();
-  for (const doc of docs) {
+interface PageOfDocs {
+  readonly page: string;
+  readonly folder: string;
+  readonly title: string;
+}
+
+function docPages(docs: readonly Doc[], pageOf: ReadonlyMap<string, string>, since: Release): PageOfDocs[] {
+  return docs.map((doc) => {
     const markdown = read(doc.source);
-    titles.set(doc.page, titleOf(markdown, doc.page));
-    const body = rewrite(markdown, contextFor(doc.source, doc.page, pageOf));
+    const { title, body } = splitTitle(rewrite(markdown, contextFor(doc.source, doc.page, pageOf)), doc.page);
     write(
       doc.page,
-      afterTitle(refuseFrontMatter(doc.source, body), newerNotice(since.changed.get(doc.source))),
+      {
+        title,
+        editUrl: `${GITHUB}/edit/main/${doc.source}`,
+        notices: newerNotices(since.changed.get(doc.source)),
+      },
+      refuseFrontMatter(doc.source, body),
     );
+    return { page: doc.page, folder: doc.folder, title };
+  });
+}
+
+/** A folder without its own README gets an index, which keeps the address of the section. */
+function sectionIndexes(pages: readonly PageOfDocs[]): PageOfDocs[] {
+  return Object.entries(FOLDERS).flatMap(([folder, { title }]) => {
+    const page = `${folder}/index.md`;
+    if (folder === '' || pages.some((p) => p.page === page)) return [];
+    const list = pages
+      .filter((p) => p.folder === folder)
+      .map((p) => `- [${escapeMarkdown(p.title)}](${pageUrl(p.page)})`);
+    write(page, { title }, list.join('\n'));
+    return [{ page, folder, title }];
+  });
+}
+
+function toolNotices(t: ToolDefinition, state: 'new' | 'changed' | undefined): Notice[] {
+  const notices: Notice[] = [];
+  if (state !== undefined) {
+    const text =
+      state === 'new'
+        ? `This tool is newer than release ${VERSION}.`
+        : `This tool changed after release ${VERSION}. Its arguments or description differ from what that release has.`;
+    notices.push({ type: 'note', title: `Not in ${VERSION}`, text });
   }
-  return SECTIONS.map((s) => {
-    const pages = docs.filter((d) => d.folder === s.folder);
-    const items = pages.map((d) => ({
-      // The full title of a decision record is long; its number finds it.
-      text: (titles.get(d.page) as string).replace(/^ADR-(\d+)[:.]?\s*/, '$1 '),
-      link: link(d.page),
-    }));
-    return { text: s.text, collapsed: s.folder === 'adr' || s.folder === '', items };
-  });
-}
-
-/** A folder without its own README gets an index, so the top navigation has somewhere to go. */
-function sectionIndexes(docs: readonly Doc[], groups: readonly NavGroup[]): void {
-  SECTIONS.forEach((s, i) => {
-    if (s.folder === '' || docs.some((d) => d.page === `${s.folder}/index.md`)) return;
-    const items = groups[i]?.items ?? [];
-    const list = items.map((item) => {
-      const page = docs.find((d) => link(d.page) === item.link)?.page as string;
-      const to = page.startsWith(`${s.folder}/`) ? `./${page.slice(s.folder.length + 1)}` : `../${page}`;
-      return `- [${escapeMarkdown(item.text)}](${to})`;
+  if (t.kind !== 'read')
+    notices.push({
+      type: 'caution',
+      title: 'Experimental write tool',
+      text: 'It changes data on the marketplace. It is off unless every write switch is on, a person approves each call, and it was never checked against a real marketplace.',
+      link: { label: 'Writes', href: `${pageUrl('guide/configuration.md')}#writes-experimental` },
     });
-    write(`${s.folder}/index.md`, `# ${s.text}\n\n${list.join('\n')}\n`);
-  });
+  return notices;
 }
 
-function toolNotice(state: 'new' | 'changed' | undefined): string {
-  if (state === undefined) return '';
-  const text =
-    state === 'new'
-      ? `This tool is newer than release ${VERSION}.`
-      : `This tool changed after release ${VERSION}. Its arguments or description differ from what that release has.`;
-  return notice('info', `Not in ${VERSION}`, text);
-}
+const capitalised = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-function toolPages(since: Release, pageOf: ReadonlyMap<string, string>): NavGroup {
+function toolPages(since: Release, pageOf: ReadonlyMap<string, string>): Group['items'] {
   const released = since.read('docs/reference/tools.md');
   const rows = renderToolTable((n) => `#${n}`);
   const state = (t: ToolDefinition) =>
     toolState(released, t.name, rows.find((r) => r.startsWith(`| [\`${t.name}\`]`)) ?? '', renderToolBody(t));
-  const writes = (t: ToolDefinition): boolean => t.kind !== 'read';
   for (const t of CORE_TOOLS) {
-    const page = `tools/${t.name}.md`;
-    const notices = [
-      toolNotice(state(t)),
-      writes(t)
-        ? notice(
-            'warning',
-            'Experimental write tool',
-            `It changes data on the marketplace. It is off unless every write switch is on, a person approves each call, and it was never checked against a real marketplace. See [Writes](../guide/configuration.md#writes-experimental).`,
-          )
-        : '',
-    ].filter((n) => n !== '');
     const facts = [
       '| Fact | Value |',
       '|---|---|',
-      `| Access | ${writes(t) ? `${t.kind} (changes data)` : 'read-only'} |`,
+      `| Access | ${t.kind === 'read' ? 'read-only' : `${t.kind} (changes data)`} |`,
       `| Group | ${t.group} |`,
       `| Roles | ${t.roles.join(', ')} |`,
       `| Shop scope | ${t.shopScope} |`,
       `| Cost (most Mirakl requests per call) | ${t.cost} |`,
     ];
     write(
-      page,
-      [
-        `# ${t.name}`,
-        '',
-        ...notices.flatMap((n) => [n, '']),
-        ...renderToolBody(t),
-        '## Facts',
-        '',
-        ...facts,
-        '',
-      ].join('\n'),
+      `tools/${t.name}.md`,
+      { title: t.name, notices: toolNotices(t, state(t)) },
+      [...renderToolBody(t), '## Facts', '', ...facts].join('\n'),
     );
   }
   const intro = rewrite(
     REFERENCE_INTRO.replace('(docs/dev/tool-conventions.md)', '([conventions](../dev/tool-conventions.md))'),
     contextFor('docs/reference/tools.md', 'tools/index.md', pageOf),
   );
-  write('tools/index.md', ['# Tools', '', intro, '', ...renderToolTable((n) => `./${n}.md`)].join('\n'));
-  return {
-    text: 'Tools',
-    collapsed: true,
-    items: CORE_TOOLS.map((t) => ({
-      text: writes(t) ? `${t.name} (experimental)` : t.name,
-      link: `/tools/${t.name}`,
+  write(
+    'tools/index.md',
+    { title: 'Tools' },
+    [intro, '', ...renderToolTable((n) => pageUrl(`tools/${n}.md`))].join('\n'),
+  );
+  // Grouped as the tools are, each group closed, so that the other parts of the sidebar stay in sight.
+  const groups = [...new Set(CORE_TOOLS.map((t) => t.group))];
+  return [
+    { label: 'All tools', link: '/tools' },
+    ...groups.map((group) => ({
+      label: group === 'writes' ? 'Writes (experimental)' : capitalised(group),
+      collapsed: true,
+      items: CORE_TOOLS.filter((t) => t.group === group).map((t) => ({
+        label: t.name,
+        link: `/tools/${t.name}`,
+      })),
     })),
-  };
+  ];
 }
 
 /** Runs the built CLI with an empty configuration and a home of its own, so nothing of this computer gets in. */
@@ -201,15 +223,14 @@ function cliHelp(args: readonly string[], home: string): string {
   return text;
 }
 
-function commandPages(since: Release): NavGroup {
-  const newer = since.commandLineChanged
+function commandPages(since: Release): Group['items'] {
+  const notices: Notice[] = since.commandLineChanged
     ? [
-        notice(
-          'info',
-          `May differ from ${VERSION}`,
-          `The code of the command line changed after release ${VERSION}. This help is printed by the newer build.`,
-        ),
-        '',
+        {
+          type: 'note',
+          title: `May differ from ${VERSION}`,
+          text: `The code of the command line changed after release ${VERSION}. This help is printed by the newer build.`,
+        },
       ]
     : [];
   const home = mkdtempSync(join(tmpdir(), 'mb-site-'));
@@ -218,61 +239,40 @@ function commandPages(since: Release): NavGroup {
     const commands = parseCommands(help);
     const fence = (text: string) => ['```text', text, '```', ''];
     for (const { name, usage } of commands) {
-      const page = `cli/${name}.md`;
       const detail = DETAILED_HELP[name];
-      const guides = (GUIDES[name] ?? []).map((source) => {
-        return `- [${escapeMarkdown(titleOf(read(source), source))}](../${source.slice('docs/'.length)})`;
-      });
+      const guides = (GUIDES[name] ?? []).map(
+        (source) =>
+          `- [${escapeMarkdown(titleOf(read(source), source))}](${pageUrl(source.slice('docs/'.length))})`,
+      );
       write(
-        page,
+        `cli/${name}.md`,
+        { title: `mirakl-bridge ${name}`, notices },
         [
-          `# mirakl-bridge ${name}`,
-          '',
-          ...newer,
           ...fence(usage),
           ...(detail === undefined ? [] : ['## Help', '', ...fence(cliHelp(detail, home))]),
-          ...(guides.length === 0 ? [] : ['## See also', '', ...guides, '']),
+          ...(guides.length === 0 ? [] : ['## See also', '', ...guides]),
         ].join('\n'),
       );
     }
     write(
       'cli/index.md',
+      { title: 'Command line', notices },
       [
-        '# Command line',
-        '',
-        ...newer,
         `What \`mirakl-bridge help\` prints in ${VERSION}, built from this checkout.`,
         '',
-        ...commands.map((c) => `- [mirakl-bridge ${c.name}](./${c.name}.md)`),
+        ...commands.map((c) => `- [mirakl-bridge ${c.name}](${pageUrl(`cli/${c.name}.md`)})`),
         '',
         ...fence(help),
       ].join('\n'),
     );
-    return {
-      text: 'Command line',
-      collapsed: true,
-      items: commands.map((c) => ({ text: c.name, link: `/cli/${c.name}` })),
-    };
+    return [
+      { label: 'All commands', link: '/cli' },
+      ...commands.map((c) => ({ label: c.name, link: `/cli/${c.name}` })),
+    ];
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
 }
-
-function landingPage(pageOf: ReadonlyMap<string, string>): void {
-  const quickStart = rewrite(
-    section(read('README.md'), 'Quick start'),
-    contextFor('README.md', 'index.md', pageOf),
-  );
-  const template = readFileSync(join(SITE, 'pages', 'index.md'), 'utf8');
-  write(
-    'index.md',
-    stripComments(template).replaceAll('%VERSION%', VERSION).replace('%QUICK_START%', quickStart.trim()),
-  );
-}
-
-/** Titles are plain text up to here. */
-export const sidebarHtml = (groups: readonly NavGroup[]): NavGroup[] =>
-  groups.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, text: escapeHtml(i.text) })) }));
 
 export function stage(): Manifest {
   rmSync(STAGE, { recursive: true, force: true });
@@ -280,14 +280,18 @@ export function stage(): Manifest {
   // A file deleted and not committed is still listed by git.
   const docs = selectDocs(repoFiles().filter((f) => f.startsWith('docs/') && kind(f) === 'file'));
   const pageOf = new Map(docs.map((d) => [d.source, d.page]));
-  for (const s of SECTIONS) if (s.folder !== '') pageOf.set(`docs/${s.folder}`, `${s.folder}/index.md`);
-  const [guides, reference, security, adr, project] = docPages(docs, pageOf, since);
-  sectionIndexes(docs, [guides, reference, security, adr, project] as NavGroup[]);
-  const tools = toolPages(since, pageOf);
-  const commands = commandPages(since);
-  landingPage(pageOf);
-  const sidebar = [guides, tools, commands, reference, security, adr, project] as NavGroup[];
-  const manifest = { version: VERSION, sidebar: sidebarHtml(sidebar) };
+  for (const folder of Object.keys(FOLDERS))
+    if (folder !== '') pageOf.set(`docs/${folder}`, `${folder}/index.md`);
+  const pages = docPages(docs, pageOf, since);
+  const manifest: Manifest = {
+    version: VERSION,
+    releaseRef: since.ref,
+    sidebar: sidebar([...pages, ...sectionIndexes(pages)], {
+      Tools: toolPages(since, pageOf),
+      'Command line': commandPages(since),
+    }),
+  };
+  mkdirSync(dirname(NAV), { recursive: true });
   writeFileSync(NAV, `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;
 }

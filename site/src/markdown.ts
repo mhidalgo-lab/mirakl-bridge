@@ -2,6 +2,7 @@
 // The text changes the pages of docs/ need to work as a site. They stay written for GitHub: nothing here is a second
 // copy of the text. Fenced blocks and code spans are never touched.
 import { posix } from 'node:path';
+import { BASE } from './paths.ts';
 
 /** Calls `edit` for every line outside fenced code blocks. */
 function outsideFences(markdown: string, edit: (line: string) => string): string {
@@ -85,8 +86,9 @@ export function stripComments(markdown: string): string {
 }
 
 /**
- * Front matter is configuration of the site: `head` adds scripts or a refresh, and `---js` is even run. No page of
- * docs/ needs any, so a page that starts with it stops the build. Check the text that will be written.
+ * Front matter configures the site: it can add elements to the head of a page or replace its layout. Only the
+ * generator writes it, and a page of docs/ that starts with its own stops the build. Check the text that will be
+ * written.
  */
 export function refuseFrontMatter(source: string, staged: string): string {
   if (/^\s*---/.test(staged))
@@ -94,12 +96,14 @@ export function refuseFrontMatter(source: string, staged: string): string {
   return staged;
 }
 
-/** A plain title where HTML is expected: the theme writes sidebar entries and previous/next links with v-html. */
-export const escapeHtml = (text: string): string =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
 /** A plain title inside a Markdown link. */
 export const escapeMarkdown = (text: string): string => text.replace(/[\\`*_[\]<>&]/g, '\\$&');
+
+/** The address of a page, as the site writes it: `guide/a.md` is `<base>guide/a.html`. */
+export function pageUrl(page: string): string {
+  const slug = page.replace(/\.md$/, '').replace(/(^|\/)index$/, '');
+  return slug === '' ? BASE : `${BASE}${slug}.html`;
+}
 
 /** The anchors GitHub gives the headings of a file. */
 export function headingAnchors(markdown: string): Set<string> {
@@ -160,9 +164,9 @@ export function siteLink(target: string, context: LinkContext, image = false): s
   if (kind === undefined) throw new Error(`${context.source}: the link "${target}" points at nothing`);
   // The one-page tool reference is a page per tool here.
   if (file === 'docs/reference/tools.md')
-    return relative(context.page, anchor === undefined ? 'tools/index.md' : `tools/${anchor}.md`);
+    return pageUrl(anchor === undefined ? 'tools/index.md' : `tools/${anchor}.md`);
   const page = context.pageOf.get(file);
-  if (page !== undefined) return `${relative(context.page, page)}${hash}`;
+  if (page !== undefined) return `${pageUrl(page)}${hash}`;
   if (image && context.image !== undefined) return relative(context.page, context.image(file));
   return `${context.github}/${kind === 'dir' ? 'tree' : 'blob'}/main/${file}${hash}`;
 }
@@ -186,23 +190,16 @@ export function titleOf(markdown: string, fallback: string): string {
   return (title ?? fallback).replace(/`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
 }
 
-/** Puts a block right after the first level-one heading. */
-export function afterTitle(markdown: string, block: string): string {
-  if (block === '') return markdown;
-  let done = false;
-  const out = outsideFences(markdown, (line) => {
-    if (done || !line.startsWith('# ')) return line;
-    done = true;
-    return `${line}\n\n${block}`;
+/**
+ * The first level-one heading and the rest. The theme writes the title itself, above the page, so it is taken out of
+ * the text.
+ */
+export function splitTitle(markdown: string, fallback: string): { title: string; body: string } {
+  let found = false;
+  const body = outsideFences(markdown, (line) => {
+    if (found || !line.startsWith('# ')) return line;
+    found = true;
+    return '';
   });
-  return done ? out : `${block}\n\n${markdown}`;
-}
-
-/** One level-two section of a document, without its heading. */
-export function section(markdown: string, heading: string): string {
-  const lines = markdown.split('\n');
-  const from = lines.findIndex((l) => l.startsWith(`## ${heading}`));
-  if (from === -1) throw new Error(`no section "## ${heading}"`);
-  const length = lines.slice(from + 1).findIndex((l) => l.startsWith('## '));
-  return lines.slice(from + 1, length === -1 ? undefined : from + 1 + length).join('\n');
+  return { title: titleOf(markdown, fallback), body: body.replace(/^\n+/, '') };
 }

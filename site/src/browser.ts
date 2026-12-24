@@ -4,7 +4,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Browser, type BrowserContext, chromium, type Page } from '@playwright/test';
 
-/** One of each kind of page. */
+/** One of each kind of page, and the two addresses of a section's index. */
 export const PAGES: readonly string[] = [
   '',
   'guide/configuration.html',
@@ -13,21 +13,16 @@ export const PAGES: readonly string[] = [
   'tools/get_order.html',
   'tools/update_offers.html',
   'cli/admin.html',
-  'security/',
+  'security.html',
   'adr/0024-opt-in-writes.html',
 ];
 
 /**
  * The most a page may cost on a first visit, uncompressed: everything but images, the images (the admin panel guide
- * has six screenshots), and the number of requests. Raise a number only with the reason in the commit.
+ * has six screenshots, counted as if all were scrolled to), and the number of requests other than for images. Raise
+ * a number only with the reason in the commit.
  */
 export const BUDGET = { bytes: 500_000, imageBytes: 800_000, requests: 16 } as const;
-
-/**
- * Known gaps of the search dialog of VitePress 2.0.0-alpha.21 (docs/dev/site.md): its results are options holding a
- * link, named differently from what they show. Not applied to the pages.
- */
-const SEARCH_GAPS = ['label-content-name-mismatch', 'nested-interactive'];
 
 const VIEWPORTS = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } } as const;
 
@@ -65,10 +60,9 @@ async function open(
   return { context, page, problems };
 }
 
-async function axe(page: Page, ignore: readonly string[] = []): Promise<string[]> {
+async function axe(page: Page): Promise<string[]> {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .disableRules([...ignore])
     .analyze();
   return violations.map(
     (v) =>
@@ -99,8 +93,8 @@ async function accessibility(browser: Browser, base: string, failures: string[])
   await inParallel(cases, 3, async ({ theme, viewport, path }) => {
     const { context, page, problems } = await open(browser, base, theme, viewport);
     await page.goto(base + path, { waitUntil: 'networkidle' });
-    const dark = await page.evaluate(() => document.documentElement.classList.contains('dark'));
-    if (dark !== (theme === 'dark')) problems.push(`the ${theme} theme is not applied`);
+    const applied = await page.evaluate(() => document.documentElement.dataset['theme']);
+    if (applied !== theme) problems.push(`the ${theme} theme is not applied`);
     for (const found of [...problems, ...(await axe(page))])
       failures.push(`/${path} (${theme}, ${viewport}): ${found}`);
     await context.close();
@@ -109,18 +103,20 @@ async function accessibility(browser: Browser, base: string, failures: string[])
 
 async function search(browser: Browser, base: string, failures: string[]): Promise<void> {
   for (const theme of ['light', 'dark'] as const) {
-    const { context, page, problems } = await open(browser, base, theme, 'desktop');
-    try {
-      await page.goto(base, { waitUntil: 'networkidle' });
-      await page.keyboard.press('Control+k');
-      await page.locator('.VPLocalSearchBox input').fill('get_order');
-      await page.locator('.VPLocalSearchBox .result').first().waitFor({ timeout: 10_000 });
-      problems.push(...(await axe(page, SEARCH_GAPS)));
-    } catch (error) {
-      problems.push(`the search does not answer: ${(error as Error).message}`);
+    for (const viewport of ['desktop', 'phone'] as const) {
+      const { context, page, problems } = await open(browser, base, theme, viewport);
+      try {
+        await page.goto(base, { waitUntil: 'networkidle' });
+        await page.locator('button[data-open-modal]').click();
+        await page.locator('#starlight__search input').fill('get_order');
+        await page.locator('.pagefind-ui__result').first().waitFor({ timeout: 10_000 });
+        problems.push(...(await axe(page)));
+      } catch (error) {
+        problems.push(`the search does not answer: ${(error as Error).message}`);
+      }
+      for (const found of problems) failures.push(`search (${theme}, ${viewport}): ${found}`);
+      await context.close();
     }
-    for (const found of problems) failures.push(`search (${theme}): ${found}`);
-    await context.close();
   }
 }
 
@@ -133,9 +129,25 @@ async function budget(browser: Browser, base: string, failures: string[]): Promi
       sizes.push(r.sizes().then((s) => ({ image: r.resourceType() === 'image', bytes: s.responseBodySize })));
     });
     await page.goto(base + path, { waitUntil: 'networkidle' });
+    // The search loads when the browser is next idle: waited for, so that it is always counted.
+    await page.locator('#starlight__search input').waitFor({ state: 'attached' });
+    // The theme loads images as they are scrolled to; the budget is of the whole page.
+    await page.evaluate(() =>
+      Promise.all(
+        [...document.images].map((image) => {
+          image.loading = 'eager';
+          return image.decode();
+        }),
+      ),
+    );
+    await page.waitForLoadState('networkidle');
     const done = await Promise.all(sizes);
     const total = (image: boolean) => done.filter((d) => d.image === image).reduce((a, d) => a + d.bytes, 0);
-    const measured = { bytes: total(false), imageBytes: total(true), requests: done.length };
+    const measured = {
+      bytes: total(false),
+      imageBytes: total(true),
+      requests: done.filter((d) => !d.image).length,
+    };
     report.set(
       path,
       `/${path}: ${measured.bytes} bytes, ${measured.imageBytes} of images, ${measured.requests} requests`,

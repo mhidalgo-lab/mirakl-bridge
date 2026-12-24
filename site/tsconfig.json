@@ -3,5 +3,5 @@
   "compilerOptions": {
     "lib": ["ES2024", "DOM"]
   },
-  "include": ["src", "test", ".vitepress"]
+  "include": ["src", "test", "astro.config.ts"]
 }

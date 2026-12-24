@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>mirakl-bridge</title>
+  <rect width="32" height="32" rx="6" fill="#3b4cf0"/>
+  <path d="M5 23V15a11 11 0 0 1 22 0v8M5 20h22M12 20v-8M20 20v-8" fill="none" stroke="#fff" stroke-width="2.5"/>
+</svg>

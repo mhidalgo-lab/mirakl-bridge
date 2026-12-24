@@ -1,0 +1,86 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The stock theme, with what our pages need. */
+.mb-banner {
+  padding: var(--sl-nav-pad-y) var(--sl-nav-pad-x);
+  background-color: var(--sl-color-gray-6);
+  border-bottom: 1px solid var(--sl-color-hairline);
+  font-size: var(--sl-text-sm);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.mb-unofficial {
+  margin-block-start: 1.5rem;
+  color: var(--sl-color-gray-3);
+  font-size: var(--sl-text-xs);
+}
+
+/* The last column of a table is its prose: on a phone the table scrolls instead of squeezing it to one word. */
+.sl-markdown-content td:last-child {
+  min-width: 17rem;
+}
+
+/* A long value in a middle column (a URL, a list of groups) must not push the prose out of sight. The first column
+   holds names, which stay whole. */
+.sl-markdown-content td:not(:first-child) code {
+  overflow-wrap: anywhere;
+}
+
+.mb-args .mb-narrow {
+  display: none;
+}
+
+/* A table of arguments on a narrow screen: a block per argument, its name and type on a line, the description below. */
+@media (max-width: 49.99rem) {
+  .sl-markdown-content table.mb-args,
+  .mb-args tbody {
+    display: block;
+  }
+
+  /* Read out, not shown. */
+  .mb-args thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Without the theme's space between siblings. */
+  .sl-markdown-content .mb-args :is(tr, td) {
+    margin-top: 0;
+  }
+
+  .mb-args tr {
+    display: flex;
+    row-gap: 0.25rem;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.75rem;
+    padding-block: 0.75rem;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+  }
+
+  .sl-markdown-content table.mb-args td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .sl-markdown-content table.mb-args td:last-child {
+    min-width: 0;
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .mb-args .mb-wide {
+    display: none;
+  }
+
+  .mb-args .mb-narrow {
+    display: inline;
+    font-size: var(--sl-text-xs);
+    font-weight: 600;
+  }
+}
