@@ -35,7 +35,11 @@ pnpm vitest run --project site                         # the generator's own tes
 - Headings get the anchors GitHub gives them, the title included, so one anchor works in both places.
 - A document or a tool description is data. Raw HTML and directives (`:::note`, `::name`, `:name`) are shown as
   written (`site/src/render.ts`), braces and `import` lines are only text (no page is MDX), and code blocks are shown as
-  written. HTML comments are removed, except inside code.
+  written, a `diff` block with its `+` and `-`. HTML comments are removed, except inside code.
+- A link or image is followed only if it is `http`, `https`, `mailto` or relative. Any other scheme (`javascript:`,
+  `data:`) is shown as text.
+- An image must be a png, jpg, gif, webp or avif file. Anything else stops the build: a `.md` file would become a page
+  with front matter of its own, and an SVG can run script when opened by itself.
 - Front matter is written by the generator only. A page of `docs/` may not start with `---`: the build refuses it.
 
 ## Addresses
@@ -91,7 +95,8 @@ page: nothing from another origin, and inline scripts only by hash. A meta polic
   compiling WebAssembly. `'unsafe-eval'` and `'unsafe-inline'` are not allowed for scripts.
 - Styles allow `'unsafe-inline'` because the code highlighter and the theme write style attributes.
 - The build accepts only Starlight's five inline scripts (theme, theme menu, search shortcut, two for the sidebar), by
-  the hashes in `site/src/csp.ts`. Any other inline script fails it. A new Starlight may change the hashes: read the
+  the hashes in `site/src/csp.ts`. Any other inline script fails it. The build and the link check read pages with an
+  HTML parser (`parse5`), so a script quoted in an attribute or in code is only text. A new Starlight may change the hashes: read the
   scripts, then update them.
 - Starlight writes the title element as HTML, so `site/astro/components/Head.astro` replaces it: a heading with
   `</title>` in it stays text.
@@ -107,25 +112,27 @@ generator on 2026-12-24 (the owner's choice of look and organisation). All versi
 `site/package.json`. Images are copied as they are (`passthroughImageService`): no image toolchain is loaded. `sharp`,
 an optional dependency of Astro, is in the lockfile because the Worker's tooling already depends on it.
 
-`pnpm-workspace.yaml` overrides three transitive packages, for this tree only:
+`pnpm-workspace.yaml` overrides three transitive packages of this tree:
 
 | Override | Why |
 |---|---|
 | `@astrojs/mdx` 8.1.6 | Starlight 0.43 asks for `@astrojs/markdown-satteri` 0.4; later `mdx` asks for 0.5 and the install fails. |
-| `css-select` 7.0.0, `css-what` 8.1.0 | Astro's `svgo` asks for majors with advisories (high) and no patch there. |
+| `svgo>css-select` 7.0.0, `svgo>css-what` 8.1.0 | Astro's `svgo` asks for majors with advisories (high) and no patch there. |
 
 Drop each when the release that makes it unnecessary is out.
 
-Two things of the theme are changed: pages are otherwise stock.
+What of the theme is changed; the rest is stock:
 
 - The search button is named as it reads (`site/src/theme-fixes.ts`, after the build): axe reported its name.
-- Tables can be focused, to scroll them with the keyboard on a narrow screen.
+- Tables can be focused, to scroll them with the keyboard on a narrow screen. A table whose first header is
+  `Argument` is stacked below 50rem instead, with the table roles written out.
+- Code blocks have no line markers (`textMarkers: false`), which would cut the `+` and `-` off a `diff` block.
 
 ## Known gaps
 
 - `pnpm typecheck` does not check the `.astro` files; the build does not type-check either.
 - The build prints two warnings: a deprecated Vite option of Astro, and no sitemap (no `site` address is set, so
   pages have no canonical link).
-- On a phone a wide table scrolls sideways, and a tool's argument descriptions are off screen until it does.
+- On a phone a wide table other than one of arguments scrolls sideways.
 - Command pages are marked all at once when the code behind the command line changed.
 - Not checked with a screen reader, nor in Firefox or Safari.

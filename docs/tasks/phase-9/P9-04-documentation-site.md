@@ -28,8 +28,11 @@ wants to do (`docs/dev/site.md`).
 - `pnpm site:check` passed: no broken link or anchor; axe on nine pages and the open search, both themes, desktop and
   phone, no rule switched off; no request to another origin and no policy violation; the budget (largest: 311 kB,
   566 kB of images, 15 requests other than for images).
-- `pnpm vitest run --project site`: 24 passed. `pnpm lint`, `pnpm typecheck`, `pnpm audit`: passed.
+- `pnpm vitest run --project site`: 33 passed. `pnpm lint`, `pnpm typecheck`, `pnpm audit`: passed.
 - A frozen install without `site/` succeeds and installs no Astro.
+- A review found nothing critical or high; its findings are fixed with tests: live `javascript:` and `data:` links, a
+  quoted `<script>` stopping the build, a `.md` file copied in as an image, argument tables on a phone, a directive
+  test without the theme's transforms, wide CSS overrides, `diff` markers cut off, and `.mdx` failing to build.
 - Screenshots of the landing page, a guide, the tool list, a tool, a command and a decision were looked at, both themes,
   desktop and phone.
 
