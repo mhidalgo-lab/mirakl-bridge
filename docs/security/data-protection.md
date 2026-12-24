@@ -377,7 +377,7 @@ is a finding (10.3).
 | 3b | A retention period, deleted automatically where the data is a record of activity | `packages/http-app/src/audit.ts` (`purgeAudit`); section 6 |
 | 3c | A person's data can be erased on request | `erase` in `packages/storage/src/sql-storage.ts`; backups and the host's logs are not reached (section 7) |
 | 3d | Not sent to any third party by the server | `packages/core/src/outbound.ts`; telemetry carries no person: `packages/core/src/telemetry` |
-| 3e | The database file is readable by the server's user only; encryption of disks and backups is the operator's | `packages/storage-sqlite/src` creates it with mode 0600 (finding F4); section 5 |
+| 3e | The database file is readable by the server's user only; encryption of disks and backups is the operator's | `packages/storage-sqlite/src` creates it with mode 0600 and warns when an existing one is open to others (finding F4); section 5 |
 | 4a | Changed only by an admin or owner, and each change is audited in the same transaction | `packages/http-app/src/admin`, `packages/storage/src/sql-storage.ts` |
 | 4b | Kept until removed by an admin | section 6 |
 
@@ -389,7 +389,7 @@ Level 1 also meets 3e, and levels 2 and 3 are not encrypted by the application b
 |---|---|---|
 | F1 | 2a | `pending_writes` holds the preview and the request of a write, reply text and possibly customer data, as plain text while the write can still be sent, and an expired one until the next purge (section 2). Writes are experimental and off by default. |
 | F3 | 1c | `serve` does not terminate TLS and does not refuse plain http: without a TLS proxy in front, tokens travel in clear text. It only warns at start. |
-| F4 | 3e | The mode 0600 applies to a database file the server creates. An existing file keeps its mode, and nothing checks it. |
+| F4 | 3e | The mode 0600 applies to a database file the server creates. An existing file keeps its mode, so a group can be given access on purpose; `serve` and the local `admin` commands only warn, and nothing is checked on Windows. |
 
 Rows that are deleted are not overwritten (SQLite `secure_delete` is not set), so copies can remain in the file, its
 write-ahead log and backups.

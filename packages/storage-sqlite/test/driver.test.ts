@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSqlStorage, type Storage } from '@mirakl-bridge/storage';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openSqliteDriver } from '../src/index.ts';
+import { looseFileModes, openSqliteDriver } from '../src/index.ts';
 
 let dir: string;
 beforeEach(() => {
@@ -139,5 +139,36 @@ describe('two connections on one file (two processes)', () => {
     await expect(
       b.users.create({ name: 'Dup', email: 'ada@harbor.test', role: 'member' }, T),
     ).rejects.toMatchObject({ code: 'conflict' });
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('looseFileModes (P9-14, finding F4)', () => {
+  it('reports the database, -wal and -shm that others can reach, and changes nothing', async () => {
+    const path = join(dir, 'open.db');
+    const d = openSqliteDriver(path);
+    await d.run({ sql: 'CREATE TABLE t (x INTEGER)' });
+    expect(looseFileModes(path)).toEqual([]);
+    chmodSync(path, 0o640);
+    chmodSync(`${path}-wal`, 0o604);
+    chmodSync(`${path}-shm`, 0o660);
+    const link = join(dir, 'link.db');
+    symlinkSync(path, link);
+    for (const p of [path, link])
+      expect(looseFileModes(p).map((f) => [f.file.slice(f.file.lastIndexOf('/') + 1), f.mode])).toEqual([
+        ['open.db', '0640'],
+        ['open.db-wal', '0604'],
+        ['open.db-shm', '0660'],
+      ]);
+    expect(statSync(path).mode & 0o777).toBe(0o640);
+    await d.close();
+  });
+
+  it('says nothing on Windows, for a database in memory or for a file that is not there', () => {
+    const path = join(dir, 'w.db');
+    void openSqliteDriver(path).close();
+    chmodSync(path, 0o644);
+    expect(looseFileModes(path, 'win32')).toEqual([]);
+    expect(looseFileModes(':memory:')).toEqual([]);
+    expect(looseFileModes(join(dir, 'missing.db'))).toEqual([]);
   });
 });
