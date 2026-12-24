@@ -47,10 +47,11 @@ be reached), its id goes under `audit.ignore` in `pnpm-workspace.yaml` with a co
 
 **How it is checked.** Weekly, the [Security workflow](.github/workflows/security.yml) compares the advisories on the
 dependencies of `main` and of the latest release with these limits and fails on an overdue one
-(`scripts/check-advisories.ts`). The weekly [Docker workflow](.github/workflows/docker.yml) fails on a high or critical
-finding with a fix in an image built from `main`. Renovate proposes updates every week, and security fixes without the
-three-day wait. Not checked automatically: medium and low findings in the base image (the weekly digest update brings
-them), and the image of an older release.
+(`scripts/check-advisories.ts`). It also scans the published image of the latest release, both platforms, and fails on
+any critical or high finding that has a fix: the scanner gives no date, so this is stricter than the limits. The weekly
+[Docker workflow](.github/workflows/docker.yml) does the same for an image built from `main`. Renovate proposes updates
+every week, and security fixes without the three-day wait. Not checked automatically: medium and low findings in the
+image (the weekly digest update brings them), and older releases.
 
 ## Scope
 

@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: security-${{ github.workflow }}-${{ github.ref }}
+  # The event in the name: a push to main must not cancel the weekly run, which shares its ref.
+  group: security-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -100,7 +101,11 @@ jobs:
         id: latest
         env:
           GH_TOKEN: ${{ github.token }}
-        run: echo "tag=$(gh release view --json tagName --jq .tagName)" >> "$GITHUB_OUTPUT"
+        # Assigned on its own line: a failed lookup must stop the job, not leave the tag empty and audit main again.
+        run: |
+          tag="$(gh release view --json tagName --jq .tagName)"
+          test -n "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       # What users run: a fix merged to main counts only once it is released.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,6 +120,50 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/check-advisories.ts . release
+
+  # The image people run, as published: its base packages are as old as the release. The scanner gives no date, so any
+  # critical or high finding with a fix fails, which is stricter than the time limits of SECURITY.md.
+  released-image:
+    name: Released image
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - name: Find the latest release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$(gh release view --json tagName --jq .tagName)"
+          test -n "$tag"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mirakl-bridge:${tag#v}" >> "$GITHUB_OUTPUT"
+      - name: Scan (amd64)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+          TRIVY_IMAGE_SRC: remote
+        with:
+          image-ref: ${{ steps.latest.outputs.image }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Scan (arm64)
+        if: ${{ !cancelled() && steps.latest.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+          TRIVY_IMAGE_SRC: remote
+        with:
+          image-ref: ${{ steps.latest.outputs.image }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
 
   dependency-review:
     name: Dependency review

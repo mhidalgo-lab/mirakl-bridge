@@ -307,7 +307,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V14.2.1 | 1 | No secrets in URLs or query strings | Met | Tokens in headers; the bootstrap code is in the fragment: `packages/http-app/src/mcp.ts`, `packages/http-app/src/admin/bootstrap-link.ts` |
 | V14.2.2 | 2 | Sensitive data is not cached on the server | Met | `no-store`; the optional cache excludes personal data: `packages/http-app/src/security.ts`, `docs/security/data-protection.md` |
 | V14.2.3 | 2 | No sensitive data to third parties | Met | No trackers; telemetry is opt-in and holds no values: `packages/core/src/telemetry` |
-| V14.2.4 | 2 | Controls per protection level are implemented | Partly | Controls listed per requirement in `docs/security/data-protection.md` (section 10); three are not met (F1, F3, F4): pending writes not sealed while they can still be sent, plain http not refused, the mode of an existing database file only warned about |
+| V14.2.4 | 2 | Controls per protection level are implemented | Partly | Controls listed per requirement in `docs/security/data-protection.md` (section 10); three are not met (F1, F3, F4): pending writes not sealed until they end or expire, plain http not refused, the mode of an existing database file only warned about |
 | V14.3.1 | 1 | Client storage is cleared after the session | Met | No browser storage is used and pages are `no-store`: `packages/admin-ui/src`, `packages/http-app/src/security.ts` |
 | V14.3.2 | 2 | `Cache-Control: no-store` | Met | `packages/http-app/src/security.ts` |
 | V14.3.3 | 2 | No sensitive data in browser storage | Met | Only session cookies: `packages/http-app/src/panel/http.ts` |
@@ -319,7 +319,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V15.1.1 | 1 | Risk-based time frames to fix vulnerable components | Met | Time limits by severity: `SECURITY.md` |
 | V15.1.2 | 2 | Inventory of components from trusted sources | Met | Lockfile, pinned registry rules, SBOM on releases: `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `docs/dev/releasing.md` |
 | V15.1.3 | 2 | Resource-demanding functions are documented | Met | Each tool states its upstream cost: `docs/reference/tools.md` |
-| V15.2.1 | 1 | No component is past its update or fix time frame | Met | The weekly run fails on an advisory past its limit, on `main` and on the latest release: `scripts/check-advisories.ts`, `.github/workflows/security.yml`, `.github/workflows/docker.yml`. Medium and low findings of the base image rely on the weekly digest update: `renovate.json` |
+| V15.2.1 | 1 | No component is past its update or fix time frame | Met | The weekly run fails on an advisory past its limit, on `main` and on the latest release, and on a fixable critical or high finding in the published image of the latest release: `scripts/check-advisories.ts`, `.github/workflows/security.yml`, `.github/workflows/docker.yml`. Medium and low findings of the image rely on the weekly digest update: `renovate.json` |
 | V15.2.2 | 2 | Defences for resource-demanding functions | Met | Cost ceilings, concurrency, timeouts, caps: `packages/core/src/http/upstream-gate.ts`, `packages/http-app/src/app.ts` |
 | V15.2.3 | 2 | Production holds no test or sample code | Met | Published package and image ship `dist` only: `apps/cli/package.json`, `docker/Dockerfile` |
 | V15.3.1 | 1 | Only the needed fields are returned | Met | `packages/http-app/src/admin/views.ts`, `packages/core/src/output` |
