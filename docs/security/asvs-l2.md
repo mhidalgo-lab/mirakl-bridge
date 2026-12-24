@@ -21,9 +21,9 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 
 | Level | Met | Partly | Not met | N/A | Total |
 |---|---|---|---|---|---|
-| 1 | 47 | 7 | 1 | 15 | 70 |
-| 2 | 99 | 32 | 1 | 51 | 183 |
-| 1 and 2 | 146 | 39 | 2 | 66 | 253 |
+| 1 | 49 | 6 | 0 | 15 | 70 |
+| 2 | 102 | 29 | 1 | 51 | 183 |
+| 1 and 2 | 151 | 35 | 1 | 66 | 253 |
 
 ## V1 Encoding and Sanitization
 
