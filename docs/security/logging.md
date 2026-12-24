@@ -47,10 +47,10 @@ an id, a person, a host or any text, and the process log above is not forwarded.
 | `authenticated` (a valid device or OAuth access token used for something that calls no tool; once per token and 10 minutes, per process) | info | `userId`, `authId` (the token's row id), `workspace`, `requestId` |
 | `request refused: the Host header…`, `…the Origin header…`, `…X-Forwarded-Proto: http…` (ADR-0038), `first-owner setup refused: missing or wrong CSRF token` | warn | `event` only: nothing of the request. At most one line a minute for each, per process |
 | `panel request refused: …`, `sign-out refused: …`, `consent refused: …`, `admin read refused: …`, `admin request refused: this token or its owner may not use the admin API` | warn | `event` (the audit action), `userId`, `authId` (admin API), `requestId`, the route's own pattern, and for a role refusal `role` and `required`. At most one a minute per person and event, per process |
-| `request refused` | info | `reason` (our own wording: malformed credentials or workspace name; no live token, enabled user and grant; inconsistent access row; missing or malformed pass-through key), `workspace` (the slug from the URL, at most 40 characters), **`address` (the client's socket address, when the host provides one)** |
+| `request refused` | info | `reason` (our own wording: malformed credentials or workspace name; no live token, enabled user and grant; inconsistent access row; missing or malformed pass-through key), `workspace` (the slug from the URL when it is a well-formed workspace name, else `(invalid)`), **`address` (the client's socket address, when the host provides one)**. At most one line a minute per reason and client address (one shared key when there is no address), per process; `suppressed` is how many were held back since the last one |
 | `could not record a refusal`, `limit store unavailable`, `access lookup failed`, `could not record token use`, `audit write failed`, `shared limits unavailable: refusing the upstream request` | error, warn | the redacted error; `action` and `kind` for audit failures |
 | `workspace cannot be served` | error | `workspace` (slug), `code` (our reason code) |
-| `mcp handler error` | warn | `requestId`, the redacted error |
+| `mcp handler error` | warn | `requestId`, the error's name and its redacted message, printable ASCII, at most 300 characters (it may quote the request) |
 | `tool error` | warn | `requestId`, `tool`, `ms`, `code`, the redacted error (our own message) |
 | `tool ok` | debug | `requestId`, `tool`, `ms`, `requests` |
 | `admin request` | info | `requestId`, `userId`, `authId` (the token's row id, never the token), `action` (`token.create`, or `GET /users`), `status` |
@@ -223,7 +223,7 @@ proxy that is not listed, this is the proxy's address (see the guide's
 
 Where an address goes:
 
-- **The process log**: in the `request refused` line (`address`), at `info` level, for every refused MCP request. It is
+- **The process log**: in the `request refused` line (`address`), at `info` level, for refused MCP requests (throttled, see 2). It is
   not redacted (an address is not a secret). The log line is the operator's means to find who is guessing tokens;
   retention is the host's. If your policy treats IP addresses as personal data, route and rotate the process log
   accordingly, or run with `MB_LOG_LEVEL=warn` (the line is `info`, so it disappears).

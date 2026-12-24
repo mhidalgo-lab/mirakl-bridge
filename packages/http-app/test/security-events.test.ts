@@ -8,6 +8,7 @@ import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '../src/admin/api.ts';
 import { auditLogLine, createApp } from '../src/index.ts';
+import { createLineThrottle } from '../src/line-throttle.ts';
 import { setup } from './admin-harness.ts';
 import { harness, PUBLIC_URL, rpc } from './helpers.ts';
 import { exchange, grant, refresh, scene } from './oauth-harness.ts';
@@ -329,5 +330,76 @@ describe('the second copy of the audit log', () => {
     await expect(
       storage.audit.append({ at: 1, kind: 'admin', action: 'x', outcome: 'ok' }),
     ).resolves.toMatchObject({ action: 'x' });
+  });
+});
+
+describe('the line of a refused MCP request', () => {
+  const said = (logs: readonly string[]) => lines(logs).filter((l) => l.msg === 'request refused');
+
+  it('writes a workspace name from the URL only when it is one', async () => {
+    const h = await harness();
+    const token = `mbd_${'Ab1_'.repeat(10)}xyz`;
+    for (const slug of [token, 'evil\u202e\u0085\u2028name', 'a'.repeat(41)]) {
+      h.clock.advance(MIN);
+      await h.request(`/w/${encodeURIComponent(slug)}/mcp`, { method: 'POST' });
+    }
+    expect(said(h.logs).map((l) => l['workspace'])).toEqual(['(invalid)', '(invalid)', '(invalid)']);
+    const all = h.logs.join('\n');
+    expect(all).not.toContain(token.slice(0, 12));
+    expect(all).not.toMatch(/[\u0085\u202e\u2028]/);
+    h.clock.advance(MIN);
+    await h.request('/w/harbor-lane/mcp', { method: 'POST' });
+    expect(said(h.logs).at(-1)?.['workspace']).toBe('harbor-lane');
+  });
+
+  it('is written once a minute per reason, and says how many it held back', async () => {
+    const h = await harness();
+    const s = await h.seed();
+    for (let i = 0; i < 4; i++) await h.request(`/w/x${i}/mcp`, { method: 'POST' });
+    expect(said(h.logs)).toHaveLength(1);
+    expect(said(h.logs)[0]?.['suppressed']).toBeUndefined();
+    // Another reason has its own line.
+    await h.mcp(`/w/${s.slug}/mcp`, `mbd_${'a'.repeat(43)}`, rpc('ping'));
+    expect(said(h.logs)).toHaveLength(2);
+    h.clock.advance(MIN);
+    await h.request('/w/x/mcp', { method: 'POST' });
+    expect(said(h.logs).at(-1)?.['suppressed']).toBe(3);
+  });
+
+  it('is throttled for each client address by itself', async () => {
+    const h = await harness();
+    let address = '203.0.113.7';
+    const app = createApp({ ...h.deps, clientAddress: () => address });
+    const call = () => app.request(`${PUBLIC_URL}/w/x/mcp`, { method: 'POST' });
+    await call();
+    await call();
+    address = '203.0.113.8';
+    await call();
+    expect(said(h.logs).map((l) => l['address'])).toEqual(['203.0.113.7', '203.0.113.8']);
+  });
+});
+
+describe('an error of the MCP library that quotes the request', () => {
+  it('reaches the log as printable ASCII only', async () => {
+    const h = await harness();
+    const s = await h.seed();
+    const _meta = {
+      'io.modelcontextprotocol/protocolVersion': '2099\u202e\u0085-01-01',
+      'io.modelcontextprotocol/clientInfo': { name: 'c', version: '1' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    };
+    await h.mcp(`/w/${s.slug}/mcp`, s.token, { jsonrpc: '2.0', id: 1, method: 'ping', params: { _meta } });
+    const said = lines(h.logs).find((l) => l.msg === 'mcp handler error');
+    expect(said?.['error']).toMatchObject({ message: 'Unsupported protocol version: 2099??-01-01' });
+  });
+});
+
+describe('createLineThrottle', () => {
+  it('holds a bounded number of keys: the oldest goes first', () => {
+    const take = createLineThrottle({ now: () => 0 }, 2);
+    expect([take('a'), take('b'), take('a')]).toEqual([0, 0, undefined]);
+    expect(take('c')).toBe(0); // 'a' goes, with its count
+    expect(take('b')).toBeUndefined();
+    expect(take('a')).toBe(0);
   });
 });
