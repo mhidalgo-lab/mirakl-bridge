@@ -18,6 +18,10 @@ documentation it was taken from and when. "Real client" is whether the maintaine
 | Gemini CLI | `mcpServers`, `command`, `args`, `env` | `httpUrl`, `headers` | <https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md> | 2026-12-22 | to verify |
 | Zed | `context_servers`, `command`, `args`, `env` | `context_servers`, `url`, `headers` | <https://zed.dev/docs/ai/mcp> (the settings file's folder per system is not stated there) | 2026-12-22 | to verify |
 
+The Claude Code plugin was probed with Claude Code 2.1.354 on 2026-12-22 for one thing: an option that is required and
+unset keeps the server from starting, and an optional unset one reaches it as an empty string. That is why the plugin's
+API key is optional. The rest of the plugin flow is to verify.
+
 ## OAuth client compatibility
 
 Which MCP clients connect to a team server with OAuth ([guide](../guide/oauth.md), [ADR-0023](../adr/0023-oauth-for-mcp-clients.md)),

@@ -1007,10 +1007,12 @@ limit maximum requestTimeoutMs=60000
 plugin command mirakl-import
 plugin command mirakl-order
 plugin mirakl-bridge
-plugin setting api_key type=string required sensitive
+plugin setting api_key type=string sensitive
 plugin setting role type=string
 plugin setting url type=string required
 plugin skill mirakl-conduct
+plugin skill mirakl-servers
+plugin skill mirakl-setup
 plugin skill mirakl-workflows
 prompt catalog-import-help
 prompt catalog-import-help field . type=object

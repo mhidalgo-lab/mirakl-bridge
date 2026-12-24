@@ -1,7 +1,7 @@
 ---
 id: P8-06
 title: Client integrations
-status: doing
+status: done
 priority: medium
 depends: [P1-06]
 adr: [ADR-0034]
@@ -17,9 +17,11 @@ Snippets and guides for VS Code/Copilot, Cursor, Windsurf, Codex and others; plu
 
 ## Notes
 
+- The plugin part was held until the npm release that has setup mode (0.8.0): the plugin on `main` is live when merged
+  and pins the published package.
 - Built: snippets for nine clients, local and remote (`config snippet <client> [--remote [url]]`), shared with the
-  panel; `docs/guide/clients.md`; setup mode in the server for an address without a credential.
-- Not merged yet: the plugin part (the skills that pick one server and set the plugin up, and the
-  optional API key that lets the plugin reach setup mode). The plugin on `main` is live when merged but pins the
-  published package, so it waited for 0.8.0, which has setup mode. It is on the branch `feat/p8-plugin`.
-- Open, for the maintainer: no entry was tried in a real client (`docs/reference/compatibility.md`, "to verify").
+  panel; `docs/guide/clients.md`; plugin skills `mirakl-servers` and `mirakl-setup`; setup mode for an address without
+  a credential.
+- Open, for the maintainer: no entry was tried in a real client (`docs/reference/compatibility.md`, "to verify"), and
+  the plugin skills and setup flow were not tried in a session. The plugin's `.mcp.json` pins the released version;
+  0.8.1 was started with empty settings on 2026-12-24 and served setup mode.
