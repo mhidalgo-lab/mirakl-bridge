@@ -130,8 +130,26 @@ describe('sign-out is on every page a signed-in person sees', () => {
     // the button needs the session's token like every other form
     expect((await b.fetch('/auth/sign-out', { method: 'POST', form: {} })).status).toBe(403);
     const csrf = /name="_csrf" value="([^"]+)"/.exec(page.text)?.[1] ?? '';
-    const out = await b.fetch('/auth/sign-out', { method: 'POST', form: { _csrf: csrf } });
-    expect(out.location).toBe('/auth/sign-in?notice=signed-out');
+    // the button carries the authorize URL, so that the right person comes back to this request
+    const back = `/oauth/authorize?${query}`;
+    const carried = /name="return" value="([^"]+)"/.exec(page.text)?.[1]?.replaceAll('&amp;', '&') ?? '';
+    expect(new URL(carried, 'https://x.test').searchParams.toString()).toBe(query.toString());
+    const out = await b.fetch('/auth/sign-out', { method: 'POST', form: { _csrf: csrf, return: carried } });
+    const to = new URL(out.location ?? '', 'https://x.test');
+    expect([to.pathname, to.searchParams.get('notice')]).toEqual(['/auth/sign-in', 'signed-out']);
+    expect(to.searchParams.get('return')).toBe(carried);
     expect(b.session).toBeUndefined();
+    const signedIn = await b.signIn('oidc', ADA, { returnTo: to.searchParams.get('return') ?? '' });
+    expect(signedIn.location).toBe(carried);
+    expect((await b.fetch(back)).text).toContain('Allow an app');
+    // a return address outside the panel is dropped
+    const evil = await b.fetch('/auth/sign-out', {
+      method: 'POST',
+      form: {
+        _csrf: /name="_csrf" value="([^"]+)"/.exec((await b.fetch(back)).text)?.[1] ?? '',
+        return: 'https://evil.example.test/',
+      },
+    });
+    expect(evil.location).toBe('/auth/sign-in?notice=signed-out');
   });
 });

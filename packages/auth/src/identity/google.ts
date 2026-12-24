@@ -32,7 +32,9 @@ export interface GoogleProviderOptions {
 
 export function createGoogleProvider(options: GoogleProviderOptions): RedirectIdentityProvider {
   const hd = options.hostedDomain?.toLowerCase();
-  // Google returns `amr`, like `auth_time`, only when asked through `claims` and when the project enables it.
+  // Google returns `auth_time` and `amr` only when asked through `claims` and when the project enables them; otherwise
+  // the claims are left out (developers.google.com/identity/siwg/security-bundle). An ordinary sign-in asks for
+  // `auth_time` as a voluntary claim, so that an old login is known as old (ADR-0039).
   const amr: Record<string, unknown> = options.requestAmr === true ? { amr: { essential: true } } : {};
   return createOidcProvider({
     id: 'google',
@@ -50,7 +52,7 @@ export function createGoogleProvider(options: GoogleProviderOptions): RedirectId
     authParams: {
       prompt: 'select_account',
       ...(hd === undefined ? {} : { hd }),
-      ...(options.requestAmr === true ? { claims: JSON.stringify({ id_token: amr }) } : {}),
+      claims: JSON.stringify({ id_token: { auth_time: { essential: false }, ...amr } }),
     },
     ...(hd === undefined
       ? {}

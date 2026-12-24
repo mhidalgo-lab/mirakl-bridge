@@ -18,6 +18,8 @@ export type SignInNotice =
   | 'none-configured'
   | 'reauth'
   | 'reauth-stale'
+  | 'reauth-old'
+  | 'try-again'
   | 'all-ended';
 export interface PanelUser {
   readonly name: string;
@@ -71,6 +73,9 @@ const NOTICES: Readonly<Record<SignInNotice, string>> = {
   reauth: 'Please confirm it is you: sign in again to continue.',
   'reauth-stale':
     'Cloudflare Access still holds your earlier login. Sign out of Cloudflare Access, then sign in again.',
+  'reauth-old':
+    'Your provider still reports your earlier sign-in. Sign out at the provider, then sign in again.',
+  'try-again': 'That sign-in took too long or did not start on this page. Press the button again.',
   'all-ended': 'Every session on this server was ended. Sign in again.',
 };
 

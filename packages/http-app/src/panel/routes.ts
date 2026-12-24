@@ -39,9 +39,18 @@ const SETUP_COOKIE = '__Host-mb_setup';
 const INTENT_COOKIE = '__Host-mb_intent';
 const INSECURE = (name: string): string => name.replace('__Host-', '');
 const STATE_SECONDS = 600;
-const NOTICES: readonly SignInNotice[] = ['refused', 'signed-out', 'expired', 'reauth', 'all-ended'];
+const NOTICES: readonly SignInNotice[] = [
+  'refused',
+  'signed-out',
+  'expired',
+  'reauth',
+  'all-ended',
+  'try-again',
+];
 const INTENT_RE = /^[A-Za-z0-9_-]{43}$/;
 const MAX_FORM_BYTES = 4096;
+/** The sign-out form may carry the authorize URL to return to (query up to 2048, form-encoded). */
+const MAX_SIGN_OUT_BYTES = 8192;
 /** Successful sign-ins per person: minting sessions in a loop is throttled whatever the provider. */
 export const SIGNIN_LIMIT = 10;
 export const SIGNIN_WINDOW_MS = 10 * 60_000;
@@ -157,10 +166,33 @@ export function registerAuthRoutes(
       'Your provider cannot confirm a recent sign-in',
       `This server makes changes like this one only after a sign-in that the provider states is recent. ${
         provider === 'github' ? 'GitHub cannot state that.' : 'Your provider did not say when you signed in.'
-      } Use a provider that does (an owner can unbind your identity, so that your next sign-in binds again), or make the change with the command line or the admin API.`,
+      } ${
+        provider === 'github' ? '' : 'Ask your administrator to have the provider send auth_time. '
+      }Use a provider that does (an owner can unbind your identity, so that your next sign-in binds again), or make the change with the command line or the admin API.`,
       {},
       user,
     );
+
+  /** Access gave no login time: signing out of Access and back in would only loop. */
+  const noAccessTime = (user?: PanelUser): Response =>
+    kit.errorPage(
+      403,
+      'Cloudflare Access did not report a login time',
+      'This server cannot accept the sign-in as recent. Make the change with mirakl-bridge admin or the admin API, and ask your administrator to look at the server log ("access login time unavailable").',
+      {},
+      user,
+    );
+
+  /** The signed-in person of this request, for the pages that refuse a re-authentication. */
+  async function viewer(c: Context, now: number): Promise<PanelUser | undefined> {
+    const have = await loadSession(
+      deps.storage,
+      readCookie(c.req.header('cookie'), kit.sessionCookie),
+      now,
+      kit.limits,
+    );
+    return have.ok ? { name: have.user.name, role: have.user.role, csrf: have.csrf } : undefined;
+  }
 
   /** The 429 page of a blocked address, or undefined. */
   async function blocked(address: string | undefined, now: number): Promise<Response | undefined> {
@@ -371,8 +403,10 @@ export function registerAuthRoutes(
         return unproven('github', { name: user.name, role: user.role, csrf: have.csrf });
       // Access reuses its session without asking anything: the way to a new login is to leave Access first. Its logout
       // is served by Cloudflare on this host and sends the person back to this page, where nothing redirects by itself.
+      const stale = query.get('stale') === '1';
+      // A session without a login time (0) came from an Access that did not report one: a logout would not change that.
       const accessLogoutHref =
-        session.provider === 'cf-access'
+        session.provider === 'cf-access' && (stale || session.authenticatedAt > 0)
           ? `/cdn-cgi/access/logout?returnTo=${encodeURIComponent(
               `${origin}/auth/reauth?return=${encodeURIComponent(returnTo)}`,
             )}`
@@ -380,7 +414,14 @@ export function registerAuthRoutes(
       return signInPage(c, {
         returnTo,
         reauth: true,
-        notice: query.get('stale') === '1' ? 'reauth-stale' : 'reauth',
+        notice:
+          query.get('expired') === '1'
+            ? 'try-again'
+            : stale
+              ? session.provider === 'cf-access'
+                ? 'reauth-stale'
+                : 'reauth-old'
+              : 'reauth',
         accessLogoutHref,
       });
     }),
@@ -406,7 +447,11 @@ export function registerAuthRoutes(
       if (!ownNavigation(c.req.header('sec-fetch-site')) && !fromOurPage) {
         const back = returnTo === '/account' ? '' : `return=${encodeURIComponent(returnTo)}`;
         const to = reauth ? '/auth/reauth' : '/auth/sign-in';
-        return redirectResponse(back === '' ? to : `${to}?${back}`);
+        // With a value that no longer matches, the person did press our button: the cookie ran out meanwhile.
+        const why =
+          provider.kind === 'header' && intent !== null ? (reauth ? 'expired=1' : 'notice=try-again') : '';
+        const extra = [back, why].filter((v) => v !== '').join('&');
+        return redirectResponse(extra === '' ? to : `${to}?${extra}`);
       }
       const oldCookie = readCookie(c.req.header('cookie'), kit.sessionCookie);
       if (provider.kind === 'header') {
@@ -422,6 +467,8 @@ export function registerAuthRoutes(
           await failedSignIn(address, now, requestId);
           return refusedRedirect();
         }
+        if (who.authTimeFailure !== undefined)
+          deps.logger.warn('access login time unavailable', { requestId, reason: who.authTimeFailure });
         // Access has no redirect flow to force a prompt: a re-authentication needs an Access login made just now,
         // however valid the assertion is (ADR-0039).
         const at = who.authenticatedAt;
@@ -431,6 +478,7 @@ export function registerAuthRoutes(
             provider: provider.id,
             code: at === undefined ? 'reauth_missing_auth_time' : 'reauth_stale',
           });
+          if (at === undefined) return noAccessTime(await viewer(c, now));
           return redirectResponse(`/auth/reauth?return=${encodeURIComponent(returnTo)}&stale=1`);
         }
         return completeSignIn(who, { now, requestId, address, returnTo, oldCookie, clear: [] });
@@ -536,42 +584,28 @@ export function registerAuthRoutes(
       if (reauth && (provider.id === 'oidc' || provider.id === 'google')) {
         const at = who.authenticatedAt;
         const missingAllowed = provider.id === 'google' && !requireProof;
-        // Asking Google again would not help: it did not say when, so say what does.
-        if (at === undefined && provider.id === 'google' && requireProof) {
-          deps.logger.info('re-authentication refused', {
-            requestId,
-            provider: provider.id,
-            code: 'reauth_missing_auth_time',
-          });
-          const current = await loadSession(
-            deps.storage,
-            readCookie(c.req.header('cookie'), kit.sessionCookie),
-            now,
-            kit.limits,
-          );
-          if (current.ok) {
-            const page = unproven('google', {
-              name: current.user.name,
-              role: current.user.role,
-              csrf: current.csrf,
-            });
-            for (const x of clear) page.headers.append('set-cookie', x);
-            return page;
+        const code =
+          at === undefined
+            ? missingAllowed
+              ? undefined
+              : 'reauth_missing_auth_time'
+            : now - at > REAUTH_MAX_AGE_MS || at - now > REAUTH_SKEW_MS
+              ? 'reauth_stale'
+              : undefined;
+        if (code !== undefined) {
+          deps.logger.info('re-authentication refused', { requestId, provider: provider.id, code });
+          // Asking the same provider again would not help: it did not say when, so say what does.
+          if (at === undefined) {
+            const user = await viewer(c, now);
+            if (user !== undefined) {
+              const page = unproven(provider.id, user);
+              for (const x of clear) page.headers.append('set-cookie', x);
+              return page;
+            }
           }
-        }
-        if (
-          (at === undefined && !missingAllowed) ||
-          (at !== undefined && (now - at > REAUTH_MAX_AGE_MS || at - now > REAUTH_SKEW_MS))
-        ) {
-          deps.logger.info('re-authentication refused', {
-            requestId,
-            provider: provider.id,
-            code: at === undefined ? 'reauth_missing_auth_time' : 'reauth_stale',
-          });
-          return redirectResponse(
-            `/auth/reauth${returnTo === '/account' ? '' : `?return=${encodeURIComponent(returnTo)}`}`,
-            clear,
-          );
+          const back = returnTo === '/account' ? '' : `return=${encodeURIComponent(returnTo)}`;
+          const extra = [back, at === undefined ? '' : 'stale=1'].filter((v) => v !== '').join('&');
+          return redirectResponse(extra === '' ? '/auth/reauth' : `/auth/reauth?${extra}`, clear);
         }
       }
       return completeSignIn(who, {
@@ -717,12 +751,15 @@ export function registerAuthRoutes(
       const clear = [clearCookie(kit.sessionCookie, secure)];
       if (!found.ok) return redirectResponse(signInUrl(), clear);
       let presented = c.req.header('x-csrf-token');
-      if (
-        presented === undefined &&
-        /^application\/x-www-form-urlencoded/i.test(c.req.header('content-type') ?? '')
-      ) {
+      let back = '';
+      if (/^application\/x-www-form-urlencoded/i.test(c.req.header('content-type') ?? '')) {
         const text = await c.req.text();
-        if (text.length <= MAX_FORM_BYTES) presented = new URLSearchParams(text).get('_csrf') ?? undefined;
+        if (text.length <= MAX_SIGN_OUT_BYTES) {
+          const form = new URLSearchParams(text);
+          presented ??= form.get('_csrf') ?? undefined;
+          // Sent by the consent page: where the next person to sign in goes back to.
+          back = safeReturn(form.get('return'), '');
+        }
       }
       if (!(await csrfMatches(found.secret, presented)))
         return kit.errorPage(
@@ -733,7 +770,7 @@ export function registerAuthRoutes(
       await deps.storage.sessions.delete(found.session.id, {
         audit: { at: now, kind: 'auth', action: 'signout', outcome: 'ok', userId: found.user.id, requestId },
       });
-      return redirectResponse(signInUrl('signed-out'), clear);
+      return redirectResponse(signInUrl('signed-out', back === '' ? undefined : back), clear);
     }),
   );
 }

@@ -30,9 +30,9 @@ export function meetsAssurance(
 }
 
 /**
- * The `authenticatedAt` a new session gets. A time the provider states is used as it is. Without one, the sign-in counts
- * as just made (GitHub, Google and generic OIDC: weaker, documented), except for Cloudflare Access, whose round trip can
- * reuse an old session, and under `requireProof`: then it is 0, which is never recent.
+ * The `authenticatedAt` a new session gets. A time the provider states is used as it is. Without one, only GitHub and
+ * Google count the sign-in as just made (weaker, documented), and neither does under `requireProof`. Everything else is
+ * 0, which is never recent: a generic provider or Cloudflare Access may have reused an old login.
  */
 export function sessionAuthTime(
   who: Pick<VerifiedIdentity, 'provider' | 'authenticatedAt'>,
@@ -40,7 +40,7 @@ export function sessionAuthTime(
   now: number,
 ): number {
   if (who.authenticatedAt !== undefined && who.provider !== 'github') return who.authenticatedAt;
-  return requireProof || who.provider === 'cf-access' ? 0 : now;
+  return !requireProof && (who.provider === 'github' || who.provider === 'google') ? now : 0;
 }
 
 /** Boot warnings about settings that the enabled providers cannot satisfy. Names settings only. */

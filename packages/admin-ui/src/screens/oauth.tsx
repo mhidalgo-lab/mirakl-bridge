@@ -99,6 +99,8 @@ export interface ConsentPageProps {
    * shows an UNTICKED box. Consent is never remembered, so the box is unticked every time.
    */
   readonly offerWrites?: boolean;
+  /** The authorize URL the page was asked for: signing out here returns to it after the next sign-in. */
+  readonly signOutReturn?: string;
   /** POST fields: `_csrf` (the panel's field), `request`, `decision` = `approve` | `deny`. */
   readonly form: { readonly action: string; readonly csrf: string; readonly request: string };
 }
@@ -122,7 +124,15 @@ export function ConsentPage(props: ConsentPageProps): JSX.Element {
   const name = sanitizeClientName(client.name);
   const verified = client.verified;
   return (
-    <Layout title="Allow access" user={{ name: props.person.name, role: props.role, csrf: props.form.csrf }}>
+    <Layout
+      title="Allow access"
+      user={{
+        name: props.person.name,
+        role: props.role,
+        csrf: props.form.csrf,
+        signOutReturn: props.signOutReturn,
+      }}
+    >
       <PageHeader title="Allow an app to use this workspace?" />
       <section class="card consent-client" aria-labelledby="consent-client-h">
         <h2 id="consent-client-h" class="visually-label">

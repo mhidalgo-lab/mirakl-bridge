@@ -7,9 +7,14 @@
 import { type Clock, systemClock } from '@mirakl-bridge/core';
 import { assuranceClaims } from './assurance.ts';
 import { IdentityError } from './errors.ts';
-import { asRecord, type IdentityHttp, idpJson } from './http.ts';
+import { asRecord, type IdentityHttp } from './http.ts';
 import { CLOCK_SKEW_SECONDS, type KeySource, remoteKeySource, verifyJwt } from './jwt.ts';
-import { canonicalEmail, type HeaderIdentityProvider, type VerifiedIdentity } from './types.ts';
+import {
+  type AccessTimeFailure,
+  canonicalEmail,
+  type HeaderIdentityProvider,
+  type VerifiedIdentity,
+} from './types.ts';
 
 export const CF_ACCESS_HEADER = 'cf-access-jwt-assertion';
 const TEAM_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -46,29 +51,39 @@ export function createCloudflareAccessProvider(options: CloudflareAccessOptions)
   const keys: KeySource = remoteKeySource(new URL(`${issuer}/cdn-cgi/access/certs`), options.http);
 
   /**
-   * When the person logged in to Access (epoch ms). The assertion's `iat` cannot say: Access issues a new application
-   * token from its global session without any login. The team's `get-identity` endpoint documents its `iat` as "when
-   * the user logged in" (ADR-0039). Undefined when it cannot be read or is about someone else: the sign-in still works
-   * and never counts as recent.
+   * What the team's `get-identity` endpoint says about the assertion's person (ADR-0039): when they logged in (epoch
+   * ms; it documents its `iat` as "when the user logged in") and their `amr`. The assertion's `iat` cannot say when:
+   * Access issues a new application token from its global session without any login. Without a login time the sign-in
+   * still works, never counts as recent, and carries a reason code for the log.
    */
-  async function loginTime(assertion: string, email: string): Promise<number | undefined> {
+  async function identity(
+    assertion: string,
+    email: string,
+  ): Promise<{ at?: number; amr?: readonly string[]; failure?: AccessTimeFailure }> {
+    let body: Record<string, unknown> | null;
     try {
-      const res = await idpJson(
-        options.http,
-        `${issuer}/cdn-cgi/access/get-identity`,
-        { headers: { accept: 'application/json', cookie: `CF_Authorization=${assertion}` } },
-        'Access identity endpoint',
-      );
-      const body = asRecord(res.body);
-      if (res.status !== 200 || body === null || canonicalEmail(body['email']) !== email) return undefined;
-      const iat = body['iat'];
-      if (typeof iat !== 'number' || !Number.isFinite(iat) || iat <= 0) return undefined;
-      if (iat * 1000 > clock.now() + CLOCK_SKEW_SECONDS * 1000) return undefined;
-      return Math.round(iat * 1000);
+      const res = await options.http.fetch(`${issuer}/cdn-cgi/access/get-identity`, {
+        headers: { accept: 'application/json', cookie: `CF_Authorization=${assertion}` },
+      });
+      if (res.status !== 200)
+        return {
+          failure: res.status >= 500 ? 'status_5xx' : res.status >= 400 ? 'status_4xx' : 'status_2xx',
+        };
+      body = asRecord(JSON.parse(await res.text()));
     } catch (error) {
-      if (error instanceof IdentityError) return undefined;
+      if (error instanceof IdentityError) return { failure: error.reason ?? 'unreachable' };
+      if (error instanceof SyntaxError) return { failure: 'parse' };
       throw error;
     }
+    if (body === null) return { failure: 'parse' };
+    if (canonicalEmail(body['email']) !== email) return { failure: 'email_mismatch' };
+    const { amr } = assuranceClaims(body);
+    const known = amr === undefined ? {} : { amr };
+    const iat = body['iat'];
+    if (typeof iat !== 'number' || !Number.isFinite(iat) || iat <= 0)
+      return { ...known, failure: 'iat_missing' };
+    if (iat * 1000 > clock.now() + CLOCK_SKEW_SECONDS * 1000) return { ...known, failure: 'iat_future' };
+    return { ...known, at: Math.round(iat * 1000) };
   }
 
   return {
@@ -104,7 +119,8 @@ export function createCloudflareAccessProvider(options: CloudflareAccessOptions)
         throw new IdentityError('invalid_token', 'the Access assertion has no subject');
       }
       // Access issued the assertion after its own IdP login for this email: Access is the email verifier here.
-      const authenticatedAt = await loginTime(token.trim(), email);
+      const seen = await identity(token.trim(), email);
+      const stated = assuranceClaims(claims);
       return Object.freeze({
         provider: 'cf-access',
         // The team is part of the identity: another team's assertion with a colliding `sub` is another person.
@@ -112,8 +128,11 @@ export function createCloudflareAccessProvider(options: CloudflareAccessOptions)
         email,
         emailVerified: true,
         displayName: null,
-        ...(authenticatedAt === undefined ? {} : { authenticatedAt }),
-        ...assuranceClaims(claims),
+        ...(seen.at === undefined ? {} : { authenticatedAt: seen.at }),
+        ...(seen.failure === undefined ? {} : { authTimeFailure: seen.failure }),
+        // The assertion's `amr` first; else the one of the identity answer, which the email check tied to this person.
+        ...(seen.amr === undefined ? {} : { amr: seen.amr }),
+        ...stated,
       });
     },
   };

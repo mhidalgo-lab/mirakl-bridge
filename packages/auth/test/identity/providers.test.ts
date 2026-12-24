@@ -133,6 +133,8 @@ describe('generic OpenID Connect', () => {
       email: 'ada@example.com',
       emailVerified: true,
       displayName: 'Ada Harbor',
+      // the fake issuer states it in every ID token, as many do
+      authenticatedAt: Math.floor(T0 / 1000) * 1000,
     });
   });
 
@@ -435,6 +437,22 @@ describe('what a sign-in proves (ADR-0039)', () => {
     delete idp.switches.accessIdentity;
     idp.switches.accessLoginAgo = -3600; // a login in the future
     expect((await access().verify(await header())).authenticatedAt).toBeUndefined();
+  });
+
+  it('names why there is no login time, a timeout included, and nothing of the answer', async () => {
+    const rt = createIdentityRuntime(config, {
+      clock,
+      testMode: true,
+      timeoutMs: 20,
+      fetch: (url, init) =>
+        url.endsWith('/get-identity')
+          ? new Promise((_ok, fail) => init?.signal?.addEventListener('abort', () => fail(new Error('x'))))
+          : idp.fetch(url, init),
+    });
+    const p = rt.providers.find((x) => x.id === 'cf-access');
+    if (p?.kind !== 'header') throw new Error('no cf-access provider');
+    const who = await p.verify(await header());
+    expect([who.authenticatedAt, who.authTimeFailure]).toEqual([undefined, 'timeout']);
   });
 
   it('OpenID Connect passes amr and acr on only when the token carries them', async () => {

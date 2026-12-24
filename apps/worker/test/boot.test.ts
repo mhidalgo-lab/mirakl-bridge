@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Boot of one isolate (P3-01): one boot for concurrent requests, no promise handed from one request to another, and a
 // growing pause after a failure.
+
 import { env } from 'cloudflare:workers';
+import { createLogger } from '@mirakl-bridge/core';
 import { describe, expect, it } from 'vitest';
 import {
   BOOT_BACKOFF_MS,
@@ -132,6 +134,20 @@ describe('IsolateBoot', () => {
     expect((await isolate.get(bad)).ok).toBe(false);
     expect(lines.join('\n')).toMatch(/MB_MASTER_KEY/);
     expect(lines.join('\n')).not.toContain('short-and-wrong-k3y');
+  });
+
+  it('warns at boot when no enabled provider satisfies a sign-in setting (ADR-0039)', async () => {
+    const lines: string[] = [];
+    await bootRuntime(
+      {
+        ...(env as unknown as WorkerEnv),
+        MB_GITHUB_CLIENT_ID: 'id',
+        MB_GITHUB_CLIENT_SECRET: 'not-a-real-secret',
+        MB_REAUTH_REQUIRE_PROOF: 'true',
+      } as WorkerEnv,
+      { logger: createLogger({ level: 'warn', sink: (l) => lines.push(l) }) },
+    );
+    expect(lines.join('\n')).toContain('no enabled provider can prove a recent sign-in');
   });
 
   it('boots for real on the test D1 database and migrates it', async () => {

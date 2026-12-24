@@ -371,6 +371,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         session.sessionId,
         now,
       );
+      const here = safeReturn(`${url.pathname}${url.search}`, '');
       const props: ConsentPageProps = {
         days: OAUTH_DEVICE_TTL_MS / (24 * 60 * 60_000),
         client: {
@@ -386,6 +387,7 @@ export function mountAuthorize(app: OAuthApp, kit: OAuthKit): void {
         shopsNarrowed: grant.shopIds !== undefined,
         person: { name: session.user.name, email: session.user.email },
         role: session.user.role,
+        ...(here === '' ? {} : { signOutReturn: here }),
         ...(sealedRequest.write === true ? { offerWrites: true } : {}),
         form: { action: '/oauth/authorize', csrf: session.csrf, request: sealed },
       };

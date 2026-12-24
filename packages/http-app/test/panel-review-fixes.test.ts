@@ -79,7 +79,8 @@ describe('A5: re-authentication per provider', () => {
       // a provider that ignores max_age=0 and sends no auth_time did not re-authenticate
       p.idp.switches.noAuthTime = true;
       const none = await b.signIn(id, ADA, { reauth: true, returnTo: '/admin/users' });
-      expect(none.location).toBe('/auth/reauth?return=%2Fadmin%2Fusers');
+      expect(none.status).toBe(403);
+      expect(none.text).toContain('did not say when you signed in');
       expect(b.session).toBe(before);
       expect((await b.fetch('/auth/reauth')).status).toBe(200); // still stale
       p.idp.reset();
