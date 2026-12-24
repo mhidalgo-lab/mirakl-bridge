@@ -1,10 +1,10 @@
 ---
 id: P9-13
 title: Security event logging
-status: todo
+status: done
 priority: medium
 depends: [P9-06]
-adr: []
+adr: [0040]
 ---
 
 ## Scope
@@ -27,5 +27,20 @@ stays on the same machine.
 
 ## Acceptance
 
-- [ ] Each refusal above leaves a log line, with a test
-- [ ] Shipping and tamper evidence are done or recorded as accepted risks
+- [x] Each refusal above leaves a log line, with a test
+- [x] Shipping and tamper evidence are done or recorded as accepted risks
+
+## Done
+
+- Refusals (panel role, CSRF, `Host`, `Origin`, admin token of a known person, admin read by role):
+  `packages/http-app/src/security-log.ts`. Successful MCP authentication without a tool call and `oauth.refresh`:
+  `mcp.ts`, `oauth/token.ts`. Tests: `packages/http-app/test/security-events.test.ts` (also on D1).
+- `MB_AUDIT_LOG` copies every stored audit row to standard error (ADR-0040); no hash chain, an accepted risk there.
+- D1 cost measured on the test runtime: a known person's first refusal in a minute 2 queries and 7 rows written, repeats
+  and anonymous refusals nothing, a refresh 1 query and 5 rows.
+
+## Open
+
+- No admin API read is owner-only today, so no `<resource>.read` row is written in practice.
+- The older `request refused` line of the MCP route (`info`, with the address) is one per refused request while no client
+  address can be blocked; it is not throttled.

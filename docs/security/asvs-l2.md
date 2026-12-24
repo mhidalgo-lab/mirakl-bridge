@@ -102,7 +102,7 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
 | V4.1.1 | 1 | `Content-Type` matches the body, with charset where the type needs it | Met | `packages/http-app/src/http.ts`, `packages/http-app/src/admin/api.ts` |
-| V4.1.2 | 2 | Only browser pages redirect http to https; APIs do not | Partly | The Worker refuses http (P9-06). The guide's Caddy example redirects every path. P9-10: `apps/worker/src/index.ts`, `docs/guide/self-hosting.md` |
+| V4.1.2 | 2 | Only browser pages redirect http to https; APIs do not | Met | The Worker refuses http. `serve` refuses what a trusted proxy marks http, without redirecting (ADR-0038). The guide's proxy examples redirect browser pages only: `apps/cli/src/serve/client-address.ts`, `packages/http-app/src/app.ts`, `docs/guide/self-hosting.md` |
 | V4.1.3 | 2 | Headers set by intermediaries cannot be spoofed by users | Met | `X-Forwarded-For` only from trusted proxies; `CF-Connecting-IP` is Cloudflare's: `apps/cli/src/serve/client-address.ts`, `apps/worker/src/edge.ts` |
 | V4.2.1 | 2 | Message boundaries are determined correctly (request smuggling) | Met | Node's and Cloudflare's HTTP parsers; no own framing: `apps/cli/src/serve/node-http.ts` |
 | V4.3.1 | 2 | GraphQL cost limits | N/A | No GraphQL. |
@@ -270,14 +270,14 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 
 | Id | L | Requirement (paraphrase) | Status | Evidence or reason |
 |---|---|---|---|---|
-| V12.1.1 | 1 | Only TLS 1.2 and 1.3 | Partly | TLS ends at the operator's proxy or at Cloudflare. P9-10: `docs/security/cryptography.md`, `docs/guide/self-hosting.md` |
-| V12.1.2 | 2 | Only recommended cipher suites | Partly | Same; the guide says nothing. P9-10: `docs/guide/self-hosting.md` |
+| V12.1.1 | 1 | Only TLS 1.2 and 1.3 | Met | A deployment setting. The guide requires TLS 1.2 and 1.3 (the nginx and Caddy examples refused 1.1 when tried) and the Cloudflare zone's minimum of 1.2 for a custom domain: `docs/guide/self-hosting.md`, `docs/guide/cloudflare.md` |
+| V12.1.2 | 2 | Only recommended cipher suites | Partly | The proxy examples offer only forward-secret AEAD suites. Cloudflare's default list has older ones; narrowing it needs a paid add-on: `docs/guide/self-hosting.md`, `docs/guide/cloudflare.md` |
 | V12.1.3 | 2 | mTLS client certificate validation | N/A | No mTLS. |
-| V12.2.1 | 1 | TLS for all client traffic, no fallback | Partly | The Worker refuses http; `serve` speaks http and only warns about an http public URL. P9-10: `apps/worker/src/index.ts`, `apps/cli/src/serve/index.ts` |
+| V12.2.1 | 1 | TLS for all client traffic, no fallback | Partly | The Worker refuses http; `serve` refuses it when a trusted proxy says so (ADR-0038). Without `MB_TRUSTED_PROXIES` or the header it cannot tell, and an http `MB_PUBLIC_URL` only warns: `packages/http-app/src/app.ts`, `apps/cli/src/serve/index.ts` |
 | V12.2.2 | 1 | Publicly trusted certificates | Met | Cloudflare's, or the proxy's (the guide's Caddy example uses a public CA): `docs/guide/self-hosting.md` |
-| V12.3.1 | 2 | Encryption on every inbound and outbound connection | Partly | Outbound is https (loopback excepted); proxy to `serve` is plain http. P9-10: `packages/core/src/outbound.ts`, `docs/guide/self-hosting.md` |
+| V12.3.1 | 2 | Encryption on every inbound and outbound connection | Partly | Outbound is https (loopback excepted). Proxy to `serve` is plain http: the guide requires loopback, one host or an encrypted network, and the server does not enforce it: `packages/core/src/outbound.ts`, `docs/guide/self-hosting.md` |
 | V12.3.2 | 2 | TLS clients validate certificates | Met | Platform `fetch` defaults, never disabled: `packages/core/src/outbound.ts` |
-| V12.3.3 | 2 | TLS between internal HTTP services | Partly | Only proxy to `serve`; loopback by default, plain http on a private network is possible. P9-10: `docs/guide/self-hosting.md` |
+| V12.3.3 | 2 | TLS between internal HTTP services | Partly | Only proxy to `serve`, as above: `docs/guide/self-hosting.md` |
 | V12.3.4 | 2 | Trusted certificates between internal services | N/A | No internal TLS. |
 
 ## V13 Configuration
@@ -340,13 +340,13 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V16.2.3 | 2 | Logs go only to documented sinks | Met | `docs/security/logging.md` |
 | V16.2.4 | 2 | Common log format | Met | JSON lines: `packages/core/src/logger.ts` |
 | V16.2.5 | 2 | Sensitive data is logged by its protection level | Met | Redaction, `Secret`, argument names only: `packages/core/src/redact.ts`, `docs/security/logging.md` |
-| V16.3.1 | 2 | Authentication successes and failures are logged | Partly | Sign-ins, refusals, admin requests and tool calls are logged; a successful token authentication that calls no tool, and a token refresh, are not. P9-13: `packages/http-app/src/panel/routes.ts`, `packages/http-app/src/mcp.ts`, `packages/http-app/src/admin/api.ts`, `packages/http-app/src/oauth/token.ts` |
-| V16.3.2 | 2 | Failed authorization is logged | Partly | MCP and admin changes are; a refused panel role check or admin read leaves no audit row. P9-13: `packages/http-app/src/panel/middleware.ts`, `docs/security/logging.md` |
-| V16.3.3 | 2 | Attempts to bypass controls are logged | Partly | Limits and grants are; CSRF, Origin and Host refusals are not. P9-13: `packages/http-app/src/panel/middleware.ts`, `packages/http-app/src/security.ts` |
+| V16.3.1 | 2 | Authentication successes and failures are logged | Met | Sign-ins, token refreshes (audit rows), refusals, admin requests, tool calls, and an `authenticated` line for MCP use that calls no tool: `packages/http-app/src/mcp.ts`, `packages/http-app/src/oauth/token.ts`, `docs/security/logging.md` |
+| V16.3.2 | 2 | Failed authorization is logged | Met | MCP and admin changes leave rows; a refused panel role, admin read or admin token of a known person leaves a line and a throttled row: `packages/http-app/src/security-log.ts`, `docs/security/logging.md` |
+| V16.3.3 | 2 | Attempts to bypass controls are logged | Met | Limits, grants, CSRF tokens, `Host`, `Origin` and reported plain http leave a log line (a known person also a row): `packages/http-app/src/security-log.ts`, `packages/http-app/src/app.ts` |
 | V16.3.4 | 2 | Unexpected errors and control failures are logged | Met | `packages/core/src/logger.ts`, `packages/http-app/src/mcp.ts` |
 | V16.4.1 | 2 | Log injection is prevented | Met | `JSON.stringify` per line: `packages/core/src/logger.ts` |
-| V16.4.2 | 2 | Logs are protected from reading and modification | Partly | Role-gated reads; the table is not tamper-evident. P9-13: `docs/security/logging.md` |
-| V16.4.3 | 2 | Logs are sent to a separate system | Not met | Left to the operator; the audit table is not shipped. P9-13: `docs/security/logging.md` |
+| V16.4.2 | 2 | Logs are protected from reading and modification | Partly | Role-gated reads; `MB_AUDIT_LOG` puts a copy off the database (off by default). The table is not tamper-evident: accepted risk, ADR-0040 |
+| V16.4.3 | 2 | Logs are sent to a separate system | Partly | `MB_AUDIT_LOG` (off by default) writes every audit row to standard error for the operator's log system; sending it there is the operator's: ADR-0040, `docs/security/logging.md` |
 | V16.5.1 | 2 | Generic messages on unexpected errors | Met | `packages/http-app/src/app.ts`, `packages/http-app/src/http.ts` |
 | V16.5.2 | 2 | Secure behaviour when an external resource fails | Met | Timeouts, pauses and capped retries: `packages/core/src/http/upstream-gate.ts`, `packages/core/src/outbound.ts` |
 | V16.5.3 | 2 | Fails closed | Met | A failing limit store or access lookup refuses: `packages/http-app/src/mcp.ts`, `packages/http-app/src/panel/middleware.ts` |

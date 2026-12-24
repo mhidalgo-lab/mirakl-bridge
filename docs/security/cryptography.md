@@ -152,8 +152,10 @@ ivs, master keys, tokens, record ids (`newId`: 26 base32 characters, 130 bits, s
 
 - **Inbound.** The server does not terminate TLS (ADR-0012). A reverse proxy or load balancer must, and the server derives
   its security headers from the https `MB_PUBLIC_URL` (HSTS `max-age=31536000; includeSubDomains`). `serve` warns at start
-  when `MB_PUBLIC_URL` is `http://` and not loopback. Choosing protocol versions, ciphers and certificates is the proxy's
-  job; use a current profile (TLS 1.2 or 1.3) and renew certificates.
+  when `MB_PUBLIC_URL` is `http://` and not loopback, and refuses requests a trusted proxy marks as plain http when it is
+  https (ADR-0038). Protocol versions, ciphers and certificates are the proxy's: the
+  [guide](../guide/self-hosting.md#tls-versions-and-ciphers) requires TLS 1.2 or 1.3 with forward-secret AEAD suites.
+  The proxy-to-server link is plain http and must stay on loopback, one host or an encrypted network.
 - **Outbound to Mirakl.** Instance URLs must be `https` (the server policy; `serverInstanceProblems` in
   `packages/core/src/mirakl/endpoints.ts`, loopback only in test mode). Requests go through `outboundFetch`: the platform
   `fetch` with default certificate verification, redirects never followed. OAuth token exchanges go only to one of
