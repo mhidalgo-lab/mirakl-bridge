@@ -7,7 +7,7 @@ import starlight from '@astrojs/starlight';
 import { defineConfig, passthroughImageService } from 'astro/config';
 import type { Manifest } from './src/content.ts';
 import { BASE, GITHUB, NAV } from './src/paths.ts';
-import { MARKDOWN } from './src/render.ts';
+import { CODE_BLOCKS, MARKDOWN } from './src/render.ts';
 
 const { sidebar } = JSON.parse(readFileSync(NAV, 'utf8')) as Manifest;
 const component = (name: string) => `./astro/components/${name}.astro`;
@@ -40,8 +40,7 @@ export default defineConfig({
         MarkdownContent: component('MarkdownContent'),
         PageTitle: component('PageTitle'),
       },
-      // A first line such as `// a.ts` stays in the block: code is shown as written.
-      expressiveCode: { frames: { extractFileNameFromCode: false } },
+      expressiveCode: CODE_BLOCKS,
       credits: false,
     }),
   ],

@@ -10,6 +10,8 @@ interface Node {
   value?: string | undefined;
   children?: Node[] | undefined;
   properties?: Record<string, unknown> | undefined;
+  url?: string | undefined;
+  identifier?: string | undefined;
   position?: { start: { offset?: number | undefined }; end: { offset?: number | undefined } } | undefined;
 }
 interface File {
@@ -31,8 +33,22 @@ const PHRASING = new Set([
 const DIRECTIVES = new Set(['textDirective', 'leafDirective', 'containerDirective']);
 
 /**
+ * Whether a link or image may be followed: http, https, mailto, or relative. Spaces and control characters are
+ * ignored, as in an address a browser would be lenient with, so none hides a scheme.
+ */
+export function safeUrl(url: string): boolean {
+  const bare = url
+    .replace(/%(?:[01][0-9a-f]|20|7f)/gi, '')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is removed.
+    .replace(/[\u0000-\u0020\u007f-\u009f]/g, '');
+  const scheme = /^([^/?#]*?):/.exec(bare)?.[1];
+  return scheme === undefined || /^(https?|mailto)$/i.test(scheme);
+}
+
+/**
  * Replaces every HTML and directive node with the text it was written as. It runs before the theme's own transforms,
- * which would turn `:::note` into a box and let raw HTML through.
+ * which would turn `:::note` into a box and let raw HTML through. A link or image with another scheme than those of
+ * `safeUrl` (`javascript:`, `data:`) is shown as text too.
  */
 export function remarkAsWritten() {
   return (tree: Node, file: File): void => {
@@ -43,9 +59,23 @@ export function remarkAsWritten() {
         throw new Error(`a ${node.type} without a position: it cannot be shown as written`);
       return source.slice(start.offset, end.offset);
     };
+    // What a reference such as `[a][b]` points at is in its definition, anywhere in the file.
+    const unsafe = new Set<string>();
+    const collect = (node: Node): void => {
+      if (node.type === 'definition' && !safeUrl(node.url ?? '')) unsafe.add(node.identifier ?? '');
+      node.children?.forEach(collect);
+    };
+    collect(tree);
+    const refused = (node: Node): boolean => {
+      if (node.type === 'linkReference' || node.type === 'imageReference')
+        return unsafe.has(node.identifier ?? '');
+      return ['link', 'image', 'definition'].includes(node.type) && !safeUrl(node.url ?? '');
+    };
     const walk = (parent: Node): void => {
-      parent.children = parent.children?.map((node) => {
-        if (node.type !== 'html' && !DIRECTIVES.has(node.type)) {
+      // A leaf is left without the key: MDX reads `children: undefined` as a list and fails.
+      if (parent.children === undefined) return;
+      parent.children = parent.children.map((node) => {
+        if (node.type !== 'html' && !DIRECTIVES.has(node.type) && !refused(node)) {
           walk(node);
           return node;
         }
@@ -58,7 +88,7 @@ export function remarkAsWritten() {
         return PHRASING.has(parent.type) || node.type === 'textDirective'
           ? text
           : { type: 'paragraph', children: [text] };
-      }) as Node[];
+      });
     };
     walk(tree);
   };
@@ -91,23 +121,73 @@ export function rehypeGithubIds() {
   };
 }
 
-/** A wide table scrolls sideways on a phone, so the keyboard has to reach it. */
-export function rehypeFocusableTables() {
+const elementsIn = (node: Node, tag: string): Node[] =>
+  (node.children ?? []).flatMap((c) => [...(c.tagName === tag ? [c] : []), ...elementsIn(c, tag)]);
+
+const ROLES: Readonly<Record<string, string>> = {
+  table: 'table',
+  thead: 'rowgroup',
+  tbody: 'rowgroup',
+  tr: 'row',
+  th: 'columnheader',
+  td: 'cell',
+};
+
+/**
+ * A table of arguments is stacked on a phone (astro/styles.css). The roles are written out because a browser drops
+ * them from a table that is not displayed as one. "yes" under "Required" reads "required" there, away from its header.
+ */
+function argumentTable(table: Node): void {
+  table.properties = { ...table.properties, className: ['mb-args'] };
+  const mark = (node: Node): void => {
+    const role = ROLES[node.tagName ?? ''];
+    if (role !== undefined) node.properties = { ...node.properties, role };
+    node.children?.forEach(mark);
+  };
+  mark(table);
+  const span = (className: string, value: string): Node => ({
+    type: 'element',
+    tagName: 'span',
+    properties: { className: [className] },
+    children: [{ type: 'text', value }],
+  });
+  for (const row of elementsIn(table, 'tr')) {
+    const required = elementsIn(row, 'td')[2];
+    if (required !== undefined && textOf(required) === 'yes')
+      required.children = [span('mb-wide', 'yes'), span('mb-narrow', 'required')];
+  }
+}
+
+/**
+ * A wide table scrolls sideways on a phone, so the keyboard has to reach it; one of arguments is marked to be
+ * stacked instead.
+ */
+export function rehypeTables() {
   return (tree: Node): void => {
     const walk = (node: Node): void => {
-      if (node.tagName === 'table') node.properties = { ...node.properties, tabIndex: 0 };
+      if (node.tagName === 'table') {
+        node.properties = { ...node.properties, tabIndex: 0 };
+        const first = elementsIn(node, 'th')[0];
+        if (first !== undefined && textOf(first) === 'Argument') argumentTable(node);
+      }
       node.children?.forEach(walk);
     };
     walk(tree);
   };
 }
 
+/**
+ * How code blocks are drawn. A first line such as `// a.ts` stays in the block, and a `diff` block keeps its `+` and
+ * `-` (the line markers would cut them off): code is shown as written.
+ */
+export const CODE_BLOCKS = { frames: { extractFileNameFromCode: false }, textMarkers: false } as const;
+
 type Plugins<Kind extends 'remarkPlugins' | 'rehypePlugins'> = NonNullable<UnifiedProcessorOptions[Kind]>;
 
 export const MARKDOWN: UnifiedProcessorOptions = {
   // Typed on the few fields they read, not on the whole syntax tree.
   remarkPlugins: [remarkAsWritten] as unknown as Plugins<'remarkPlugins'>,
-  rehypePlugins: [rehypeGithubIds, rehypeFocusableTables] as unknown as Plugins<'rehypePlugins'>,
+  rehypePlugins: [rehypeGithubIds, rehypeTables] as unknown as Plugins<'rehypePlugins'>,
   // Punctuation as written.
   smartypants: false,
 };

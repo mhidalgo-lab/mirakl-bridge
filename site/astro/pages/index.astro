@@ -23,6 +23,9 @@ const at = (page: string) => pageUrl(`${page}.md`);
     },
   }}
 >
+  {/* Anchors the landing page had, kept for links to them. */}
+  <span id="quick-start"></span>
+  <span id="where-to-go"></span>
   <CardGrid>
     <Card title="Get started" icon="rocket">
       <a href={at('guide/quickstart-local')}>Run it locally</a>, connect your

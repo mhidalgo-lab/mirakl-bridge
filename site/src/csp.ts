@@ -2,6 +2,7 @@
 // GitHub Pages sends no headers of ours, so every built page carries its policy in a meta element. The inline scripts
 // the theme emits are allowed by their hashes; no other inline script runs.
 import { createHash } from 'node:crypto';
+import { elements } from './html.ts';
 
 /**
  * Styles need 'unsafe-inline': the highlighter and the theme write style attributes. Scripts need
@@ -46,13 +47,11 @@ export function inlineScriptHashes(
 ): string[] {
   const allowed = new Set(Object.values(known));
   const hashes: string[] = [];
-  for (const [, attributes = '', body = ''] of html.matchAll(
-    /<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi,
-  )) {
-    if (/\ssrc\s*=/i.test(attributes) && body === '') continue;
-    const hash = hashOf(body);
+  for (const { name, attributes, text } of elements(html)) {
+    if (name !== 'script' || (attributes.has('src') && text === '')) continue;
+    const hash = hashOf(text);
     if (!allowed.has(hash))
-      throw new Error(`an inline script that is not the theme's (${hash}): ${body.slice(0, 200)}`);
+      throw new Error(`an inline script that is not the theme's (${hash}): ${text.slice(0, 200)}`);
     hashes.push(hash);
   }
   return [...new Set(hashes)];

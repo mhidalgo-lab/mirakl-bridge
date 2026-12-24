@@ -25,3 +25,62 @@
 .sl-markdown-content td:not(:first-child) code {
   overflow-wrap: anywhere;
 }
+
+.mb-args .mb-narrow {
+  display: none;
+}
+
+/* A table of arguments on a narrow screen: a block per argument, its name and type on a line, the description below. */
+@media (max-width: 49.99rem) {
+  .sl-markdown-content table.mb-args,
+  .mb-args tbody {
+    display: block;
+  }
+
+  /* Read out, not shown. */
+  .mb-args thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Without the theme's space between siblings. */
+  .sl-markdown-content .mb-args :is(tr, td) {
+    margin-top: 0;
+  }
+
+  .mb-args tr {
+    display: flex;
+    row-gap: 0.25rem;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.75rem;
+    padding-block: 0.75rem;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+  }
+
+  .sl-markdown-content table.mb-args td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .sl-markdown-content table.mb-args td:last-child {
+    min-width: 0;
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .mb-args .mb-wide {
+    display: none;
+  }
+
+  .mb-args .mb-narrow {
+    display: inline;
+    font-size: var(--sl-text-xs);
+    font-weight: 600;
+  }
+}

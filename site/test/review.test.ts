@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { withFrontMatter } from '../src/content.ts';
+import { refuseUnlessImage, withFrontMatter } from '../src/content.ts';
 import { hashOf, inlineScriptHashes, KNOWN_SCRIPTS } from '../src/csp.ts';
 import { brokenLinks, parsePage } from '../src/links.ts';
 import { githubSlug, refuseFrontMatter, stripComments, titleOf } from '../src/markdown.ts';
@@ -90,6 +90,22 @@ describe('resources from elsewhere', () => {
       () => true,
     );
     expect(found.map((f) => /(\w)\.test/.exec(f)?.[1])).toEqual(['b', 'c', 'd', 'e']);
+  });
+});
+
+describe('an image of a document', () => {
+  it('is an image file: not a page with front matter of its own, not an SVG that could run script', () => {
+    for (const path of ['docs/guide/img/a.png', 'docs/a.JPG', 'docs/a.webp'])
+      expect(() => refuseUnlessImage('docs/a.md', path)).not.toThrow();
+    for (const path of [
+      'docs/dev/a.md',
+      'docs/a.mdx',
+      'docs/a.svg',
+      'docs/a.html',
+      'docs/a.png.md',
+      'LICENSE',
+    ])
+      expect(() => refuseUnlessImage('docs/a.md', path)).toThrow('cannot be an image');
   });
 });
 

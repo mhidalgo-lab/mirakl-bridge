@@ -2,6 +2,7 @@
 // Every internal link, asset and anchor of the built pages, and every link to a file of this repository on GitHub.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { elements } from './html.ts';
 import { headingAnchors } from './markdown.ts';
 import { BASE, DIST, GITHUB, REPO } from './paths.ts';
 
@@ -16,46 +17,44 @@ export interface Page {
   readonly ids: ReadonlySet<string>;
 }
 
-const unescapeHtml = (s: string): string =>
-  s
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
-
 /** `<link>` relations that make the browser fetch something. */
 const LOADING_REL = /\b(stylesheet|preload|modulepreload|prefetch|preconnect|dns-prefetch|icon|manifest)\b/;
 
+/** Elements whose address is a link or something loaded. */
+const WITH_TARGET = new Set([
+  'a',
+  'link',
+  'img',
+  'script',
+  'source',
+  'video',
+  'audio',
+  'track',
+  'iframe',
+  'embed',
+  'object',
+]);
+
 export function parsePage(path: string, html: string): Page {
-  const markup = html.replace(/(<script\b[^>]*>)[\s\S]*?<\/script\b[^>]*>/gi, '$1</script>');
-  const tags = [
-    ...markup.matchAll(/<(a|link|img|script|source|video|audio|track|iframe|embed|object)\b[^>]*>/gi),
-  ];
   const links: string[] = [];
   const resources: string[] = [];
-  for (const [tag, written = ''] of tags) {
-    const name = written.toLowerCase();
-    const attribute = (attr: string): string | undefined => {
-      const value = new RegExp(`\\s${attr}="([^"]*)"`, 'i').exec(tag)?.[1];
-      return value === undefined ? undefined : unescapeHtml(value);
-    };
-    const target = attribute('href') ?? attribute('src') ?? attribute('data');
+  const ids = new Set<string>();
+  for (const { name, attributes } of elements(html)) {
+    const id = attributes.get('id');
+    if (id !== undefined) ids.add(id);
+    if (!WITH_TARGET.has(name)) continue;
+    const target = attributes.get('href') ?? attributes.get('src') ?? attributes.get('data');
     if (target !== undefined) links.push(target);
-    if (name === 'a' || (name === 'link' && !LOADING_REL.test(attribute('rel') ?? ''))) continue;
+    if (name === 'a' || (name === 'link' && !LOADING_REL.test(attributes.get('rel') ?? ''))) continue;
     const set =
-      attribute('srcset')
+      attributes
+        .get('srcset')
         ?.split(',')
         .map((s) => s.trim().split(/\s+/)[0] as string) ?? [];
-    for (const loaded of [target, attribute('poster'), ...set])
+    for (const loaded of [target, attributes.get('poster'), ...set])
       if (loaded !== undefined) resources.push(loaded);
   }
-  return {
-    path,
-    links,
-    resources,
-    ids: new Set([...markup.matchAll(/\sid="([^"]*)"/g)].map((m) => unescapeHtml(m[1] as string))),
-  };
+  return { path, links, resources, ids };
 }
 
 export function readPages(): Page[] {

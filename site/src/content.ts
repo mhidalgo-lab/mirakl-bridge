@@ -66,6 +66,17 @@ function kind(path: string): 'file' | 'dir' | undefined {
   return stat.isDirectory() ? 'dir' : 'file';
 }
 
+/**
+ * An image is copied next to the pages, so only an image may be: a `.md` file would become a page with front matter of
+ * its own, and an SVG opened by itself runs its script on this origin, without the policy of the pages.
+ */
+export function refuseUnlessImage(source: string, path: string): void {
+  if (!/\.(png|jpe?g|gif|webp|avif)$/i.test(path))
+    throw new Error(
+      `${source}: "${path}" cannot be an image of the site: use a png, jpg, gif, webp or avif file`,
+    );
+}
+
 function contextFor(source: string, page: string, pageOf: ReadonlyMap<string, string>): LinkContext {
   return {
     source,
@@ -74,6 +85,7 @@ function contextFor(source: string, page: string, pageOf: ReadonlyMap<string, st
     kind,
     github: GITHUB,
     image: (path) => {
+      refuseUnlessImage(source, path);
       const copy = path.replace(/^docs\//, '');
       mkdirSync(dirname(join(STAGE, copy)), { recursive: true });
       copyFileSync(join(REPO, path), join(STAGE, copy));
