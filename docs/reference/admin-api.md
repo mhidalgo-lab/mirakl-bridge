@@ -158,7 +158,7 @@ PATCH /admin/api/v1/users/usr_b4k7m2q6t3w5y7a2c4e6g2j4l6
 
 ### `POST /users/:id/erase`
 
-Role: owner. Replaces the name and email with placeholders, revokes tokens, deletes grants, sessions, identity, own keys and task results. No body. It cannot be undone ([what stays](../security/data-protection.md#7-subject-access-correction-and-erasure)).
+Role: owner. Replaces the name and email with placeholders, revokes tokens, deletes grants, sessions, identity, own keys, task results and proposed writes. A write being sent at that moment keeps its row, without its text, until the purge; its outcome is still audited. No body. It cannot be undone ([what stays](../security/data-protection.md#7-subject-access-correction-and-erasure)).
 
 Errors: 403; 404; 409 (the last enabled owner).
 

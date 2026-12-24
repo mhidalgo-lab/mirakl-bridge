@@ -148,7 +148,8 @@ removes the text in the same statement. A write that only expired is cleared by 
 and every six hours, so up to 6 hours 10 minutes after it was proposed; on the Worker, in the daily run, so up to 24
 hours 10 minutes (longer only if the purge does not run). The row itself (ids, tool, operation, fingerprint, targets,
 status) is deleted 24 hours after it ended or expired, plus up to one purge interval. SQLite and D1 may keep removed
-bytes in free pages, their journals and backups.
+bytes in free pages, their journals and backups. Erasing a person deletes their rows in the same transaction or batch as
+the rest; one being sent at that moment keeps the row without its text until the purge.
 
 ### `tokens`
 
@@ -309,7 +310,7 @@ Who can be asked what, and what this software can do:
   this version (create a new user, move grants and tokens, disable the old one); unbinding the identity makes the next
   sign-in bind again by email.
 - **Erasure of a team member.** An owner runs `mirakl-bridge admin user erase --user EMAIL` (confirmation asked; `--yes`
-  skips it; the admin API is `POST /users/<id>/erase`, owner only). It revokes the person's tokens, deletes their grants and task records,
+  skips it; the admin API is `POST /users/<id>/erase`, owner only). It revokes the person's tokens, deletes their grants, task records and proposed writes (one being sent at that moment keeps its row, without its text, so that its outcome is still recorded),
   ends their sessions, deletes their bound identity and their own Mirakl keys, replaces their name and email with
   placeholders, purges their per-person limit counters and keeps the user id, so audit
   rows still point at a record that no longer says who it was (the audit history stays whole and its rows hold no
@@ -374,7 +375,7 @@ is a finding (10.3).
 | 2d | Answers are not cached by clients or intermediaries; a cache shared between processes holds no personal or shop data | `packages/http-app/src/security.ts` (`no-store`); `packages/core/src/query-cache.ts` |
 | 3a | Read only by owners, admins and the person, through authenticated endpoints | `packages/http-app/src/admin/api.ts`, `panel/middleware.ts` |
 | 3b | A retention period, deleted automatically where the data is a record of activity | `packages/http-app/src/audit.ts` (`purgeAudit`); section 6 |
-| 3c | A person's data can be erased on request | `erase` in `packages/storage/src/sql-storage.ts` (finding F2) |
+| 3c | A person's data can be erased on request | `erase` in `packages/storage/src/sql-storage.ts`; backups and the host's logs are not reached (section 7) |
 | 3d | Not sent to any third party by the server | `packages/core/src/outbound.ts`; telemetry carries no person: `packages/core/src/telemetry` |
 | 3e | The database file is readable by the server's user only; encryption of disks and backups is the operator's | `packages/storage-sqlite/src` creates it with mode 0600 (finding F4); section 5 |
 | 4a | Changed only by an admin or owner, and each change is audited in the same transaction | `packages/http-app/src/admin`, `packages/storage/src/sql-storage.ts` |
@@ -387,7 +388,6 @@ Level 1 also meets 3e, and levels 2 and 3 are not encrypted by the application b
 | Id | Requirement not met | Detail |
 |---|---|---|
 | F1 | 2a | `pending_writes` holds the preview and the request of a write, reply text and possibly customer data, as plain text while the write can still be sent, and an expired one until the next purge (section 2). Writes are experimental and off by default. |
-| F2 | 3c | Erasing a person leaves their pending writes until the purge. Backups and the host's logs are not reached (section 7). |
 | F3 | 1c | `serve` does not terminate TLS and does not refuse plain http: without a TLS proxy in front, tokens travel in clear text. It only warns at start. |
 | F4 | 3e | The mode 0600 applies to a database file the server creates. An existing file keeps its mode, and nothing checks it. |
 
