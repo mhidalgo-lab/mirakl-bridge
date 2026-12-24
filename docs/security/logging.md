@@ -45,8 +45,9 @@ an id, a person, a host or any text, and the process log above is not forwarded.
 | `shutting down` | info | `signal` |
 | `audit purge`, `audit purge failed` | info, error | `deleted`, `retentionDays`; the error (redacted) |
 | `authenticated` (a valid device or OAuth access token used for something that calls no tool; once per token and 10 minutes, per process) | info | `userId`, `authId` (the token's row id), `workspace`, `requestId` |
-| `request refused: the Host header…`, `…the Origin header…`, `…X-Forwarded-Proto: http…` (ADR-0038), `first-owner setup refused: missing or wrong CSRF token` | warn | `event` only: nothing of the request. At most one line a minute for each, per process |
-| `panel request refused: …`, `sign-out refused: …`, `consent refused: …`, `admin read refused: …`, `admin request refused: this token or its owner may not use the admin API` | warn | `event` (the audit action), `userId`, `authId` (admin API), `requestId`, the route's own pattern, and for a role refusal `role` and `required`. At most one a minute per person and event, per process |
+| `request refused: the Host header…`, `…the Origin header…`, `…X-Forwarded-Proto: http…` (ADR-0038), `first-owner setup refused: missing or wrong CSRF token` | warn | `event` only: nothing of the request. At most one line a minute for each, per process; `suppressed` is how many were held back since the last one |
+| `request refused: plain http while MB_PUBLIC_URL is https…` (the Worker, before it starts) | warn | `event`: nothing of the request. At most one line a minute per isolate; `suppressed` as above |
+| `panel request refused: …`, `sign-out refused: …`, `consent refused: …`, `admin read refused: …`, `admin request refused: this token or its owner may not use the admin API` | warn | `event` (the audit action), `userId`, `authId` (admin API), `requestId`, the route's own pattern, and for a role refusal `role` and `required`. At most one a minute per person, event, admin token and (role refusals) route, per process; `suppressed` as above |
 | `request refused` | info | `reason` (our own wording: malformed credentials or workspace name; no live token, enabled user and grant; inconsistent access row; missing or malformed pass-through key), `workspace` (the slug from the URL when it is a well-formed workspace name, else `(invalid)`), **`address` (the client's socket address, when the host provides one)**. At most one line a minute per reason and client address (one shared key when there is no address), per process; `suppressed` is how many were held back since the last one |
 | `could not record a refusal`, `limit store unavailable`, `access lookup failed`, `could not record token use`, `audit write failed`, `shared limits unavailable: refusing the upstream request` | error, warn | the redacted error; `action` and `kind` for audit failures |
 | `workspace cannot be served` | error | `workspace` (slug), `code` (our reason code) |
@@ -175,7 +176,8 @@ minimisation), and it is also what limits the log's usefulness for investigating
     (`admin.token.refused`) is written too;
   - `<resource>.read` (kind `admin`, `MB_FORBIDDEN`): an admin API read the role does not allow. No read is owner-only
     today, so none is written yet. Refused changes have their own row, as above.
-- `oauth.refresh` (kind `auth`, `ok`): a refresh token was rotated. A repeat within the grace time adds none.
+- `oauth.refresh` (kind `auth`, `ok`): a refresh token was rotated. At most one row per device and hour, so that a client
+  rotating in a loop cannot fill the table: the row says the device was refreshing, not how often.
 
 **Unauthenticated refusals** (`Host`, `Origin`, reported plain http, the first-owner form) write a log line and no row:
 there is nobody to name, and a row would let anyone fill the database.
@@ -238,7 +240,7 @@ it counts client addresses in memory for one minute.
 
 `limit_windows` (fixed-window counters), `limit_leases` (concurrency leases, which expire and are removed on the next
 acquire for the same key) and `limit_backoff` (pauses) are keyed by strings that include identifiers: `d:<token id>`,
-`u:<user id>`, `a:<admin token id>`, `aaf:<client address bucket>` (failed admin and panel sign-ins), `ra:<token id>`, `af:<client address>`, `sev:<action>:<user id>` (one refusal row a minute), the OAuth namespaces (`<namespace>:<32 hex characters>`, an HMAC of the address, session, app or host: no address or id is readable from them), `cc:<credential id>`,
+`u:<user id>`, `a:<admin token id>`, `aaf:<client address bucket>` (failed admin and panel sign-ins), `ra:<token id>`, `af:<client address>`, `sev:<action>:<user id>:<admin token id>:<route pattern>` (one refusal row a minute), `rf:<device token id>` (one refresh row an hour), the OAuth namespaces (`<namespace>:<32 hex characters>`, an HMAC of the address, session, app or host: no address or id is readable from them), `cc:<credential id>`,
 `op:<credential id>:<operation code>`, `bo:<credential id>`, and for pass-through `pt:<workspace id>:<user id>`
 inside the credential part. **Expired rows are purged** with the audit purge (at start and every six hours): windows and pauses that ended
 before the purge disappear, so addresses and user ids do not outlive their limit window. Pass-through keys are

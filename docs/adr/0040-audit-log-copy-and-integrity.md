@@ -34,6 +34,9 @@ stands without a second system.
 ## Consequences
 
 - With the setting off (the default) there is one copy, as before.
+- The lines carry no sequence number: the copy alone cannot show that a line is missing.
+- A local `admin` command writes the lines of its rows to its own terminal's standard error, not to the collector of the
+  running service. Those rows are in the copy only if the operator captures that output.
 - The copy is as protected as the system that receives it. A line lost between the process and that system is not
   noticed by the server.
 - The operator of the host can still turn the setting off or stop the collection; the copy is not evidence against the

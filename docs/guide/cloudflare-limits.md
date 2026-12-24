@@ -28,8 +28,9 @@ writes roughly 15 rows, so the allowance is around 6,000 calls a day before D1 r
 
 Security events cost little. An anonymous refusal (`Host`, `Origin`) and the `authenticated` log line write nothing to
 D1. A refused role, CSRF token or admin token of a known person costs 2 queries and about 7 rows written, at most once a
-minute per person and kind (repeats within an isolate cost nothing). An OAuth token refresh writes one audit row, about 5
-rows. These figures were measured on the local D1 of the test runtime. `MB_AUDIT_LOG` adds log lines, no D1 work.
+minute per person and kind. A repeat within one isolate costs nothing; another isolate's first repeat costs one query, the
+upsert of the counter. An OAuth token refresh costs one such upsert and, at most once per device and hour, an audit row,
+about 5 rows. These figures were measured on the local D1 of the test runtime. `MB_AUDIT_LOG` adds log lines, no D1 work.
 
 A grant with a [quota](self-hosting.md#quotas) costs one more query per call and about two more rows written. The budgets
 above already allow for that query.

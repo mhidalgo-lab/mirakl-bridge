@@ -528,11 +528,24 @@ The server helps when a proxy gets this wrong: with `MB_PUBLIC_URL` on https, a 
 `/healthz`, and the log says so once a minute ([ADR-0038](../adr/0038-plain-http-behind-a-trusted-proxy.md)). Without the
 header, or without `MB_TRUSTED_PROXIES`, the server cannot tell and serves the request. So set both.
 
-**If clients use https and still get that error**, the proxy reports its own connection instead of the client's. This
-happens behind a second TLS proxy or a load balancer that reaches your nginx over http: there `$scheme` is `http`. Pass
-the outer proxy's header on (`proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;`, only if nothing but that
-outer proxy can reach nginx), or send none (`proxy_set_header X-Forwarded-Proto "";`). In Caddy, list the outer proxy in
-the `trusted_proxies` server option.
+**Check this before you upgrade, and if clients use https and still get that error.** The error then means that some hop
+reports its own connection instead of the client's. Known cases:
+
+| Setup | What the server receives | Fix |
+|---|---|---|
+| Traefik behind a load balancer that ends TLS and reaches it over http | `http`: Traefik drops the header of a sender it does not trust | list the load balancer in the entry point's `forwardedHeaders.trustedIPs` |
+| nginx with `X-Forwarded-Proto $scheme` behind another TLS proxy, a load balancer or `cloudflared` over http | `http` | `proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;`, only if nothing but that outer hop can reach nginx |
+| Caddy without `trusted_proxies` behind another proxy, a load balancer or `cloudflared` over http | `http`: Caddy ignores the header of a sender it does not trust | list the outer hop in the `trusted_proxies` server option |
+| A chain where each hop appends its own value | `https, http`: `http` anywhere counts | let the hop that ends TLS set the header and the others pass it on unchanged |
+
+A proxy that can do neither may send no header (nginx: `proxy_set_header X-Forwarded-Proto "";`): the server then serves
+the request and no longer checks.
+
+**If the error was right, a token crossed the network in clear.** The server refuses before it reads the token, so its
+own log cannot say which one. Look in the proxy's access log for the requests that came over http: the time, the client
+address and the path (`/w/<workspace>/mcp`). Find whose assistant runs at that address and fix its URL to https, then
+revoke that person's token (`mirakl-bridge admin token list --workspace <slug>`, `mirakl-bridge admin token revoke <id>`)
+and issue a new one. If you cannot tell whose it was, revoke every token of the workspace.
 
 ### The link from the proxy to the server
 
@@ -541,6 +554,9 @@ private container network of that host). If the proxy runs on another machine, t
 (WireGuard, IPsec, a mesh with mutual TLS); a private network alone is not enough. Never publish the listener's port.
 
 ### Proxy examples
+
+Both examples assume that the proxy itself ends TLS, with nothing that ends it in front. For other setups see
+[plain http](#plain-http).
 
 A reverse proxy needs: TLS as above, forwarding to the listener with `Host` preserved, response buffering off for
 `/w/*/mcp` (answers can be server-sent event streams), a request timeout of at least 120 s (the server's own limit), and a
@@ -618,7 +634,7 @@ http://mirakl-bridge.example.com {
 ```
 
 Both forward from the same host, so the server sees them on loopback: set `MB_TRUSTED_PROXIES=127.0.0.1` (or `::1`, or
-the proxy's address as the server sees it, for example the gateway of a container network).
+the proxy's exact address as the server sees it, for example the gateway of a container network).
 
 **Client addresses behind a proxy (`MB_TRUSTED_PROXIES`).** The server limits repeated authentication failures per
 client address. By default that address is the connection's, and `X-Forwarded-For` (a header the caller could forge) is
@@ -628,8 +644,11 @@ anyone would block everyone. So the server does **not** block on an address that
 it which proxies to believe:
 
 ```sh
-export MB_TRUSTED_PROXIES=127.0.0.1,172.16.0.0/12,fd00::/8   # IPs or CIDR ranges of YOUR reverse proxies, IPv4 or IPv6
+export MB_TRUSTED_PROXIES=127.0.0.1,::1   # the exact addresses of YOUR reverse proxy
 ```
+
+Name the proxy's own address. The setting takes CIDR ranges too, but everything in a listed range is believed: a whole
+private range lets any machine or container in it choose the client address it reports.
 
 When a connection comes from one of those addresses, the client is the first address of `X-Forwarded-For`, read from the
 right, that is not itself a trusted proxy. A header on a connection from any other address is ignored, so a caller
@@ -686,7 +705,9 @@ default) unless you want the server indexed: the path then answers like any unkn
 
 ## 13. Audit
 
-Every tool call, every refused sign-in, every limit refusal, every refused role check or CSRF token and every change made through the admin API leaves one row:
+Every tool call and every change made through the admin API leaves a row. So do refusals, but throttled ones: a refused
+sign-in or limit, and a refused role check or CSRF token of a signed-in person (at most one row per person, action and
+minute; a wrong CSRF token on the first-owner form leaves none). A row says
 who (user and token ids), what (tool or admin action, target id), when, the outcome (`ok`, `error`, `refused`), the error
 code, how many upstream requests it made and how long it took. **Never** an argument value, a response, a key, a token or
 a client address ([logging inventory](../security/logging.md)). Admin changes are written in the same transaction as
@@ -694,11 +715,13 @@ the change: if the audit row cannot be written, the change is not made.
 
 The table is on the server's machine and whoever can write the database can change it. Set `MB_AUDIT_LOG=true` to have
 every row written to standard error too, as one JSON line with `"msg":"audit"`, whatever `MB_LOG_LEVEL` says, and let your
-log system keep that second copy ([ADR-0040](../adr/0040-audit-log-copy-and-integrity.md)). The local `admin` commands
-write their rows' lines to their own standard error.
+log system keep that second copy ([ADR-0040](../adr/0040-audit-log-copy-and-integrity.md)). The lines carry no sequence
+number, so a gap in the copy does not show by itself. A local `admin` command prints the lines of its rows to its own
+terminal, not to the service's log collector: capture that output too if the copy must be complete.
 
-A refusal also leaves a `warn` line in the process log: a wrong `Host` or `Origin` (at most one a minute, nothing of the
-request), and a refused role, CSRF token or admin token of a known person (one a minute per person, with a row).
+A refusal also leaves a `warn` line in the process log: a wrong `Host` or `Origin` (nothing of the request), and a
+refused role, CSRF token or admin token of a known person. A repeated line is written once a minute, and the next one
+says in `suppressed` how many were held back.
 
 <!-- check-guide -->
 ```sh

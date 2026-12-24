@@ -340,9 +340,9 @@ risk. N/A: the reason is given. A path is evidence of where to look, not a proof
 | V16.2.3 | 2 | Logs go only to documented sinks | Met | `docs/security/logging.md` |
 | V16.2.4 | 2 | Common log format | Met | JSON lines: `packages/core/src/logger.ts` |
 | V16.2.5 | 2 | Sensitive data is logged by its protection level | Met | Redaction, `Secret`, argument names only: `packages/core/src/redact.ts`, `docs/security/logging.md` |
-| V16.3.1 | 2 | Authentication successes and failures are logged | Met | Sign-ins, token refreshes (audit rows), refusals, admin requests, tool calls, and an `authenticated` line for MCP use that calls no tool: `packages/http-app/src/mcp.ts`, `packages/http-app/src/oauth/token.ts`, `docs/security/logging.md` |
+| V16.3.1 | 2 | Authentication successes and failures are logged | Met | Sign-ins, token refreshes (a row per device and hour), refusals, admin requests, tool calls, and an `authenticated` line for MCP use that calls no tool: `packages/http-app/src/mcp.ts`, `packages/http-app/src/oauth/token.ts`, `docs/security/logging.md` |
 | V16.3.2 | 2 | Failed authorization is logged | Met | MCP and admin changes leave rows; a refused panel role, admin read or admin token of a known person leaves a line and a throttled row: `packages/http-app/src/security-log.ts`, `docs/security/logging.md` |
-| V16.3.3 | 2 | Attempts to bypass controls are logged | Met | Limits, grants, CSRF tokens, `Host`, `Origin` and reported plain http leave a log line (a known person also a row): `packages/http-app/src/security-log.ts`, `packages/http-app/src/app.ts` |
+| V16.3.3 | 2 | Attempts to bypass controls are logged | Met | Limits, grants, CSRF tokens, `Host`, `Origin` and reported plain http leave a log line (a known person also a row): `packages/http-app/src/security-log.ts`, `packages/http-app/src/app.ts`, `apps/worker/src/index.ts` |
 | V16.3.4 | 2 | Unexpected errors and control failures are logged | Met | `packages/core/src/logger.ts`, `packages/http-app/src/mcp.ts` |
 | V16.4.1 | 2 | Log injection is prevented | Met | `JSON.stringify` per line: `packages/core/src/logger.ts` |
 | V16.4.2 | 2 | Logs are protected from reading and modification | Partly | Role-gated reads; `MB_AUDIT_LOG` puts a copy off the database (off by default). The table is not tamper-evident: accepted risk, ADR-0040 |
