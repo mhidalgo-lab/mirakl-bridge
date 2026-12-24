@@ -3,17 +3,16 @@
 Answers to every criterion of the passing level of the OpenSSF Best Practices badge
 (<https://www.bestpractices.dev/en/criteria/0>), for the maintainer to copy into the form. Checked 2026-12-23 against
 the criteria files of `coreinfrastructure/best-practices-badge` (`criteria/criteria.yml`, `config/locales/en.yml`):
-67 criteria. The project is not registered (it needs the maintainer's account), so there is no badge and none is shown
-in the README.
+67 criteria. The project is registered as [project 18681](https://www.bestpractices.dev/projects/18681) and reached the
+passing level on 2026-12-24; the README shows the badge. The entry on that site is the current one.
 
 `R` below is `https://github.com/mhidalgo-lab/mirakl-bridge`, and `B` is `R/blob/main`. A link to a file added by the
 same change works once it is on `main`.
 
 ## Before registering
 
-| Criterion | Level | What is missing | Who |
-|---|---|---|---|
-| `know_secure_design`, `know_common_errors` | MUST | A statement about the maintainer: only the maintainer can attest it. | Owner |
+`know_secure_design` and `know_common_errors` are statements about the maintainer, who attested both in the form on
+2026-12-24.
 
 Private vulnerability reporting was off when this was first checked. The owner turned it on the same day
 (`gh api repos/mhidalgo-lab/mirakl-bridge/private-vulnerability-reporting` answered `{"enabled":true}`).
@@ -53,7 +52,7 @@ it.
 | `version_unique` | Met | `R/releases` |
 | `version_semver` | Met | `B/apps/cli/CHANGELOG.md` |
 | `version_tags` | Met: `vX.Y.Z` | `R/tags` |
-| `release_notes` | Met: written changesets, not the git log | `B/apps/cli/CHANGELOG.md`, `R/releases` |
+| `release_notes` | Met: written changesets, not the git log. The root `CHANGELOG.md` points to them, because the site looks for that file | `B/apps/cli/CHANGELOG.md`, `R/releases` |
 | `release_notes_vulns` | N/A: no release has fixed a vulnerability with a CVE or advisory | `R/security/advisories` |
 
 ## Reporting
@@ -91,8 +90,8 @@ it.
 
 | Criterion | Answer | Evidence |
 |---|---|---|
-| `know_secure_design` | Maintainer to attest. Supporting material: threat model and ADRs | `B/docs/THREAT_MODEL.md`, `B/docs/adr` |
-| `know_common_errors` | Maintainer to attest. Supporting material: ASVS mapping, hostile-text tests | `B/docs/security/asvs-l2.md` |
+| `know_secure_design` | Met, attested by the maintainer. Supporting material: threat model and ADRs | `B/docs/THREAT_MODEL.md`, `B/docs/adr` |
+| `know_common_errors` | Met, attested by the maintainer. Supporting material: ASVS mapping, hostile-text tests | `B/docs/security/asvs-l2.md` |
 | `crypto_published` | Met: TLS, AES-256-GCM, SHA-256, HMAC, PBKDF2, RS/ES signatures | `B/docs/security/cryptography.md` |
 | `crypto_call` | Met: Web Crypto and `jose`; nothing re-implemented | `B/docs/security/cryptography.md` |
 | `crypto_floss` | Met | `B/docs/security/cryptography.md` |
@@ -116,7 +115,7 @@ it.
 | `static_analysis_common_vulnerabilities` | Met: CodeQL | `B/.github/workflows/security.yml` |
 | `static_analysis_fixed` | Met: no open code scanning alert on 2026-12-23 | `R/security/code-scanning` |
 | `static_analysis_often` | Met: every push and pull request, and weekly | `B/.github/workflows/security.yml` |
-| `dynamic_analysis` | Met: fast-check property tests run in every CI run. A ZAP baseline workflow exists and had no run on 2026-12-23 | `B/packages/auth/test/seal.test.ts`, `B/packages/core/test/paging.test.ts`, `B/.github/workflows/dast.yml` |
+| `dynamic_analysis` | Met: fast-check property tests run in every CI run. A ZAP baseline scan runs weekly and on each release | `B/packages/auth/test/seal.test.ts`, `B/packages/core/test/paging.test.ts`, `B/.github/workflows/dast.yml` |
 | `dynamic_analysis_unsafe` | N/A: no memory-unsafe language | `B/package.json` |
 | `dynamic_analysis_enable_assertions` | Met: tests run with their assertions and input schemas on | `B/vitest.config.ts` |
-| `dynamic_analysis_fixed` | Met: no confirmed finding is open. Check the ZAP runs before answering | `R/actions/workflows/dast.yml` |
+| `dynamic_analysis_fixed` | Met: no finding is open; the ZAP scan of 2026-12-23 reported 0 failures and 0 warnings | `R/actions/workflows/dast.yml` |
