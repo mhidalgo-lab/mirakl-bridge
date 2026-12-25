@@ -131,6 +131,7 @@ export class WorstCaseMirakl {
       return json({ shops: found, total_count: ids === undefined ? MORE_TOTAL : found.length });
     }
     if (path === '/orders') {
+      const first = Number(q.get('offset') ?? 0);
       const template = ORDERS[0] as Record<string, unknown>;
       const ids = asked('order_ids');
       const commercial = asked('commercial_ids');
@@ -139,8 +140,8 @@ export class WorstCaseMirakl {
       const found = rows(
         (i) => ({
           ...template,
-          order_id: ids?.[0] ?? `ORD-${5000 + i}-A`,
-          commercial_id: commercial?.[0] ?? `ORD-${5000 + i}`,
+          order_id: ids?.[0] ?? `ORD-${5000 + first + i}-A`,
+          commercial_id: commercial?.[0] ?? `ORD-${5000 + first + i}`,
           shop_id: shops?.[i % shops.length] ?? worstShopId(i % PAGE_ROWS),
           shop_name: worstShopName(i),
           order_state: states[i % states.length],

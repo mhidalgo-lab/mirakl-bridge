@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { DEFAULT_LIMITS, HARD_LIMITS, type ToolContext } from '../context.ts';
 import { ErrorCode, MbError } from '../errors.ts';
+import { fullDateTime } from '../mirakl/client.ts';
 import type { Connection, Role } from '../mirakl/connection.ts';
 import { ORDER_STATES } from '../mirakl/normalize.ts';
 
@@ -104,10 +105,22 @@ export function normaliseDateTime(value: string): string {
   return ZONE_LESS_RE.test(value) ? `${value}Z` : value;
 }
 
+/** Whether a value in the right format is a date that exists: no month 13, no 30 February, no 25:00. */
+function isRealDateTime(value: string): boolean {
+  if (!DATETIME_RE.test(value)) return true; // the format check reports it
+  const day = value.slice(0, 10);
+  const t = Date.parse(`${day}T00:00:00Z`);
+  // Some engines roll 30 February over to March: the day must come back unchanged.
+  if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== day) return false;
+  return !Number.isNaN(Date.parse(fullDateTime(value)));
+}
+const NOT_A_DATE = 'not a valid date: no such day or time (ISO 8601, e.g. 2026-01-31T00:00:00Z)';
+
 export const dateTimeArg = (what: string): z.ZodOptional<z.ZodString> =>
   z
     .string()
     .regex(DATETIME_RE, 'an ISO 8601 date or date-time, e.g. 2026-01-31T00:00:00Z')
+    .refine(isRealDateTime, NOT_A_DATE)
     .overwrite(normaliseDateTime)
     .optional()
     .describe(`${what}, ISO 8601, e.g. 2026-01-31.`);
@@ -117,6 +130,7 @@ export const requiredDateTimeArg = (what: string): z.ZodString =>
   z
     .string()
     .regex(DATETIME_RE, 'an ISO 8601 date or date-time, e.g. 2026-01-31T00:00:00Z')
+    .refine(isRealDateTime, NOT_A_DATE)
     .overwrite(normaliseDateTime)
     .describe(`${what}, ISO 8601, e.g. 2026-01-31.`);
 
@@ -126,7 +140,7 @@ export const endOfDay = (v: string | undefined): string | undefined =>
 
 /**
  * Refuses a `<field>_from` / `<field>_to` range that ends before it starts, before any request. A `_to` without a time
- * counts as the whole day, so a range inside one day passes. A value that is no real date is left to Mirakl.
+ * counts as the whole day, so a range inside one day passes.
  */
 export function refuseReversedRanges(
   args: Readonly<Record<string, unknown>>,
@@ -185,7 +199,7 @@ export const cursorArg: z.ZodOptional<z.ZodString> = z
   .string()
   .max(1024)
   .optional()
-  .describe('nextCursor from the previous page.');
+  .describe('nextCursor from the previous page; same limit.');
 
 export const formatArg: z.ZodDefault<z.ZodEnum<{ auto: 'auto'; table: 'table'; csv: 'csv'; json: 'json' }>> =
   z.enum(['auto', 'table', 'csv', 'json']).default('auto').describe('Data block format, e.g. csv.');
@@ -325,6 +339,16 @@ export function singleShopQuery(
   if (shopAllowlist(conn) === undefined)
     return shopIds?.length === 1 ? { shop_id: shopIds[0] as number } : {};
   return shopIds?.length === 1 ? { shop_id: shopIds[0] as number } : undefined;
+}
+
+/** PRI02 answers an operator only for one named shop: refused here, before a request that Mirakl would reject. */
+export function requirePriceImportShop(conn: Connection, shopId: number | undefined, hint: string): void {
+  if (conn.role === 'operator' && shopId === undefined)
+    throw new MbError(
+      ErrorCode.InputInvalid,
+      'Price imports need a shop with an operator credential: Mirakl lists them for one shop at a time.',
+      { hint },
+    );
 }
 
 /** The coverage detail of a part skipped by `singleShopQuery`. Ours, no upstream text. */

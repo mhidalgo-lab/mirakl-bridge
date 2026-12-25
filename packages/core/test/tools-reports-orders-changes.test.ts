@@ -50,6 +50,79 @@ describe('report_orders_at_risk', () => {
     });
   });
 
+  describe('with more SHIPPING orders than one page', () => {
+    /** `n` SHIPPING orders, oldest first as Mirakl lists them: all late, but the newest, due in 10 hours. */
+    const backlog = (n: number, options: { failTail?: boolean } = {}) => {
+      const orders = Array.from({ length: n }, (_, i) => ({
+        order_id: `ORD-9${String(i).padStart(4, '0')}-A`,
+        shop_id: 2001,
+        order_state: 'SHIPPING',
+        created_date: '2026-10-01T00:00:00Z',
+        shipping_deadline: new Date(NOW + (i === n - 1 ? 10 : -48) * 3_600_000).toISOString(),
+      }));
+      const fake = new FakeMirakl();
+      const offsets: number[] = [];
+      const fetch = (async (input: string, init?: RequestInit) => {
+        const url = new URL(input);
+        if (url.searchParams.get('order_state_codes') !== 'SHIPPING') return fake.fetch(input, init);
+        const offset = Number(url.searchParams.get('offset'));
+        offsets.push(offset);
+        const failed = options.failTail === true && offset > 0;
+        return new Response(
+          JSON.stringify(
+            failed ? { status: 403 } : { orders: orders.slice(offset, offset + 100), total_count: n },
+          ),
+          { status: failed ? 403 : 200, headers: { 'content-type': 'application/json' } },
+        );
+      }) as typeof fake.fetch;
+      return { fake, fetch, offsets };
+    };
+    const count = (r: CallResult, reason: string) =>
+      ((r.structured?.['counts'] ?? []) as Array<Record<string, unknown>>).find(
+        (c) => c['reason'] === reason,
+      );
+
+    it('finds an order due soon behind a backlog of late ones', async () => {
+      const b = backlog(350);
+      const t = await connect(b.fake, undefined, { now: NOW, fetch: b.fetch });
+      const r = await t.call('report_orders_at_risk', { limit: 1 });
+      expect(r.isError, r.text).toBe(false);
+      expect(b.offsets).toEqual([0, 250]);
+      expect(count(r, 'DUE_SOON')).toMatchObject({ orders: 1, exact: false });
+      expect(count(r, 'LATE_SHIPPING')).toMatchObject({ orders: 199, exact: false });
+      expect(status(r, 'shipping deadlines')).toBe('partial');
+      expect(r.text).toContain('DUE_SOON at least 1');
+      expect(r.text).toContain('does not mean that none is');
+    });
+
+    it('reads up to two pages in full, each order once', async () => {
+      const b = backlog(150);
+      const t = await connect(b.fake, undefined, { now: NOW, fetch: b.fetch });
+      const r = await t.call('report_orders_at_risk');
+      expect(b.offsets).toEqual([0, 100]);
+      expect(count(r, 'DUE_SOON')).toMatchObject({ orders: 1, exact: true });
+      expect(count(r, 'LATE_SHIPPING')).toMatchObject({ orders: 149, exact: true });
+      expect(status(r, 'shipping deadlines')).toBe('read');
+    });
+
+    it('keeps the first page and says so when the newest cannot be read', async () => {
+      const refused = backlog(350, { failTail: true });
+      const a = await connect(refused.fake, undefined, { now: NOW, fetch: refused.fetch });
+      const spent = backlog(350);
+      const c = await connect(spent.fake, undefined, {
+        now: NOW,
+        fetch: spent.fetch,
+        limits: { callBudget: 4 },
+      });
+      for (const t of [a, c]) {
+        const r = await t.call('report_orders_at_risk');
+        expect(r.isError, r.text).toBe(false);
+        expect(count(r, 'LATE_SHIPPING')).toMatchObject({ orders: 100, exact: false });
+        expect(r.text).toContain('the newest were not read');
+      }
+    });
+  });
+
   it('pages detail with a cursor bound to the question', async () => {
     const t = await connect(new FakeMirakl(), undefined, { now: NOW });
     const first = await t.call('report_orders_at_risk', { limit: 2 });

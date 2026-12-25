@@ -59,9 +59,13 @@ const SCENARIOS: readonly Scenario[] = [
     name: 'orders at risk',
     tool: 'report_orders_at_risk',
     args: { limit: 100 },
-    requests: 4,
-    depth: [4, 2],
-    says: [/At least /, /Read 100 of 500 order\(s\)/, /more rows on the next page/],
+    requests: 5,
+    depth: [5, 3],
+    says: [
+      /At least /,
+      /Read the oldest 100 and the newest 100 of 500 order\(s\)/,
+      /more rows on the next page/,
+    ],
   },
   {
     name: 'import triage',

@@ -27,6 +27,7 @@ import {
   where,
 } from '../common.ts';
 import { checkTarget, fetchOrders, fetchShipments } from '../orders/fetch.ts';
+import { DUE_SOON_HOURS } from '../reports/orders-at-risk.ts';
 
 export type CheckStatus = 'pass' | 'attention' | 'fail' | 'unknown' | 'info';
 
@@ -146,7 +147,8 @@ export function checkOrder(
     else
       add(
         'shipping deadline',
-        'pass',
+        // The same line as DUE_SOON in report_orders_at_risk, so the two tools agree on an order.
+        deadline - now <= DUE_SOON_HOURS * 3_600_000 ? 'attention' : 'pass',
         `Waiting for the seller to ship; ${Math.floor((deadline - now) / 3_600_000)} hour(s) left before the deadline.`,
       );
   }

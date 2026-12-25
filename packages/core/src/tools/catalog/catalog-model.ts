@@ -51,6 +51,12 @@ export const listHierarchies: ToolDefinition = defineTool({
     const rows = all.filter((r) => matches(r, ['code', 'label'], args.contains));
     return shapeResult(ctx, {
       summary: `${rows.length}${rows.length === all.length ? '' : ` of ${all.length}`} hierarch${rows.length === 1 ? 'y' : 'ies'} on ${where(conn)}.`,
+      notes:
+        all.length === 0 && args.hierarchy !== undefined
+          ? [
+              'Mirakl returned nothing for this hierarchy code: check it with list_hierarchies (no arguments).',
+            ]
+          : [],
       format: args.format,
       blocks: [{ source: 'hierarchies', rows, columns: ['code', 'label', 'level', 'parent_code'] }],
       structured: { connection: conn.name, items: rows },
@@ -100,6 +106,12 @@ export const listProductAttributes: ToolDefinition = defineTool({
     const required = rows.filter((r) => r.required === true || r.requirement_level === 'REQUIRED').length;
     return shapeResult(ctx, {
       summary: `${rows.length}${rows.length === all.length ? '' : ` of ${all.length}`} attribute(s), ${required} required, on ${where(conn)}.`,
+      notes:
+        all.length === 0 && args.hierarchy !== undefined
+          ? [
+              'Mirakl returned nothing for this hierarchy code: check it with list_hierarchies (no arguments).',
+            ]
+          : [],
       format: args.format,
       blocks: [
         {

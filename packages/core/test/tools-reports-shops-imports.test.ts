@@ -153,7 +153,7 @@ describe('report_import_triage', () => {
   it('reads prices on request and caps the reports it reads', async () => {
     const fake = new FakeMirakl();
     const t = await connect(fake);
-    const r = await t.call('report_import_triage', { kind: 'prices' });
+    const r = await t.call('report_import_triage', { kind: 'prices', shop_id: 2002 });
     expect(r.isError, r.text).toBe(false);
     expect(items(r).map((i) => i['import_id'])).toEqual(['pri-7002']);
     expect(fake.apiRequests.some((q) => q.path.includes('/pricing/imports/pri-7002/error_report'))).toBe(
@@ -167,11 +167,24 @@ describe('report_import_triage', () => {
     expect(capped.fake.apiRequests.filter((q) => q.path.includes('error_report')).length).toBe(1);
   });
 
+  it('refuses prices for an operator without a shop, before any request', async () => {
+    const t = await connect(new FakeMirakl());
+    const r = await t.call('report_import_triage', { kind: 'prices' });
+    expect(r.text).toMatch(/^MB_INPUT_INVALID/);
+    expect(r.text).toContain('shop_id');
+    expect(t.fake.requests).toEqual([]);
+  });
+
   it('stays within its declared cost', async () => {
     const cost = CORE_TOOLS.find((x) => x.name === 'report_import_triage')?.cost ?? 0;
     // Two import lists and five error reports.
     expect(cost).toBe(7);
-    for (const args of [{}, { limit: 5 }, { kind: 'prices', limit: 5 }, { kind: 'offers', limit: 5 }]) {
+    for (const args of [
+      {},
+      { limit: 5 },
+      { kind: 'prices', shop_id: 2002, limit: 5 },
+      { kind: 'offers', limit: 5 },
+    ]) {
       const fake = new FakeMirakl();
       const t = await connect(fake);
       const r = await t.call('report_import_triage', args);

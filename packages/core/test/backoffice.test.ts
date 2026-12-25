@@ -92,7 +92,7 @@ describe('back-office links in results', () => {
       ['search_orders', { limit: 100 }],
       ['list_offers', { connection: 'seller' }],
       ['list_shops', {}],
-      ['get_import_status', { kind: 'prices', import_id: 'pri-7002' }],
+      ['get_import_status', { kind: 'prices', import_id: 'pri-7002', shop_id: 2002 }],
     ] as const) {
       const off = await (await connect(new FakeMirakl(), plain())).call(name, args);
       const on = await (await connect(new FakeMirakl(), linked())).call(name, args);

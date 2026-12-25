@@ -15,6 +15,7 @@ import {
   connectionArg,
   cursorArg,
   dateTimeArg,
+  endOfDay,
   formatArg,
   notEnabledNote,
   refuseReversedRanges,
@@ -36,9 +37,9 @@ const input = z.object({
     .optional()
     .describe('Return state codes, e.g. ["WAITING_ACCEPTANCE", "IN_PROGRESS"].'),
   created_from: dateTimeArg('Created on or after'),
-  created_to: dateTimeArg('Created before'),
+  created_to: dateTimeArg('Created before (a date alone covers that whole day, UTC)'),
   updated_from: dateTimeArg('Last updated on or after'),
-  updated_to: dateTimeArg('Last updated before'),
+  updated_to: dateTimeArg('Last updated before (a date alone covers that whole day, UTC)'),
   cursor: cursorArg,
   format: formatArg,
 });
@@ -67,9 +68,9 @@ export const listReturns: ToolDefinition = defineTool({
       order_commercial_id: args.commercial_id === undefined ? undefined : [args.commercial_id],
       return_state: args.states,
       return_creation_date_from: args.created_from,
-      return_creation_date_to: args.created_to,
+      return_creation_date_to: endOfDay(args.created_to),
       return_last_updated_from: args.updated_from,
-      return_last_updated_to: args.updated_to,
+      return_last_updated_to: endOfDay(args.updated_to),
       page_token: typeof page.page === 'string' ? page.page : undefined,
     });
     // A cursor may point inside a page: an answer that could not show all of it goes on there.

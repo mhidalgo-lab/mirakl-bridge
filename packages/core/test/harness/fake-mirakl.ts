@@ -673,6 +673,12 @@ export class FakeMirakl {
         if (ids !== undefined && type === null)
           return json({ status: 400, message: 'entity_type is required with entity_id' }, 400);
         const since = q.get('updated_since');
+        // Observed: M11 refuses a date alone, a time without seconds and an offset without a colon.
+        if (
+          since !== null &&
+          !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(since)
+        )
+          return json({ status: 400, message: 'Invalid field format: updated_since' }, 400);
         const withMessages = q.get('with_messages') === 'true';
         const rows = this.#poison(this.#threads)
           .filter(
@@ -728,6 +734,9 @@ export class FakeMirakl {
         const status = q.get('status');
         const ids = q.getAll('import_id');
         const shop = q.get('shop_id');
+        // Observed: PRI02 answers an operator only for one named shop.
+        if (operator && shop === null)
+          return json({ status: 400, message: "Param 'shop_id' is required" }, 400);
         const rows = this.#poison(PRICE_IMPORTS).filter(
           (i) =>
             ownShop(i['shop_id']) &&

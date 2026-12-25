@@ -11,6 +11,7 @@ import {
   connectionArg,
   cursorArg,
   dateTimeArg,
+  endOfDay,
   formatArg,
   grantedRowsNote,
   keepGrantedRows,
@@ -36,9 +37,9 @@ const input = z.object({
   product_skus: productSkusArg,
   states: orderStatesArg,
   created_from: dateTimeArg('Created on or after'),
-  created_to: dateTimeArg('Created before'),
+  created_to: dateTimeArg('Created before (a date alone covers that whole day, UTC)'),
   updated_from: dateTimeArg('Last updated on or after'),
-  updated_to: dateTimeArg('Last updated before'),
+  updated_to: dateTimeArg('Last updated before (a date alone covers that whole day, UTC)'),
   has_incident: z
     .boolean()
     .optional()
@@ -77,9 +78,9 @@ export const searchOrders: ToolDefinition = defineTool({
         product_skus: args.product_skus,
         order_state_codes: args.states,
         start_date: args.created_from,
-        end_date: args.created_to,
+        end_date: endOfDay(args.created_to),
         start_update_date: args.updated_from,
-        end_update_date: args.updated_to,
+        end_update_date: endOfDay(args.updated_to),
         has_incident: args.has_incident,
         max: page.size,
         offset,

@@ -48,7 +48,6 @@ const PAGED: readonly (readonly [tool: string, args: Record<string, unknown>])[]
   ['list_threads', {}],
   ['list_threads', { needs_reply: true }],
   ['list_product_imports', { kind: 'offers' }],
-  ['list_product_imports', { kind: 'prices' }],
   ['report_orders_at_risk', { limit: 3 }],
   ['report_what_changed', { updated_from: RECENT, limit: 4 }],
 ];

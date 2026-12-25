@@ -42,7 +42,9 @@ import {
   IMPORT_ID_RE,
   importIdArg,
   keepGrantedRows,
+  narrowSingleShop,
   operatorOnly,
+  requirePriceImportShop,
   resolveConnection,
   shopIdArg,
   shopNameArg,
@@ -125,7 +127,9 @@ export const listProductImports: ToolDefinition = defineTool({
       .regex(/^[A-Z_]{3,40}$/, 'a status code in capitals, e.g. FAILED')
       .optional()
       .describe('Only imports in this status, e.g. FAILED or COMPLETE.'),
-    shop_id: shopIdArg.describe('Only imports of this shop id, e.g. 2001. Operator only.'),
+    shop_id: shopIdArg.describe(
+      'Only imports of this shop id, e.g. 2001. Operator only; kind prices needs it (or shop_name).',
+    ),
     shop_name: shopNameArg,
     updated_from: dateTimeArg('Imports changed on or after'),
     cursor: cursorArg,
@@ -147,6 +151,8 @@ export const listProductImports: ToolDefinition = defineTool({
     if (shops.kind === 'ambiguous') return shops.output;
     const shopId = shops.ids?.[0];
     const kind: ListKind = args.kind;
+    if (kind === 'prices')
+      requirePriceImportShop(conn, shopId, 'Pass shop_id or shop_name; list_shops finds them.');
     const label = kind === 'products' ? 'product' : kind === 'offers' ? 'offer' : 'price';
     const notes: string[] = [...shops.notes];
     let rows: Array<Record<string, unknown>> = [];
@@ -318,6 +324,9 @@ export const getImportStatus: ToolDefinition = defineTool({
     connection: connectionArg,
     kind: z.enum(IMPORT_KIND_NAMES).describe('What was imported.'),
     import_id: importIdArg,
+    shop_id: shopIdArg.describe(
+      'Shop that sent the file, e.g. 2001. Only for kind prices, where an operator needs it.',
+    ),
     include_error_report: z
       .boolean()
       .default(true)
@@ -326,6 +335,7 @@ export const getImportStatus: ToolDefinition = defineTool({
   async handler(args, ctx) {
     const kind: ImportKind = IMPORT_KINDS[args.kind];
     const conn = resolveConnection(ctx, args, kind.roles);
+    operatorOnly(conn, args, ['shop_id']);
     // Ids: text for prices and stocks, numbers for the rest. A number is a valid text id; a text id for a numeric
     // kind is refused unless it is all digits.
     let importId: string | number = args.import_id;
@@ -343,11 +353,18 @@ export const getImportStatus: ToolDefinition = defineTool({
     }
     if (typeof importId === 'string' && !IMPORT_ID_RE.test(importId))
       throw new MbError(ErrorCode.InputInvalid, 'The import id is not valid.');
+    if (args.shop_id !== undefined && args.kind !== 'prices')
+      throw new MbError(ErrorCode.InputInvalid, 'shop_id only applies to kind prices.', {
+        hint: 'Leave shop_id out: the import id is enough for this kind.',
+      });
+    const priceShop = args.kind === 'prices' ? narrowSingleShop(conn, args.shop_id) : undefined;
+    if (args.kind === 'prices')
+      requirePriceImportShop(conn, priceShop, 'Pass shop_id, the shop that sent the file.');
     let status: Record<string, unknown>;
     try {
       if (kind.statusFromList === true) {
         const { data } = await callMirakl(ctx, conn, kind.status, {
-          query: { import_id: [String(importId)] },
+          query: { import_id: [String(importId)], shop_id: priceShop },
         });
         // The list is filtered by id; trust the row only when it carries the id asked for.
         const first = arr(obj(data)['data'])
@@ -428,6 +445,11 @@ export const getImportStatus: ToolDefinition = defineTool({
     } else if (hasReport === undefined && args.include_error_report) {
       notes.push('Mirakl did not say whether an error report exists; none was requested.');
     }
+    const rejected = num(status['lines_in_error']) ?? num(status['transform_lines_in_error']) ?? 0;
+    if (hasReport === false && rejected > 0)
+      notes.push(
+        `Mirakl counts ${rejected} line(s) in error but says this import has no error report, so there was none to read.`,
+      );
     // Only product and offer imports have a link kind; other kinds live elsewhere in a back office.
     const linkKind =
       args.kind === 'products' ? 'product_import' : args.kind === 'offers' ? 'offer_import' : undefined;

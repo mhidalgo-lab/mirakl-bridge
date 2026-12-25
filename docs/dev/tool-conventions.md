@@ -33,8 +33,9 @@ test fails when two descriptions share too many words. Run `pnpm eval:router` af
 - Never an argument that carries a secret, a URL, a path or a raw query string.
 
 - The same concept has the same name and schema in every tool: dates `created_from`/`created_to`/`updated_from`/
-  `updated_to` (`dateTimeArg`), `limit` (`limitArg`, at most `HARD_LIMITS.maxRows`), `cursor`, `format`, `shop_id`
-  for one shop and `shop_ids` for a list, `kind`, `states`. `consistency.test.ts` compares schemas across tools.
+  `updated_to` (`dateTimeArg`; in a list, a `_to` without a time covers its whole day: `endOfDay`), `limit` (`limitArg`,
+  at most `HARD_LIMITS.maxRows`), `cursor`, `format`, `shop_id` for one shop and `shop_ids` for a list, `kind`,
+  `states`. `consistency.test.ts` compares schemas across tools.
 - Seek-paginated Mirakl APIs (returns, threads, offer and price imports, invoices) set their own page size, so those
   tools take `cursor` and no `limit`.
 
@@ -116,7 +117,7 @@ Catalogue imports (hierarchies, attributes, value lists) belong to no shop and s
 | `get_product_offers` | filter | `shop_ids` filter upstream; rows carry `shop_id`. |
 | `get_offer` | check | One offer by id; its `shop_id` is checked after the response. |
 | `list_product_imports` | filter | Upstream filter takes one `shop_id`; rows carry `shop_id`. |
-| `get_import_status` | check | The status row's `shop_id` is checked before the error report is read; imports of hierarchies, attributes and value lists belong to no shop. |
+| `get_import_status` | check | The status row's `shop_id` is checked before the error report is read; price imports are read for one granted shop (`shop_id`); imports of hierarchies, attributes and value lists belong to no shop. |
 | `list_threads` | hidden | Threads carry no shop id or filter. |
 | `get_thread` | check | The thread's SHOP participants must all be granted shops (an assumption to verify, docs/RESEARCH.md). |
 | `list_accounting_documents` | filter | Upstream filter takes one shop; rows carry `shop_id`. Still off unless the connection turns accounting on. |

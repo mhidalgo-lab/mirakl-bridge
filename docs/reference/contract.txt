@@ -1123,6 +1123,7 @@ tool get_import_status field kind value "prices"
 tool get_import_status field kind value "products"
 tool get_import_status field kind value "stocks"
 tool get_import_status field kind value "value_lists"
+tool get_import_status field shop_id type=integer minimum=1 maximum=9007199254740991
 tool get_import_status group=imports kind=read
 tool get_import_status output connection type=string
 tool get_import_status output errorReport type=object

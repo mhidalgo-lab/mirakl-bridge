@@ -69,9 +69,9 @@ describe('fake instance: Phase 6 operations', () => {
     expect(body(offer)['has_error_report']).toBe(true);
     const offerReport = await call(operations.OFFER_IMPORT_ERRORS, { path: { import: 6002 } });
     expect(String(offerReport.data)).toContain('LH-SHADE-01');
-    expect(rows(await call(operations.PRICE_IMPORTS, { query: { status: 'FAILED' } }), 'data')).toHaveLength(
-      1,
-    );
+    expect(
+      rows(await call(operations.PRICE_IMPORTS, { query: { status: 'FAILED', shop_id: 2002 } }), 'data'),
+    ).toHaveLength(1);
     const priceReport = await call(operations.PRICE_IMPORT_ERRORS, { path: { import: 'pri-7002' } });
     expect(String(priceReport.data)).toContain('LH-LAMP-01');
     const stock = await call(operations.STOCK_IMPORT, { path: { import: 'sto-8001' } });

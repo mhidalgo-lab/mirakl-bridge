@@ -52,9 +52,11 @@ export const getProductOffers: ToolDefinition = defineTool({
     operatorOnly(conn, args, ['shop_ids', 'shop_name']);
     const shops = await resolveShopFilter(ctx, conn, args, args, args.format);
     if (shops.kind === 'ambiguous') return shops.output;
+    // A SKU given twice is one product: asked once and counted once.
+    const skus = [...new Set(args.product_skus)];
     const { data } = await callMirakl(ctx, conn, PRODUCT_OFFERS, {
       query: {
-        product_ids: args.product_skus,
+        product_ids: skus,
         channel_codes: args.channel === undefined ? undefined : [args.channel],
         pricing_channel_code: args.channel,
         all_offers: args.all_offers,
@@ -70,8 +72,8 @@ export const getProductOffers: ToolDefinition = defineTool({
     const rows = granted.rows;
     const withOffers = new Set(rows.map((r) => r.product_sku));
     const returned = new Set(products.map((p) => str(p['product_sku'])));
-    const missing = args.product_skus.filter((s) => !returned.has(s)).length;
-    const noOffers = args.product_skus.filter((s) => returned.has(s) && !withOffers.has(s)).length;
+    const missing = skus.filter((s) => !returned.has(s)).length;
+    const noOffers = skus.filter((s) => returned.has(s) && !withOffers.has(s)).length;
     const notes: string[] = [...shops.notes];
     if (granted.dropped > 0) notes.push(grantedRowsNote(granted.dropped));
     if (missing > 0)
@@ -84,7 +86,7 @@ export const getProductOffers: ToolDefinition = defineTool({
         'Only active offers are shown; set all_offers true to include inactive ones with their reasons.',
       );
     return shapeResult(ctx, {
-      summary: `${rows.length} offer(s) for ${withOffers.size} of ${args.product_skus.length} product(s) on ${where(conn)}.`,
+      summary: `${rows.length} offer(s) for ${withOffers.size} of ${skus.length} product(s) on ${where(conn)}.`,
       notes,
       format: args.format,
       blocks: [{ source: 'offers', rows, columns: OFFER_COLUMNS }],

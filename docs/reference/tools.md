@@ -28,7 +28,7 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | [`list_accounting_documents`](#list_accounting_documents) | accounting | operator, seller | filter | 3 |
 | [`report_shop_health`](#report_shop_health) | reports | operator | filter | 8 |
 | [`report_import_triage`](#report_import_triage) | reports | operator, seller | filter | 7 |
-| [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | filter | 4 |
+| [`report_orders_at_risk`](#report_orders_at_risk) | reports | operator, seller | filter | 5 |
 | [`report_what_changed`](#report_what_changed) | reports | operator, seller | filter | 6 |
 | [`confirm_order_shipment`](#confirm_order_shipment) | writes | operator, seller | check | 3 |
 | [`reply_to_thread`](#reply_to_thread) | writes | operator, seller | check | 2 |
@@ -61,12 +61,12 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | `product_skus` | array |  | Product SKUs of the marketplace catalog (not seller offer SKUs), up to 100, e.g. ["PRD-TENT-2P"]. |
 | `states` | array |  | Order states, e.g. ["WAITING_ACCEPTANCE", "SHIPPING"]. |
 | `created_from` | string |  | Created on or after, ISO 8601, e.g. 2026-01-31. |
-| `created_to` | string |  | Created before, ISO 8601, e.g. 2026-01-31. |
+| `created_to` | string |  | Created before (a date alone covers that whole day, UTC), ISO 8601, e.g. 2026-01-31. |
 | `updated_from` | string |  | Last updated on or after, ISO 8601, e.g. 2026-01-31. |
-| `updated_to` | string |  | Last updated before, ISO 8601, e.g. 2026-01-31. |
+| `updated_to` | string |  | Last updated before (a date alone covers that whole day, UTC), ISO 8601, e.g. 2026-01-31. |
 | `has_incident` | boolean |  | true: only orders with an open incident; false: only without. |
 | `limit` | integer |  | Rows per page (1-100), e.g. 50. |
-| `cursor` | string |  | nextCursor from the previous page. |
+| `cursor` | string |  | nextCursor from the previous page; same limit. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
 
 ## get_order
@@ -93,9 +93,9 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | `order_ids` | array |  | Mirakl order ids (up to 100), e.g. ["ORD-1001-A"]. |
 | `states` | array |  | Shipment states, e.g. ["SHIPPING", "SHIPPED"]. |
 | `updated_from` | string |  | Last updated on or after, ISO 8601, e.g. 2026-01-31. |
-| `updated_to` | string |  | Last updated before, ISO 8601, e.g. 2026-01-31. |
+| `updated_to` | string |  | Last updated before (a date alone covers that whole day, UTC), ISO 8601, e.g. 2026-01-31. |
 | `limit` | integer |  | Rows per page (1-100), e.g. 50. |
-| `cursor` | string |  | nextCursor from the previous page. |
+| `cursor` | string |  | nextCursor from the previous page; same limit. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
 
 ## list_returns
@@ -108,10 +108,10 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | `commercial_id` | string |  | Commercial order id: the customer's whole order, split into one Mirakl order per seller, e.g. ORD-1001. |
 | `states` | array |  | Return state codes, e.g. ["WAITING_ACCEPTANCE", "IN_PROGRESS"]. |
 | `created_from` | string |  | Created on or after, ISO 8601, e.g. 2026-01-31. |
-| `created_to` | string |  | Created before, ISO 8601, e.g. 2026-01-31. |
+| `created_to` | string |  | Created before (a date alone covers that whole day, UTC), ISO 8601, e.g. 2026-01-31. |
 | `updated_from` | string |  | Last updated on or after, ISO 8601, e.g. 2026-01-31. |
-| `updated_to` | string |  | Last updated before, ISO 8601, e.g. 2026-01-31. |
-| `cursor` | string |  | nextCursor from the previous page. |
+| `updated_to` | string |  | Last updated before (a date alone covers that whole day, UTC), ISO 8601, e.g. 2026-01-31. |
+| `cursor` | string |  | nextCursor from the previous page; same limit. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
 
 ## diagnose_order
@@ -134,7 +134,7 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | `shop_ids` | array |  | Shop (seller) ids, e.g. [2001]. Operator only. |
 | `updated_from` | string |  | Shops changed on or after, ISO 8601, e.g. 2026-01-31. |
 | `limit` | integer |  | Rows per page (1-100), e.g. 50. |
-| `cursor` | string |  | nextCursor from the previous page. |
+| `cursor` | string |  | nextCursor from the previous page; same limit. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
 
 ## get_shop
@@ -184,7 +184,7 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble" (case and accents ignored). Not with the id. Operator only. |
 | `updated_from` | string |  | Offers changed on or after (operator: required, at most 30 days back), ISO 8601, e.g. 2026-01-31. |
 | `limit` | integer |  | Rows per page (1-100), e.g. 50. |
-| `cursor` | string |  | nextCursor from the previous page. |
+| `cursor` | string |  | nextCursor from the previous page; same limit. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
 
 ## list_hierarchies
@@ -242,10 +242,10 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
 | `kind` | `products` \| `offers` \| `prices` |  | Which imports: products (default), offers or prices. Stock imports: get_import_status. |
 | `status` | string |  | Only imports in this status, e.g. FAILED or COMPLETE. |
-| `shop_id` | integer |  | Only imports of this shop id, e.g. 2001. Operator only. |
+| `shop_id` | integer |  | Only imports of this shop id, e.g. 2001. Operator only; kind prices needs it (or shop_name). |
 | `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble" (case and accents ignored). Not with the id. Operator only. |
 | `updated_from` | string |  | Imports changed on or after, ISO 8601, e.g. 2026-01-31. |
-| `cursor` | string |  | nextCursor from the previous page. |
+| `cursor` | string |  | nextCursor from the previous page; same limit. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
 
 ## get_import_status
@@ -257,6 +257,7 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
 | `kind` | `products` \| `offers` \| `prices` \| `stocks` \| `hierarchies` \| `attributes` \| `value_lists` | yes | What was imported. |
 | `import_id` | object | yes | Import id returned when the file was sent: a number for product and offer imports, a text id such as pri-7002 for prices and stocks. |
+| `shop_id` | integer |  | Shop that sent the file, e.g. 2001. Only for kind prices, where an operator needs it. |
 | `include_error_report` | boolean |  | Also read the error report when the status says there is one. |
 
 ## list_threads
@@ -271,7 +272,7 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | `kind` | `orders` \| `offers` \| `operator` |  | Kind of conversation: orders, offers, or operator (seller-operator). Default: all. |
 | `updated_from` | string |  | Threads with a message on or after, ISO 8601, e.g. 2026-01-31. |
 | `needs_reply` | boolean |  | true: only threads where a shop reply is awaited. Applied to the page Mirakl returned. |
-| `cursor` | string |  | nextCursor from the previous page. |
+| `cursor` | string |  | nextCursor from the previous page; same limit. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
 
 ## get_thread
@@ -293,10 +294,10 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | `shop_id` | integer |  | Only this shop (seller) id, e.g. 2001. Operator only. |
 | `shop_name` | string |  | Shop name instead of an id, e.g. "Pine & Pebble" (case and accents ignored). Not with the id. Operator only. |
 | `created_from` | string |  | Documents created on or after, ISO 8601, e.g. 2026-01-31. |
-| `created_to` | string |  | Documents created on or before (a date alone covers that whole day, up to 23:59:59 UTC), ISO 8601, e.g. 2026-01-31. |
+| `created_to` | string |  | Documents created on or before (a date alone covers that whole day, UTC), ISO 8601, e.g. 2026-01-31. |
 | `kind` | `AUTO_INVOICE` \| `AUTO_INVOICE_V2` \| `MANUAL_INVOICE` \| `MANUAL_CREDIT` |  | Document type, e.g. MANUAL_CREDIT (a credit note). Default: AUTO_INVOICE, Mirakl's own default; there is no "every type" value, so call once per type. |
 | `limit` | integer |  | Rows per page (1-100), e.g. 50. |
-| `cursor` | string |  | nextCursor from the previous page. |
+| `cursor` | string |  | nextCursor from the previous page; same limit. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
 
 ## report_shop_health
@@ -320,21 +321,21 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 |---|---|---|---|
 | `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
 | `kind` | `products` \| `offers` \| `prices` |  | Only this kind of import. Default: products and offers; prices only when asked. |
-| `shop_id` | integer |  | Only this shop. Operator only: seller credentials always read their own shop. |
+| `shop_id` | integer |  | Only this shop. Operator only: seller credentials always read their own shop. Kind prices needs it. |
 | `updated_from` | string |  | Imports changed on or after (default 7 days ago, at most 30), ISO 8601, e.g. 2026-01-31. |
 | `limit` | integer |  | How many of the newest failed imports to read the error report of (1-5). |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
 
 ## report_orders_at_risk
 
-**Report: orders at risk.** Report the at-risk list by reason code, each with who must act: LATE_SHIPPING, DUE_SOON (within 24h), INCIDENT_OPEN, DEBIT_PENDING_LONG, and a long-wait code (over 48h). Operator: marketplace-wide or shop_ids; seller: its own. Counts come from Mirakl totals; a coverage table says what was read. Use diagnose_order for one order. Paged: pass nextCursor back as cursor.
+**Report: orders at risk.** Report the at-risk list by reason code, each with who must act: LATE_SHIPPING, DUE_SOON (within 24h), INCIDENT_OPEN, DEBIT_PENDING_LONG, and a long-wait code (over 48h). Operator: marketplace-wide or shop_ids; seller: its own. Counts come from Mirakl totals; a coverage table says what was read. Use diagnose_order for one order. Paged: pass nextCursor back as cursor. Cold call: up to 5 Mirakl requests.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
 | `shop_ids` | array |  | Only these shops. Operator only. Default: every shop. |
 | `limit` | integer |  | Rows per page (1-100), e.g. 50. |
-| `cursor` | string |  | nextCursor from the previous page. |
+| `cursor` | string |  | nextCursor from the previous page; same limit. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
 
 ## report_what_changed
@@ -348,7 +349,7 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | `updated_from` | string | yes | Changes on or after (required, at most 7 days back), ISO 8601, e.g. 2026-01-31. |
 | `updated_to` | string |  | Changes before (default: now), ISO 8601, e.g. 2026-01-31. |
 | `limit` | integer |  | Rows per page (1-100), e.g. 50. |
-| `cursor` | string |  | nextCursor from the previous page. |
+| `cursor` | string |  | nextCursor from the previous page; same limit. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |
 
 ## confirm_order_shipment

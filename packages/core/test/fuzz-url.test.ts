@@ -4,6 +4,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { buildUrl, definedOperations, MbError, type Operation, type Role } from '../src/index.ts';
+import { fullDateTime } from '../src/mirakl/client.ts';
 import type { ParamType } from '../src/mirakl/operations.ts';
 import { fuzz, fuzzTimeout, hostileText } from './fuzz.ts';
 
@@ -14,12 +15,14 @@ const BASES = [
   'http://127.0.0.1:8080/api',
 ];
 
+const dates = fc.constantFrom('2026-01-31', '2026-01-31T00:00:00Z', '2026-01-31T10:20+02:00');
 const plausible = fc.constantFrom('ORD-1001-A', '2001', '5002', 'a1:b.c_d-e', 'en_GB');
 /** A value each parameter type accepts. */
 const VALID: Readonly<Record<ParamType, fc.Arbitrary<unknown>>> = {
   int: fc.nat(),
   bool: fc.boolean(),
-  datetime: fc.constantFrom('2026-01-31', '2026-01-31T00:00:00Z', '2026-01-31T10:20+02:00'),
+  datetime: dates,
+  instant: dates,
   string: plausible,
   csv: fc.array(plausible, { minLength: 1, maxLength: 3 }),
   multi: fc.array(plausible, { minLength: 1, maxLength: 3 }),
@@ -133,7 +136,9 @@ describe('fuzz: buildUrl over every operation', () => {
                 ? [(given as unknown[]).map(String).join(',')]
                 : spec?.type === 'multi'
                   ? (given as unknown[]).map(String)
-                  : [String(given)];
+                  : spec?.type === 'instant'
+                    ? [fullDateTime(String(given))]
+                    : [String(given)];
             // URLSearchParams replaces a lone surrogate with U+FFFD.
             expect(got.searchParams.getAll(key)).toEqual(
               expected.map((v) => v.replace(/\p{Cs}/gu, '\ufffd')),
