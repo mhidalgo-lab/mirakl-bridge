@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "@mirakl-bridge/core": "workspace:*",
-    "hono": "4.13.27"
+    "hono": "4.13.28"
   },
   "devDependencies": {
     "tsdown": "0.23.8"
