@@ -346,7 +346,7 @@ export function requirePriceImportShop(conn: Connection, shopId: number | undefi
   if (conn.role === 'operator' && shopId === undefined)
     throw new MbError(
       ErrorCode.InputInvalid,
-      'Price imports need a shop with an operator credential: Mirakl lists them for one shop at a time.',
+      'Mirakl lists price imports for one shop at a time, so an operator must name the shop.',
       { hint },
     );
 }

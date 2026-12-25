@@ -84,6 +84,19 @@ describe('clearer answers', () => {
     expect((await t.call(tool, {})).text).not.toContain('nothing for this hierarchy code');
   });
 
+  // The redactor takes the word after "credential:" for a secret: the message must reach the reader whole.
+  it.each([
+    ['list_product_imports', {}],
+    ['report_import_triage', {}],
+    ['get_import_status', { import_id: 'pri-7002' }],
+  ])('%s asks an operator for the shop of price imports in full', async (tool, args) => {
+    const t = await connect();
+    const r = await t.call(tool, { kind: 'prices', ...args });
+    expect(r.text).toContain('Mirakl lists price imports for one shop at a time');
+    expect(r.text).not.toContain('REDACTED');
+    expect(t.fake.requests).toEqual([]);
+  });
+
   it('get_import_status says that rejected lines have no report', async () => {
     const fake = new FakeMirakl();
     const status = (lines_in_error: number) => () =>
