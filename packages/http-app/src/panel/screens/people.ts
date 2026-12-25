@@ -74,6 +74,18 @@ function flashOf(err: ApiError): FlashCode {
   }
 }
 
+/** Which field of the token form a refusal of `createToken` is about, in fixed words. */
+function tokenRefusal(err: ApiError): { email?: string; workspace?: string; name?: string } {
+  if (/^name:/.test(err.message)) return { name: 'Use a label without control or invisible characters.' };
+  if (/has no grant/.test(err.message))
+    return {
+      workspace:
+        'The person has no grant on this workspace. Open the workspace, Grants, "Add a person", then try again.',
+    };
+  if (/is disabled/.test(err.message)) return { email: 'This person is disabled.' };
+  return { workspace: 'Check that the person is enabled and has a grant on this workspace.' };
+}
+
 export function registerPeopleScreens(
   app: Hono<{ Variables: AppVariables }>,
   kit: PanelKit,
@@ -458,12 +470,30 @@ export function registerPeopleScreens(
     return u === undefined ? undefined : { id: u.id, name: u.name, email: u.email };
   };
 
+  /**
+   * The workspaces offered in the token form, by name. A personal workspace is left out unless the form is for the
+   * signed-in person: nobody else may make its tokens. Undefined when they do not fit one page: the slug is typed.
+   */
+  const workspaceChoices = async (
+    forSelf: boolean,
+  ): Promise<{ slug: string; name: string }[] | undefined> => {
+    const page = await storage.workspaces.list({ limit: 100 });
+    if (page.next !== undefined) return undefined;
+    return page.items
+      .filter((w) => forSelf || w.mode !== 'personal')
+      .map((w) => ({ slug: w.slug, name: w.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  };
+
   // An owner picks the person; an admin makes tokens for themself only, so the form fixes the person to them.
   app.get(`${TOKENS}/new`, ...admin, async (c) => {
     const session = c.get('session');
     const person =
       session.role === 'owner' ? await personOf(c.req.query('user')) : await personOf(session.userId);
-    return htmlResponse(tokenCreatePage({ ...frame(c), person, selfOnly: session.role !== 'owner' }));
+    const workspaces = await workspaceChoices(person?.id === session.userId);
+    return htmlResponse(
+      tokenCreatePage({ ...frame(c), person, workspaces, selfOnly: session.role !== 'owner' }),
+    );
   });
 
   app.post(TOKENS, ...change, async (c) => {
@@ -478,9 +508,20 @@ export function registerPeopleScreens(
     const selfOnly = session.role !== 'owner';
     const hidden = selfOnly ? session.userId : text(form['userId'], 64);
     const person = hidden === undefined || hidden === '' ? undefined : await personOf(hidden);
-    const rerender = (message: string, status = 422): Response =>
+    const rerender = async (
+      message: string,
+      errors: NonNullable<Parameters<typeof tokenCreatePage>[0]['errors']> = {},
+      status = 422,
+    ): Promise<Response> =>
       htmlResponse(
-        tokenCreatePage({ ...frame(c, { kind: 'error', text: message }), person, values, selfOnly }),
+        tokenCreatePage({
+          ...frame(c, { kind: 'error', text: message }),
+          person,
+          values,
+          errors,
+          workspaces: await workspaceChoices(person?.id === session.userId),
+          selfOnly,
+        }),
         status,
       );
     const target =
@@ -489,16 +530,23 @@ export function registerPeopleScreens(
         : values.email === ''
           ? undefined
           : await storage.users.byEmail(values.email.toLowerCase());
-    const space = values.workspace === '' ? undefined : await storage.workspaces.bySlug(values.workspace);
+    const space =
+      values.workspace === '' ? undefined : await storage.workspaces.bySlug(values.workspace.toLowerCase());
     const days =
       values.days === '' ? undefined : /^\d{1,3}$/.test(values.days) ? Number(values.days) : Number.NaN;
-    if (
-      target === undefined ||
-      space === undefined ||
-      values.name === '' ||
-      (days !== undefined && !(days >= 1 && days <= 365))
-    )
-      return rerender('Check the person, the workspace slug, the label and the number of days.');
+    const badDays = days !== undefined && !(days >= 1 && days <= 365);
+    if (target === undefined || space === undefined || values.name === '' || badDays)
+      return rerender('The token was not created. Correct the fields marked below.', {
+        email: target === undefined ? 'No person on this server has this email address.' : undefined,
+        workspace:
+          space !== undefined
+            ? undefined
+            : values.workspace === ''
+              ? 'Choose a workspace.'
+              : 'No workspace has this slug.',
+        name: values.name === '' ? 'Enter a label of at most 100 characters.' : undefined,
+        days: badDays ? 'Enter a whole number from 1 to 365, or leave it empty.' : undefined,
+      });
     const ctx = await opContext(c);
     if (ctx === undefined) return kit.errorPage(403, 'Not allowed', 'Your role does not allow this.');
     // A token for someone else (owners only; the operation refuses anyone else) needs a recent sign-in.
@@ -526,10 +574,11 @@ export function registerPeopleScreens(
       if (err.status === 409)
         return rerender(
           'This person already has the most live device tokens allowed. Revoke one first.',
+          {},
           409,
         );
       if (err.status >= 400 && err.status < 500)
-        return rerender('Check that the person is enabled and has a grant on that workspace.');
+        return rerender('The token was not created. Correct the fields marked below.', tokenRefusal(err));
       return back(TOKENS, 'failed');
     }
   });

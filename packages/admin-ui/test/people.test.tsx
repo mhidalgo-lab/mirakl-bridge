@@ -86,7 +86,12 @@ describe('people pages', () => {
       person: { id: person.id, name: HOSTILE, email: HOSTILE },
       values: { name: HOSTILE },
     }),
-    tokenNewEmail: tokenCreatePage({ user, values: { email: HOSTILE }, error: HOSTILE }),
+    tokenNewEmail: tokenCreatePage({
+      user,
+      values: { email: HOSTILE },
+      errors: { email: HOSTILE, workspace: HOSTILE, name: HOSTILE, days: HOSTILE },
+      workspaces: [{ slug: 'harbor-east', name: HOSTILE }],
+    }),
     created: tokenCreatedPage({ user, token: 'mbd_secret-value', name: HOSTILE }),
   };
 

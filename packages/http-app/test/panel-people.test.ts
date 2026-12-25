@@ -700,6 +700,76 @@ describe('tokens', () => {
     expect((await w.p.storage.tokens.list({ limit: 100 })).items).toHaveLength(before);
     expect((await w.p.storage.tokens.list({ kind: 'admin', limit: 100 })).items).toHaveLength(0);
   });
+
+  it('offers the workspaces to choose from and says which field is wrong', async () => {
+    const w = await world();
+    const s = await w.p.seed({ slug: 'harbor-east', email: 'gus@example.com' });
+    await w.p.storage.workspaces.create(
+      {
+        slug: 'mine',
+        name: 'Mine',
+        mode: 'personal',
+        instanceId: s.workspace.instanceId,
+        role: 'operator',
+        groups: ['core'],
+        customerData: false,
+        accounting: false,
+      },
+      w.p.clock.now(),
+    );
+    const options = (t: string): string[] =>
+      [...t.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1] ?? '');
+    // a personal workspace is offered only to the person it would be for
+    expect(options((await w.a.fetch('/admin/tokens/new')).text)).toEqual(['', 'harbor-east']);
+    expect(options((await w.a.fetch(`/admin/tokens/new?user=${w.ada.id}`)).text).sort()).toEqual([
+      '',
+      'harbor-east',
+      'mine',
+    ]);
+
+    const good = { email: 'gus@example.com', workspace: 'harbor-east', name: 'laptop', days: '' };
+    const wrong = async (change: Partial<typeof good>): Promise<string[]> => {
+      const r = await post(w.a, '/admin/tokens', w.csrf.a, { ...good, ...change });
+      expect(r.status).toBe(422);
+      return [...r.text.matchAll(/id="([a-z]+)-error"/g)].map((m) => m[1] ?? '');
+    };
+    expect(await wrong({ email: 'nobody@example.com' })).toEqual(['email']);
+    expect(await wrong({ workspace: '' })).toEqual(['workspace']);
+    expect(await wrong({ workspace: 'no-such' })).toEqual(['workspace']);
+    expect(await wrong({ name: '' })).toEqual(['name']);
+    expect(await wrong({ name: 'lap\u200btop' })).toEqual(['name']);
+    expect(await wrong({ days: '9999' })).toEqual(['days']);
+    expect(await wrong({ workspace: 'no-such', days: '0' })).toEqual(['workspace', 'days']);
+    const noGrant = await post(w.a, '/admin/tokens', w.csrf.a, { ...good, email: 'cal@example.com' });
+    expect(noGrant.text).toContain('has no grant on this workspace');
+    // what was entered is kept
+    expect(noGrant.text).toMatch(/<option value="harbor-east" selected/);
+    // a disabled person fixed in the form has no email field, but the reason is still shown
+    await w.p.storage.users.update(s.userId, { disabledAt: w.p.clock.now() });
+    const disabled = await post(w.a, '/admin/tokens', w.csrf.a, { ...good, userId: s.userId });
+    expect(disabled.text).toContain('This person is disabled.');
+  });
+
+  it('asks for the slug when there are too many workspaces to list, in any letter case', async () => {
+    const w = await world();
+    const s = await w.p.seed({ slug: 'harbor-east', email: 'gus@example.com' });
+    const { id: _id, createdAt: _at, ...copy } = s.workspace;
+    for (let i = 0; i < 100; i++)
+      await w.p.storage.workspaces.create(
+        { ...copy, slug: `extra-${i}`, name: `Extra ${i}` },
+        w.p.clock.now(),
+      );
+    const page = await w.a.fetch('/admin/tokens/new');
+    expect(page.text).not.toContain('<select');
+    expect(page.text).toMatch(/<input id="workspace"/);
+    const r = await post(w.a, '/admin/tokens', w.csrf.a, {
+      email: 'gus@example.com',
+      workspace: 'Harbor-East',
+      name: 'laptop',
+    });
+    expect(r.status).toBe(200);
+  });
+
   it('lets an admin make a device token for themself only: the form offers no one else, a forged target is refused with a row', async () => {
     const w = await world();
     const s = await w.p.seed({ slug: 'harbor-east', email: 'gus@example.com' });

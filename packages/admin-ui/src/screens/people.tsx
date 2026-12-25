@@ -557,7 +557,15 @@ export interface TokenCreateProps extends PageFrame {
     readonly name?: string;
     readonly days?: string;
   };
-  readonly error?: string | undefined;
+  /** What is wrong with each field, shown next to it. */
+  readonly errors?: {
+    readonly email?: string | undefined;
+    readonly workspace?: string | undefined;
+    readonly name?: string | undefined;
+    readonly days?: string | undefined;
+  };
+  /** The workspaces to choose from; absent when there are too many to list, and the slug is typed instead. */
+  readonly workspaces?: readonly { readonly slug: string; readonly name: string }[] | undefined;
   /** An admin makes tokens for themself only: no one else is offered (ADR-0022). */
   readonly selfOnly?: boolean | undefined;
 }
@@ -583,7 +591,7 @@ export function TokenCreatePage(props: TokenCreateProps): Child {
             maxlength={254}
             autocomplete="off"
             value={props.values?.email}
-            error={props.error}
+            error={props.errors?.email}
           />
         ) : (
           <>
@@ -591,17 +599,37 @@ export function TokenCreatePage(props: TokenCreateProps): Child {
             <p>
               For <strong>{props.person.name}</strong> ({props.person.email}).
             </p>
+            {props.errors?.email ? <p class="error">{props.errors.email}</p> : null}
           </>
         )}
-        <TextField
-          name="workspace"
-          label="Workspace slug"
-          required
-          maxlength={40}
-          autocomplete="off"
-          spellcheck={false}
-          value={props.values?.workspace}
-        />
+        {props.workspaces === undefined ? (
+          <TextField
+            name="workspace"
+            label="Workspace slug"
+            hint="The part of its address after /w/, not its display name."
+            required
+            maxlength={40}
+            autocomplete="off"
+            spellcheck={false}
+            value={props.values?.workspace}
+            error={props.errors?.workspace}
+          />
+        ) : (
+          <SelectField
+            name="workspace"
+            label="Workspace"
+            hint={
+              props.workspaces.length === 0 ? 'There is no workspace to choose. Add one first.' : undefined
+            }
+            required
+            value={props.values?.workspace}
+            error={props.errors?.workspace}
+            options={[
+              { value: '', label: 'Choose a workspace' },
+              ...props.workspaces.map((w) => ({ value: w.slug, label: `${w.name} (${w.slug})` })),
+            ]}
+          />
+        )}
         <TextField
           name="name"
           label="Label"
@@ -609,6 +637,7 @@ export function TokenCreatePage(props: TokenCreateProps): Child {
           required
           maxlength={100}
           value={props.values?.name}
+          error={props.errors?.name}
         />
         <TextField
           name="days"
@@ -619,6 +648,7 @@ export function TokenCreatePage(props: TokenCreateProps): Child {
           inputmode="numeric"
           hint="Empty: the default for device tokens."
           value={props.values?.days}
+          error={props.errors?.days}
         />
         <Button>Create token</Button>
       </Form>
