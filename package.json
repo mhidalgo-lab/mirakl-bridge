@@ -31,7 +31,7 @@
     "smoke:serve": "node scripts/smoke-serve.ts",
     "smoke:docker": "node scripts/smoke-docker.ts",
     "check:guide": "node scripts/check-guide.ts",
-    "cf:setup": "node scripts/cf-setup.ts",
+    "cf:setup": "pnpm -r --filter \"./packages/*\" run build && node scripts/cf-setup.ts",
     "bench:worker": "vitest run --config apps/worker/bench/vitest.config.ts",
     "ui:assets": "node scripts/gen-admin-assets.ts",
     "views:assets": "node scripts/gen-view-assets.ts",
