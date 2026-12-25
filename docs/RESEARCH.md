@@ -137,7 +137,8 @@ portal sign-in; the facts below are documented behaviour). Pages:
   conversations (`SELLER_OPERATOR`); filters `entity_type`, `entity_id` (comma list, needs `entity_type`, otherwise
   400), `updated_since`, `with_messages` (last 100 messages per thread), `channel_codes`; seller `shop_id`. Seek
   paging: `page_token`, response `data[]`, `next_page_token` absent on the last page. No page-size parameter is
-  documented. **Verified.** The front API also filters by `customer_id`; not used (ADR-0013).
+  documented. **Verified.** **Observed:** `updated_since` must be a full date-time with seconds (and a colon in an
+  offset); a date alone answers 400. The front API also filters by `customer_id`; not used (ADR-0013).
 - `GET /inbox/threads/{thread_id}` (M10): one thread with `messages[]` (`id`, `body`, `date_created`, `from`
   (`type`, `display_name`), `to[]`, `attachments[]` (`id`, `name`, `size`)), `entities[]` (`type`, `id`, `label`),
   `topic` (`type`, `value`), `current_participants[]`, `authorized_participants[]`, `metadata`
@@ -184,7 +185,8 @@ portal sign-in; the facts below are documented behaviour). Pages:
   `status`, `reason_status`, `origin`, `lines_in_success`, `lines_in_error`, `offers_updated`, `offers_in_error`,
   `has_error_report`); filters `import_id` (list), dates, `status`, `origins`; seek paging. Error report: PRI03
   `…/{import_id}/error_report`, CSV. Mirakl recommends polling a running import no more than every five minutes.
-  **Verified** (seller); operator access **to-verify**.
+  **Verified** (seller). **Observed:** an operator must send `shop_id`, otherwise 400; with it the list answers. Whether
+  PRI03 needs it too is **to-verify**.
 - `GET /offers/stock/imports/{import_id}/status` (STO02) for one stock import (`status`, `lines_in_success`,
   `lines_in_error`, `has_error_report`); error report STO03, CSV. No list of stock imports is documented.
   **Verified** (seller).
@@ -315,5 +317,5 @@ What `decide_order_lines` and `update_order_tracking` assume, from the public de
    purpose.
 4. Reading a product error report (P44 or P47) on a real instance, and the operator synchronisation import paths
    (H02/H03, PM02/PM03, VL02/VL03). Open.
-5. Phase 6 APIs: operator access to OF04, PRI02 and STO02; the answer of RT11 on an instance without returns; the
+5. Phase 6 APIs: operator access to STO02 (OF04 and, with `shop_id`, PRI02 answer: observed); the answer of RT11 on an instance without returns; the
    custom-field value key; the `import_id` encoding in PRI02. Open (P6-20).

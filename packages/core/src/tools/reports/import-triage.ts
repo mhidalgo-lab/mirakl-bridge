@@ -29,6 +29,7 @@ import {
   limitArg,
   narrowSingleShop,
   operatorOnly,
+  requirePriceImportShop,
   resolveConnection,
   shopIdArg,
   where,
@@ -295,7 +296,7 @@ export const reportImportTriage: ToolDefinition = defineTool({
       .optional()
       .describe('Only this kind of import. Default: products and offers; prices only when asked.'),
     shop_id: shopIdArg.describe(
-      'Only this shop. Operator only: seller credentials always read their own shop.',
+      'Only this shop. Operator only: seller credentials always read their own shop. Kind prices needs it.',
     ),
     updated_from: dateTimeArg('Imports changed on or after (default 7 days ago, at most 30)'),
     limit: limitArg(5, 3).describe(
@@ -319,6 +320,8 @@ export const reportImportTriage: ToolDefinition = defineTool({
     const kinds: readonly Kind[] = args.kind === undefined ? ['products', 'offers'] : [args.kind];
     // Shop allowlist: one shop is always named (the import APIs filter by a single shop), never an unfiltered read.
     const shopFilterId = narrowSingleShop(conn, args.shop_id);
+    if (args.kind === 'prices')
+      requirePriceImportShop(conn, shopFilterId, 'Pass shop_id; list_shops finds it.');
     const shop = shopFilterId === undefined ? {} : { shop_id: shopFilterId };
     const coverage: CoverageRow[] = [];
     const found: Candidate[] = [];

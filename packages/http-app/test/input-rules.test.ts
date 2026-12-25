@@ -43,12 +43,15 @@ describe('the list of combined-input rules', () => {
     for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
       if (!file.endsWith('.ts')) continue;
       const source = readFileSync(new URL(file, root), 'utf8');
-      const names = [...source.matchAll(/^ {2}name: '([a-z_]+)'/gm)].map((m) => m[1] as string);
+      const declared = [...source.matchAll(/^ {2}name: '([a-z_]+)'/gm)];
+      const names = declared.map((m) => m[1] as string);
       // resolve-shop.ts declares no tool: its mention of the call is a comment.
       if (names.length === 0) continue;
       for (const call of source.matchAll(/operatorOnly\(conn, args[^[]*\[([^\]]*)\]/g)) {
         const refused = [...(call[1] as string).matchAll(/'([a-z_]+)'/g)].map((m) => m[1] as string);
-        for (const tool of names) {
+        // A call belongs to the tool declared last before it; in a helper above every tool, to all of them.
+        const owner = declared.filter((m) => m.index < call.index).at(-1)?.[1];
+        for (const tool of owner === undefined ? names : [owner]) {
           const row = listed.find((l) => l.includes(`\`${tool}\``));
           if (row === undefined) continue;
           seen++;

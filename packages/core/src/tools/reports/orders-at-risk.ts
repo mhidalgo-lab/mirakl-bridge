@@ -46,7 +46,7 @@ export const DUE_SOON_HOURS = 24;
 /** Orders in these states are finished: an incident on them is not "at risk" any more. */
 const TERMINAL_STATES: ReadonlySet<string> = new Set(['CLOSED', 'REFUSED', 'CANCELED']);
 const LIVE_STATES: readonly string[] = ORDER_STATES.filter((s) => !TERMINAL_STATES.has(s));
-/** One page of OR11 is read per reason. */
+/** One page of OR11 is read per reason, oldest orders first; a longer SHIPPING list also has its last page read. */
 const READ_MAX = 100;
 
 export type Reason =
@@ -199,8 +199,8 @@ const readOrders = (
   p: Part,
   shopIds: readonly number[] | undefined,
   now: number,
-) =>
-  callMirakl(ctx, conn, ORDERS, { query: { ...p.query(now), shop_ids: shopIds, max: READ_MAX, offset: 0 } });
+  offset = 0,
+) => callMirakl(ctx, conn, ORDERS, { query: { ...p.query(now), shop_ids: shopIds, max: READ_MAX, offset } });
 
 async function readPart(
   ctx: ToolContext,
@@ -228,12 +228,13 @@ async function readPart(
 export const reportOrdersAtRisk: ToolDefinition = defineTool({
   name: 'report_orders_at_risk',
   title: 'Report: orders at risk',
-  description: `Report the at-risk list by reason code, each with who must act: LATE_SHIPPING, DUE_SOON (within ${DUE_SOON_HOURS}h), INCIDENT_OPEN, DEBIT_PENDING_LONG, and a long-wait code (over ${ACCEPTANCE_LONG_HOURS}h). Operator: marketplace-wide or shop_ids; seller: its own. Counts come from Mirakl totals; a coverage table says what was read. Use diagnose_order for one order. Paged: pass nextCursor back as cursor.`,
+  description: `Report the at-risk list by reason code, each with who must act: LATE_SHIPPING, DUE_SOON (within ${DUE_SOON_HOURS}h), INCIDENT_OPEN, DEBIT_PENDING_LONG, and a long-wait code (over ${ACCEPTANCE_LONG_HOURS}h). Operator: marketplace-wide or shop_ids; seller: its own. Counts come from Mirakl totals; a coverage table says what was read. Use diagnose_order for one order. Paged: pass nextCursor back as cursor. Cold call: up to ${PARTS.length + 1} Mirakl requests.`,
   kind: 'read',
   group: 'reports',
   shopScope: 'filter',
   roles: ['operator', 'seller'],
-  cost: PARTS.length,
+  // One page per part, and the newest page of a long SHIPPING list.
+  cost: PARTS.length + 1,
   reads: ['search_orders'],
   inputSchema: input,
   async handler(args, ctx) {
@@ -248,6 +249,8 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
     const counts = new Map<Reason, { count: number; exact: boolean }>();
     const all: RiskRow[] = [];
     let droppedRows = 0;
+    /** The SHIPPING part when it has more orders than one page: where its coverage row is, and what was read. */
+    let longShipping: { row: number; part: Part; orders: unknown[]; total: number } | undefined;
 
     const held = mayRead(ctx, 'search_orders');
     const reads = PARTS.map((p) => () => readOrders(ctx, conn, p, shopIds, now));
@@ -280,6 +283,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
       if (p.part === 'shipping deadlines') {
         for (const reason of ['LATE_SHIPPING', 'DUE_SOON'] as const)
           counts.set(reason, { count: rows.filter((r) => r.reason === reason).length, exact: !partial });
+        if (total > READ_MAX) longShipping = { row: coverage.length, part: p, orders: read.orders, total };
       } else {
         if (p.reason !== undefined)
           counts.set(p.reason, {
@@ -295,6 +299,37 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
           ? `Read ${read.orders.length} of ${total} order(s) in scope.`
           : `Read ${read.orders.length} order(s).`,
       });
+    }
+
+    // Mirakl lists the oldest orders first, so behind a backlog of late orders the ones due soon are never on the first
+    // page: the last page is read as well, after every other part had its request.
+    if (longShipping !== undefined) {
+      const { row, part, orders, total } = longShipping;
+      const tail = await readPart(ctx, conn, () =>
+        readOrders(ctx, conn, part, shopIds, now, Math.max(READ_MAX, total - READ_MAX)),
+      );
+      if ('status' in tail)
+        coverage[row] = {
+          ...(coverage[row] as CoverageRow),
+          detail: `Read the oldest ${orders.length} of ${total} order(s) in scope; the newest were not read (${tail.status}).`,
+        };
+      else {
+        droppedRows += tail.dropped;
+        const seen = new Set(orders.map((o) => orderRow(o).order_id));
+        const newest = tail.orders.filter((o) => !seen.has(orderRow(o).order_id));
+        all.push(...classify(part.part, newest, now));
+        const read = orders.length + newest.length;
+        const partial = total > read;
+        for (const reason of ['LATE_SHIPPING', 'DUE_SOON'] as const)
+          counts.set(reason, { count: all.filter((r) => r.reason === reason).length, exact: !partial });
+        coverage[row] = {
+          ...(coverage[row] as CoverageRow),
+          status: partial ? 'partial' : 'read',
+          detail: partial
+            ? `Read the oldest ${orders.length} and the newest ${newest.length} of ${total} order(s) in scope.`
+            : `Read ${read} order(s).`,
+        };
+      }
     }
 
     const rank = (r: RiskRow) => REASONS.indexOf(r.reason);
@@ -337,7 +372,11 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
     if (droppedRows > 0) notes.push(grantedRowsNote(droppedRows));
     if (countRows.some((c) => c.exact === false))
       notes.push(
-        'Counts with exact false are not complete: only the first 100 orders of a query were read. Narrow with shop_ids.',
+        'Counts with exact false are lower bounds: only part of the orders in scope was read (see coverage). Narrow with shop_ids.',
+      );
+    if (counts.get('DUE_SOON')?.exact === false)
+      notes.push(
+        'More orders may be due soon than counted: a DUE_SOON of 0 here does not mean that none is. Check with search_orders (states SHIPPING, a recent created_from) and its shipping_deadline.',
       );
     notes.push(
       'The headline number counts distinct orders among the rows read; an order with two reasons appears once there and under each reason in the counts.',
@@ -345,7 +384,9 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
     if (cursor !== undefined) notes.push(PAGE_SHIFT_NOTE);
     if (all.length === 0 && gapNote === undefined) notes.push('No order is at risk on these rules.');
 
-    const text = countRows.map((c) => `${c.reason} ${c.orders}`).join(', ');
+    const text = countRows
+      .map((c) => `${c.reason} ${c.exact === false ? 'at least ' : ''}${c.orders}`)
+      .join(', ');
     return shapeResult(ctx, {
       summary: nothingRead(coverage)
         ? `Orders at risk on ${where(conn)}: nothing could be read${nextCursor === undefined ? '' : '; more rows on the next page'}.`

@@ -33,7 +33,7 @@ A seller connection is refused these (`MB_ROLE_UNSUPPORTED`), before any request
 | `get_shop` | `shop_id`, `shop_name` |
 | `get_product_offers`, `list_offers` | `shop_ids`, `shop_name` |
 | `list_product_imports`, `list_accounting_documents` | `shop_id`, `shop_name` |
-| `report_import_triage` | `shop_id` |
+| `report_import_triage`, `get_import_status` | `shop_id` |
 | `report_orders_at_risk`, `report_what_changed` | `shop_ids` |
 
 `report_shop_health` as a whole needs an operator. So does `get_import_status` with `kind` `hierarchies`, `attributes`
@@ -50,7 +50,8 @@ or `value_lists`.
 | `get_shop` | an operator connection needs `shop_id` or `shop_name` |
 | `list_threads` | `order_id` or `offer_id`, not both; a `kind` sent with one of them must match it |
 | `list_product_imports` | no `cursor` with `kind` `products` (`MB_CURSOR_INVALID`) |
-| `get_import_status` | `import_id` must be all digits unless `kind` is `prices` or `stocks` |
+| `get_import_status` | `import_id` must be all digits unless `kind` is `prices` or `stocks`; `shop_id` only with `kind` `prices` |
+| `list_product_imports`, `get_import_status`, `report_import_triage` | with `kind` `prices`, an operator connection needs `shop_id` (or `shop_name` on `list_product_imports`) |
 | `list_offers` | an operator connection needs `updated_from` |
 | `list_accounting_documents` | the connection must have accounting on (`MB_TOOL_DISABLED`) |
 
@@ -65,12 +66,12 @@ inside one day passes; `report_what_changed` is stricter, as its row says.
 | `report_what_changed` | `updated_from`, `updated_to` | `updated_from` required, at most 7 days back (one hour more when paging); `updated_to` after `updated_from` (a date alone is its first instant); both real dates |
 | `list_offers` | `updated_from` | at most 30 days back; a real date |
 | `report_import_triage` | `updated_from` | a real date; older than 30 days is **moved up** to 30 days, not refused |
-| `search_orders` | `created_from`, `created_to`, `updated_from`, `updated_to` | each `_to` not before its `_from` |
-| `list_returns` | `created_from`, `created_to`, `updated_from`, `updated_to` | each `_to` not before its `_from` |
-| `list_shipments` | `updated_from`, `updated_to` | `updated_to` not before `updated_from` |
+| `search_orders` | `created_from`, `created_to`, `updated_from`, `updated_to` | each `_to` not before its `_from`; a `_to` without a time is sent as the last second of its day |
+| `list_returns` | `created_from`, `created_to`, `updated_from`, `updated_to` | each `_to` not before its `_from`; a `_to` without a time is sent as the last second of its day |
+| `list_shipments` | `updated_from`, `updated_to` | `updated_to` not before `updated_from`; sent as its last second when it has no time |
 | `list_accounting_documents` | `created_from`, `created_to` | `created_to` not before `created_from`; sent as its last second when it has no time |
 
-On the last four tools a date in the right format that does not exist (month 13) is not refused here: Mirakl answers it.
+A date in the right format that does not exist (month 13, 30 February, 25:00) is refused by every tool before any request.
 
 ### Write tools (experimental)
 

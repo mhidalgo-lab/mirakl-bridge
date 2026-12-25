@@ -51,6 +51,20 @@ describe('list_threads', () => {
     expect(clash.isError).toBe(true);
   });
 
+  it('sends updated_from as a full date-time, the only form M11 takes', async () => {
+    const t = await connect();
+    for (const [given, sent] of [
+      ['2026-12-02', '2026-12-02T00:00:00Z'],
+      ['2026-12-02T10:30', '2026-12-02T10:30:00Z'],
+      ['2026-12-02T10:30Z', '2026-12-02T10:30:00Z'],
+      ['2026-12-02T10:30:00.5+0200', '2026-12-02T10:30:00.5+02:00'],
+    ] as const) {
+      const r = await t.call('list_threads', { updated_from: given });
+      expect(r.isError, r.text).toBe(false);
+      expect(t.fake.apiRequests.at(-1)?.query.get('updated_since')).toBe(sent);
+    }
+  });
+
   it('keeps threads awaiting a reply and says it filters the page', async () => {
     const t = await connect();
     const r = await t.call('list_threads', { needs_reply: true });

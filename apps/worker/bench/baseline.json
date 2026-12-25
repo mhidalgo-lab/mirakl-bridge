@@ -137,8 +137,8 @@
       "cpuMs": 23.53
     },
     "report_orders_at_risk (worst)": {
-      "upstream": 4,
-      "dbCalls": 29,
+      "upstream": 5,
+      "dbCalls": 35,
       "cpuMs": 25.52
     },
     "report_import_triage (worst)": {

@@ -45,12 +45,40 @@ describe('list_product_imports kinds', () => {
 
   it('lists price imports with text ids and derives lines read', async () => {
     const t = await connect();
-    const r = await t.call('list_product_imports', { kind: 'prices', status: 'FAILED' });
+    const r = await t.call('list_product_imports', { kind: 'prices', status: 'FAILED', shop_id: 2002 });
     expect(t.fake.apiRequests[0]?.query.get('status')).toBe('FAILED');
     const items = r.structured?.['items'] as Array<Record<string, unknown>>;
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ import_id: 'pri-7002', lines_read: 1, lines_in_error: 1 });
     expect(r.text).toContain('1 failed');
+  });
+
+  it('asks an operator for the shop of price imports before any request; a seller needs none', async () => {
+    const t = await connect();
+    for (const [name, args] of [
+      ['list_product_imports', { kind: 'prices' }],
+      ['get_import_status', { kind: 'prices', import_id: 'pri-7002' }],
+    ] as const) {
+      const r = await t.call(name, args);
+      expect(r.text, name).toMatch(/^MB_INPUT_INVALID/);
+      expect(r.text, name).toContain('shop_id');
+    }
+    expect(t.fake.requests).toEqual([]);
+    const seller = await t.call('list_product_imports', { connection: 'seller', kind: 'prices' });
+    expect(seller.isError, seller.text).toBe(false);
+    const own = await t.call('get_import_status', {
+      connection: 'seller',
+      kind: 'prices',
+      import_id: 'pri-7001',
+    });
+    expect(own.isError, own.text).toBe(false);
+  });
+
+  it('refuses shop_id for an import kind that does not use it', async () => {
+    const t = await connect();
+    const r = await t.call('get_import_status', { kind: 'offers', import_id: 6002, shop_id: 2002 });
+    expect(r.text).toMatch(/^MB_INPUT_INVALID/);
+    expect(t.fake.requests).toEqual([]);
   });
 
   it('keeps products the default and unpaged', async () => {
@@ -102,7 +130,10 @@ describe('list_product_imports kinds', () => {
     expect(fake.apiRequests.at(-1)?.query.get('page_token')).toBe('t1');
     // The same cursor for another kind is refused.
     await expect(
-      t.handler(t.inputSchema.parse({ kind: 'prices', cursor }), testContext({ fetch: wrapped, now: NOW })),
+      t.handler(
+        t.inputSchema.parse({ kind: 'prices', shop_id: 2002, cursor }),
+        testContext({ fetch: wrapped, now: NOW }),
+      ),
     ).rejects.toMatchObject({ code: 'MB_CURSOR_INVALID' });
   });
 
@@ -143,11 +174,12 @@ describe('get_import_status kinds', () => {
 
   it('reads a price import by text id through the list and its report', async () => {
     const t = await connect();
-    const r = await t.call('get_import_status', { kind: 'prices', import_id: 'pri-7002' });
+    const r = await t.call('get_import_status', { kind: 'prices', import_id: 'pri-7002', shop_id: 2002 });
     expect(r.isError, r.text).toBe(false);
     expect(r.text).toContain('FAILED');
     expect(r.text).toContain('The price must be greater than zero');
     expect(t.fake.apiRequests[0]?.query.getAll('import_id')).toEqual(['pri-7002']);
+    expect(t.fake.apiRequests[0]?.query.get('shop_id')).toBe('2002');
     expect(t.fake.apiRequests[1]?.path).toBe('/offers/pricing/imports/pri-7002/error_report');
     within(t.fake, 'get_import_status');
   });
@@ -165,7 +197,7 @@ describe('get_import_status kinds', () => {
 
   it('skips the report when the import has none', async () => {
     const t = await connect();
-    await t.call('get_import_status', { kind: 'prices', import_id: 'pri-7001' });
+    await t.call('get_import_status', { kind: 'prices', import_id: 'pri-7001', shop_id: 2001 });
     expect(t.fake.apiRequests).toHaveLength(1);
   });
 

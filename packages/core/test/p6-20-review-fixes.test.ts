@@ -71,7 +71,8 @@ describe('seller refusal of shop_id (hard rule 10)', () => {
     expect(withShopId.length).toBeGreaterThan(3);
     for (const d of withShopId) {
       const t = await connect(undefined, [sellerConnection()]);
-      const r = await t.call(d.name, { shop_id: 2002, order_id: 'ORD-1001-A', import_id: 1 });
+      const kind = d.name === 'get_import_status' ? { kind: 'prices' } : {};
+      const r = await t.call(d.name, { shop_id: 2002, order_id: 'ORD-1001-A', import_id: 1, ...kind });
       expect(r.isError, d.name).toBe(true);
       expect(r.text, d.name).toMatch(/MB_ROLE_UNSUPPORTED|MB_TOOL_DISABLED/);
       expect(t.fake.apiRequests, d.name).toHaveLength(0);
@@ -357,7 +358,7 @@ describe('path values', () => {
         : undefined,
     );
     const t = await connect(fake, undefined, { now: NOW });
-    const r = await t.call('report_import_triage', { kind: 'prices' });
+    const r = await t.call('report_import_triage', { kind: 'prices', shop_id: 2002 });
     expect(r.isError, r.text).toBe(false);
     expect(fake.apiRequests.some((q) => q.path.includes('error_report'))).toBe(false);
   });

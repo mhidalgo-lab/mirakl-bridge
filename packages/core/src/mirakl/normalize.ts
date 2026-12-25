@@ -35,7 +35,7 @@ export const STATE_MEANING: Readonly<Record<string, string>> = Object.freeze({
   WAITING_ACCEPTANCE: 'waiting for the seller to accept or refuse its lines',
   WAITING_DEBIT: 'accepted; waiting for the operator system to request the customer payment',
   WAITING_DEBIT_PAYMENT: 'payment requested; waiting for the operator system to confirm the debit',
-  SHIPPING: 'paid; waiting for the seller to ship',
+  SHIPPING: 'accepted; waiting for the seller to ship',
   SHIPPED: 'shipped by the seller; waiting for receipt',
   TO_COLLECT: 'ready for the customer to collect',
   RECEIVED: 'received by the customer',

@@ -157,7 +157,14 @@ const SWEEP: readonly Case[] = [
   // imports
   { tool: 'list_product_imports', args: {}, expect: 'ok' },
   { tool: 'list_product_imports', args: { kind: 'offers' }, expect: 'ok' },
-  { tool: 'list_product_imports', args: { kind: 'prices' }, expect: 'ok' },
+  // Price imports are read for one shop: the grant's own here; the unnarrowed caller must name one, so it is no control.
+  { tool: 'list_product_imports', args: { kind: 'prices' }, expect: 'ok', control: 'none' },
+  {
+    tool: 'list_product_imports',
+    args: { kind: 'prices', shop_id: 2002 },
+    expect: 'refused',
+    codes: NOT_GRANTED,
+  },
   { tool: 'list_product_imports', args: { shop_id: 2002 }, expect: 'refused', codes: NOT_GRANTED },
   {
     tool: 'list_product_imports',
@@ -188,6 +195,13 @@ const SWEEP: readonly Case[] = [
     args: { kind: 'prices', import_id: 'pri-7002' },
     expect: 'refused',
     codes: NOT_FOUND,
+    control: 'none',
+  },
+  {
+    tool: 'get_import_status',
+    args: { kind: 'prices', import_id: 'pri-7002', shop_id: 2002 },
+    expect: 'refused',
+    codes: NOT_GRANTED,
   },
   {
     tool: 'get_import_status',

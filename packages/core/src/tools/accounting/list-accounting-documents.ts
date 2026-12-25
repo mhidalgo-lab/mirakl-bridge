@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
-import { ErrorCode, MbError } from '../../errors.ts';
+import { ErrorCode, isMbError, MbError } from '../../errors.ts';
 import { callMirakl } from '../../mirakl/client.ts';
 import { arr, num, obj, str } from '../../mirakl/normalize.ts';
 import { ACCOUNTING_DOCUMENTS } from '../../mirakl/operations.ts';
@@ -33,9 +33,7 @@ const input = z.object({
   shop_id: shopIdArg.describe('Only this shop (seller) id, e.g. 2001. Operator only.'),
   shop_name: shopNameArg,
   created_from: dateTimeArg('Documents created on or after'),
-  created_to: dateTimeArg(
-    'Documents created on or before (a date alone covers that whole day, up to 23:59:59 UTC)',
-  ),
+  created_to: dateTimeArg('Documents created on or before (a date alone covers that whole day, UTC)'),
   kind: z
     .enum(KINDS)
     .optional()
@@ -124,6 +122,15 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
         max: page.size,
         offset,
       },
+    }).catch((error: unknown) => {
+      // Mirakl documents this type, but an instance may refuse it.
+      if (args.kind === 'AUTO_INVOICE_V2' && isMbError(error) && error.code === ErrorCode.UpstreamRejected)
+        throw new MbError(error.code, error.message, {
+          ...(error.details === undefined ? {} : { details: error.details }),
+          localDetails: error.localDetails,
+          hint: 'This instance may not offer AUTO_INVOICE_V2 documents: try kind AUTO_INVOICE. Otherwise a filter value is not valid; see the message in details.',
+        });
+      throw error;
     });
     const body = obj(data);
     const read = arr(body['invoices']).map(accountingRow);

@@ -100,6 +100,17 @@ const LIST_ITEM_RE = /^[^,\u0000-\u001F\u007F]{1,128}$/;
 const CONTROL_RE = /[\u0000-\u001F\u007F]/;
 const DATETIME_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
+/**
+ * A value that passed `DATETIME_RE` as a full RFC 3339 date-time: a date alone is its first instant in UTC, missing
+ * seconds are zero, no zone is UTC, and an offset gets its colon.
+ */
+export function fullDateTime(value: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2})(:\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.exec(value);
+  if (m === null) return value;
+  const zone = (m[4] ?? 'Z').replace(/^([+-]\d{2})(\d{2})$/, '$1:$2');
+  return `${m[1]}T${m[2] ?? '00:00'}${m[3] ?? ':00'}${zone}`;
+}
+
 const bad = (op: Operation, what: string) =>
   new MbError(ErrorCode.InputInvalid, `A value for ${op.code} is not valid: ${what}.`, {
     hint: 'Check identifiers (no commas or control characters), dates (ISO 8601, e.g. 2026-01-31T00:00:00Z) and list sizes (at most 100).',
@@ -116,9 +127,10 @@ function encodeValue(op: Operation, name: string, spec: ParamSpec, value: QueryV
       if (typeof value !== 'boolean') throw bad(op, `${name} must be true or false`);
       return [String(value)];
     case 'datetime':
+    case 'instant':
       if (typeof value !== 'string' || !DATETIME_RE.test(value))
         throw bad(op, `${name} must be an ISO 8601 date-time`);
-      return [value];
+      return [spec.type === 'instant' ? fullDateTime(value) : value];
     case 'string':
       if (
         typeof value !== 'string' ||

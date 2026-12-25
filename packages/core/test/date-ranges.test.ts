@@ -45,4 +45,27 @@ describe('date ranges', () => {
       expect(t.fake.requests.length).toBeGreaterThan(0);
     },
   );
+
+  it.each(RANGES.filter(([tool]) => tool !== 'report_what_changed'))(
+    '%s sends %s and a date alone in %s as the end of that day',
+    async (tool, from, to) => {
+      const t = await connect(new FakeMirakl(), [{ ...operatorConnection(), accounting: true }]);
+      await t.call(tool, { [from]: day(-1), [to]: day(-1) });
+      const sent = [...(t.fake.apiRequests.at(-1)?.query.values() ?? [])];
+      expect(sent).toContain(day(-1));
+      expect(sent).toContain(`${day(-1)}T23:59:59Z`);
+    },
+  );
+
+  it('search_orders finds the orders of a single day', async () => {
+    const t = await connect(new FakeMirakl());
+    const all = await t.call('search_orders', { limit: 100 });
+    const created = ((all.structured?.['items'] ?? []) as Array<{ created: string }>)[0]?.created.slice(
+      0,
+      10,
+    );
+    expect(created).toBeTypeOf('string');
+    const r = await t.call('search_orders', { created_from: created, created_to: created });
+    expect(r.structured?.['totalCount']).toBeGreaterThan(0);
+  });
 });

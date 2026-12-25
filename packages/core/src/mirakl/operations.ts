@@ -9,9 +9,10 @@ import type { Role } from './connection.ts';
 
 /**
  * - `string`: one value; `csv`: a list sent comma-joined (`order_ids=a,b`); `multi`: a list sent as repeated
- *   parameters (`order_id=a&order_id=b`); `int`, `bool`; `datetime`: ISO 8601 date-time.
+ *   parameters (`order_id=a&order_id=b`); `int`, `bool`; `datetime`: ISO 8601 date-time, sent as given;
+ *   `instant`: the same input, always sent as a full RFC 3339 date-time (for APIs that refuse a date alone).
  */
-export type ParamType = 'string' | 'csv' | 'multi' | 'int' | 'bool' | 'datetime';
+export type ParamType = 'string' | 'csv' | 'multi' | 'int' | 'bool' | 'datetime' | 'instant';
 
 export interface ParamSpec {
   readonly type: ParamType;
@@ -498,7 +499,7 @@ export const THREADS: Operation = defineOperation({
   params: {
     entity_type: { type: 'string' },
     entity_id: { type: 'csv' },
-    updated_since: { type: 'datetime' },
+    updated_since: { type: 'instant' },
     with_messages: { type: 'bool' },
     channel_codes: { type: 'csv' },
     page_token: { type: 'string' },

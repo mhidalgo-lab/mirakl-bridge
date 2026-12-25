@@ -357,7 +357,7 @@ describe('5. get_import_status', () => {
     });
     expect(r.isError).toBe(true);
     expect(r.text).toContain('MB_NOT_FOUND');
-    const good = await t.call('get_import_status', { kind: 'prices', import_id: 'pri-7001' });
+    const good = await t.call('get_import_status', { kind: 'prices', import_id: 'pri-7001', shop_id: 2001 });
     expect(good.isError, good.text).toBe(false);
   });
 
@@ -373,7 +373,7 @@ describe('5. get_import_status', () => {
         }),
     );
     const t = await connect(fake);
-    const r = await t.call('get_import_status', { kind: 'prices', import_id: 'pri-7002' });
+    const r = await t.call('get_import_status', { kind: 'prices', import_id: 'pri-7002', shop_id: 2002 });
     expect(r.isError).toBe(true);
     expect(r.text).toContain('MB_UPSTREAM_AUTH');
   });
