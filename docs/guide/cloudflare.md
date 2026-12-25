@@ -45,8 +45,9 @@ Cloudflare for CPU time.
 pnpm cf:setup
 ```
 
-It does the following and tells you each step. It can be run again at any time: it never creates a second database and
-never replaces a master key the Worker already has.
+It first builds the packages the Worker is bundled from, so the deployed code is always that of your checkout; if the
+build fails, nothing on Cloudflare is touched. Then it does the following and tells you each step. It can be run again
+at any time: it never creates a second database and never replaces a master key the Worker already has.
 
 1. Finds the D1 database `mirakl-bridge` or creates it.
 2. Writes `apps/worker/wrangler.deploy.jsonc` (git-ignored): the database id, `MB_PUBLIC_URL`, one Cron Trigger (every
@@ -76,7 +77,8 @@ Settings that are not secrets (`MB_ALLOWED_INSTANCE_DOMAINS`, `MB_AUDIT_RETENTIO
 in Workers Logs, [ADR-0040](../adr/0040-audit-log-copy-and-integrity.md)), `MB_PASS_THROUGH`, the
 `MB_LIMITS_*` family, `MB_CACHE`; the full list is in [ADR-0019](../adr/0019-worker-contracts.md)) go in the `vars` of
 `apps/worker/wrangler.deploy.jsonc`; setup keeps what you add there when it runs again. Run
-`pnpm --filter @mirakl-bridge/worker exec wrangler deploy --config wrangler.deploy.jsonc` to apply a change.
+`pnpm cf:setup` again to apply a change. If you run `wrangler deploy` yourself instead, run `pnpm build` first: wrangler
+bundles the built packages (`packages/*/dist`) as they are and does not rebuild them.
 
 ## 2. The first owner
 
@@ -364,8 +366,8 @@ dump you can load into a new `serve` database if you ever need to leave.
 - **Backups.** `wrangler d1 export mirakl-bridge --remote --output backup.sql` dumps the database (sensitive, like any
   backup); D1 Time Travel can restore a point in time. Back up the master key separately: a database backup is useless
   without it.
-- **Upgrades.** Pull the new version, `pnpm install`, and run `pnpm cf:setup` again (it redeploys). The Worker migrates
-  its database on its first request; a database written by a newer version makes an older Worker answer 503 and log
+- **Upgrades.** Pull the new version, `pnpm install`, and run `pnpm cf:setup` again (it builds and redeploys). The
+  Worker migrates its database on its first request; a database written by a newer version makes an older Worker answer 503 and log
   why. Migration 5 (opt-in writes) copies the audit table once: on the Free plan with a large audit history, lower
   `MB_AUDIT_RETENTION_DAYS` and let the daily purge run before upgrading, so the copy stays within D1's limits.
 - **503 `MB_SERVER_BUSY` on every request.** The Worker could not start: read `wrangler tail`. Messages name settings,

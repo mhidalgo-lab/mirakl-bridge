@@ -120,6 +120,16 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const config = () => JSON.parse(readFileSync(join(dir, 'wrangler.deploy.jsonc'), 'utf8'));
 const keyFile = () => readFileSync(join(dir, 'key.env'), 'utf8');
 
+describe('the cf:setup command', () => {
+  it('builds the packages before setup runs, and stops when the build fails', () => {
+    // The Worker is bundled from packages/*/dist: without a build, setup deploys whatever was built last.
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    expect(pkg.scripts['cf:setup']).toMatch(
+      /^pnpm -r --filter "\.\/packages\/\*" run build && node scripts\/cf-setup\.ts$/,
+    );
+  });
+});
+
 describe('cf:setup first run', () => {
   it('creates the database, config, key, secret, deploy and a one-time link', async () => {
     const r = await runSetup(opts(), deps());
