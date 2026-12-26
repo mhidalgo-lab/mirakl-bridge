@@ -14,10 +14,10 @@
   },
   "devDependencies": {
     "@astrojs/markdown-remark": "7.4.0",
-    "@astrojs/starlight": "0.43.3",
+    "@astrojs/starlight": "0.43.4",
     "@axe-core/playwright": "4.14.1",
-    "@playwright/test": "1.66.0",
-    "astro": "7.5.2",
+    "@playwright/test": "1.66.1",
+    "astro": "7.5.3",
     "astro-expressive-code": "0.44.4",
     "parse5": "8.1.1"
   }

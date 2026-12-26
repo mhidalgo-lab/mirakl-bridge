@@ -35,7 +35,7 @@
   "devDependencies": {
     "@mirakl-bridge/storage-sqlite": "workspace:*",
     "@modelcontextprotocol/client": "2.6.0",
-    "fast-check": "4.11.0",
-    "tsdown": "0.23.8"
+    "fast-check": "4.11.1",
+    "tsdown": "0.23.11"
   }
 }
