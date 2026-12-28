@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   release:
-    uses: mhidalgo-lab/bridge-release/.github/workflows/release.yml@fdc52a2ae5b33879ffd645680d5b0e3cdd734a22 # v0.1.0
+    uses: mhidalgo-lab/bridge-release/.github/workflows/release.yml@2658dc8cb27bb9a3fe51fa5a873fcda3b8bffc27 # v0.2.0
     # The most the shared jobs may use; each one takes only what it needs.
     permissions:
       contents: write
