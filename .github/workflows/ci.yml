@@ -160,7 +160,8 @@ jobs:
       # Its own session bus and data folder, both gone with the job; the keyring password is a throwaway.
       - name: Keychain round trip (temporary keyring)
         run: |
-          export HOME_FOR_TEST="$(mktemp -d)"
+          HOME_FOR_TEST="$(mktemp -d)"
+          export HOME_FOR_TEST
           trap 'rm -rf "$HOME_FOR_TEST"' EXIT
           env HOME="$HOME_FOR_TEST" XDG_DATA_HOME="$HOME_FOR_TEST/data" KEYCHAIN_ROUNDTRIP=1 dbus-run-session -- bash -c '
             set -e
