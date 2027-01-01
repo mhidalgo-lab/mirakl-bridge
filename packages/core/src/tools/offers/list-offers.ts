@@ -25,6 +25,7 @@ import {
   shopNameArg,
   where,
 } from '../common.ts';
+import { listOffersOutput } from '../output-schemas.ts';
 import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
 
 /** How far back a delta export may start. */
@@ -176,6 +177,7 @@ export const listOffers: ToolDefinition = defineTool({
   roles: ['operator', 'seller'],
   cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: input,
+  outputSchema: listOffersOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_ids', 'shop_name']);

@@ -3,6 +3,7 @@ import type { ToolAnnotations } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
 import type { ToolContext } from './context.ts';
 import type { Role } from './mirakl/connection.ts';
+import { writeOutput } from './tools/output-schemas.ts';
 import { refuseUnshown } from './writes/common.ts';
 import type { WriteSpec } from './writes/types.ts';
 
@@ -59,6 +60,7 @@ export const SHOP_SCOPES = ['filter', 'check', 'global', 'hidden'] as const;
 export type ShopScope = (typeof SHOP_SCOPES)[number];
 
 export type InputSchema = z.ZodObject<z.ZodRawShape>;
+export type OutputSchema = z.ZodType<Record<string, unknown>>;
 
 /** What a handler returns; the server turns it into an MCP `CallToolResult`. */
 export interface ToolOutput<O = unknown> {
@@ -91,8 +93,8 @@ export interface ToolDefinition<I extends InputSchema = InputSchema, O = unknown
    */
   readonly reads?: readonly string[];
   readonly inputSchema: I;
-  /** Open output schema (extra properties allowed, ADR-0008). */
-  readonly outputSchema?: z.ZodType<O>;
+  /** The shape of `structured`: open (extra properties allowed), part of the public contract, not sent to clients (ADR-0041). */
+  readonly outputSchema?: OutputSchema;
   readonly handler: (input: z.infer<I>, ctx: ToolContext) => Promise<ToolOutput<O>>;
   /**
    * Write tools only (kind `write` or `destructive`, group `writes`): how the change is planned and previewed. The
@@ -127,7 +129,7 @@ export function annotationsFor(def: Pick<ToolDefinition, 'kind' | 'title'>): Too
  * refuses: the server runs write tools through the write runner, which plans, asks a person, and sends once.
  */
 export function defineWriteTool<I extends InputSchema>(
-  def: Omit<ToolDefinition<I>, 'handler' | 'group' | 'write'> & {
+  def: Omit<ToolDefinition<I>, 'handler' | 'group' | 'write' | 'outputSchema'> & {
     readonly kind: 'write' | 'destructive';
     readonly write: WriteSpec<z.infer<I>>;
   },
@@ -136,6 +138,7 @@ export function defineWriteTool<I extends InputSchema>(
     ...def,
     // Every string argument, whatever the tool declares, must reach the approval as it will be sent.
     inputSchema: def.inputSchema.superRefine((args, ctx) => refuseUnshown(args, ctx)) as I,
+    outputSchema: writeOutput,
     group: 'writes',
     handler: async () => {
       throw new Error(`${def.name} is a write tool: it runs through the write runner only.`);

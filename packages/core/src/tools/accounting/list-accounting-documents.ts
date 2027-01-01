@@ -23,6 +23,7 @@ import {
   shopNameArg,
   where,
 } from '../common.ts';
+import { listAccountingDocumentsOutput } from '../output-schemas.ts';
 import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
 
 /** IV01 document types. There is no "all types" value: leaving `type` out means AUTO_INVOICE (research: IV01). */
@@ -94,6 +95,7 @@ export const listAccountingDocuments: ToolDefinition = defineTool({
   roles: ['operator', 'seller'],
   cost: 1 + SHOP_RESOLVE_COST,
   inputSchema: input,
+  outputSchema: listAccountingDocumentsOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     if (conn.accounting !== true) {

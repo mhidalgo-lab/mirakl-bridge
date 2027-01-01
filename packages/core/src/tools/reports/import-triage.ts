@@ -34,6 +34,7 @@ import {
   shopIdArg,
   where,
 } from '../common.ts';
+import { reportImportTriageOutput } from '../output-schemas.ts';
 import {
   COVERAGE_COLUMNS,
   type CoverageRow,
@@ -304,6 +305,7 @@ export const reportImportTriage: ToolDefinition = defineTool({
     ),
     format: formatArg,
   }),
+  outputSchema: reportImportTriageOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_id']);

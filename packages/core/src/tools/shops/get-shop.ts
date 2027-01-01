@@ -18,6 +18,7 @@ import {
   shopNameArg,
   where,
 } from '../common.ts';
+import { getShopOutput } from '../output-schemas.ts';
 import { resolveShopFilter, SHOP_RESOLVE_COST } from './resolve-shop.ts';
 
 const input = z.object({
@@ -75,6 +76,7 @@ export const getShop: ToolDefinition = defineTool({
   roles: ['operator', 'seller'],
   cost: 2 + SHOP_RESOLVE_COST,
   inputSchema: input,
+  outputSchema: getShopOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_id', 'shop_name']);

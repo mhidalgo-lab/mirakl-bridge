@@ -80,11 +80,12 @@ branches ([releasing](../dev/releasing.md#backports)).
 an ADR and a changeset. It runs with `pnpm test`, so in CI and before every release. Before 1.0 it keeps the same
 discipline: the file changes on purpose.
 
-It records the defaults that a schema or `DEFAULT_LIMITS` declares. Result fields and their JSON types come from
-fixture calls of the read tools, not from a declared schema. The guard does not see the following; reviews cover them:
+Amended by ADR-0041: result fields come from declared output schemas, no longer from fixture calls.
 
-- result fields, or types of a field, that those calls never produce; results of write tools; what is inside the
-  `mirakl-bridge/` metadata (only the two keys);
+It records the defaults that a schema or `DEFAULT_LIMITS` declares. The guard does not see the following; reviews cover
+them:
+
+- what is inside the `mirakl-bridge/` metadata (only the two keys);
 - which arguments a tool refuses for a seller connection (the `operatorOnly` lists in the handlers);
 - custom validation rules (Zod refinements): the name, slug, e-mail and locale patterns; no repeated group or shop;
   `clientId` with `oauth2` only; secrets without spaces; "at least one field" in patches; page `limit` 1 to 100; the

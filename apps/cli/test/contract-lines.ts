@@ -18,13 +18,7 @@ import {
   TOOL_GROUPS,
   type ToolDefinition,
 } from '../../../packages/core/src/index.ts';
-import {
-  FakeMirakl,
-  operatorConnection,
-  sellerConnection,
-} from '../../../packages/core/test/harness/index.ts';
-import { connect } from '../../../packages/core/test/helpers.ts';
-import { CALLS, NOW } from '../../../packages/core/test/hostile-fixtures.ts';
+import { outputJsonSchema } from '../../../packages/core/test/harness/output-schema.ts';
 import { BootstrapBody } from '../../../packages/http-app/src/admin/bootstrap-link.ts';
 import { AdminCode } from '../../../packages/http-app/src/admin/errors.ts';
 import { adminApi } from '../../../packages/http-app/src/admin/index.ts';
@@ -98,67 +92,38 @@ export function toolLines(tools: readonly ToolDefinition[]): string[] {
       `${prefix} group=${t.group} kind=${t.kind}`,
       ...t.roles.map((r) => `${prefix} role ${r}`),
       ...schemaLines(prefix, inputJsonSchema(t)),
+      ...outputLines(prefix, (outputJsonSchema(t) ?? {}) as Schema),
     ];
   });
 }
 
-/** Key paths of `structuredContent` with their JSON types, as the fixture calls of the hostile test produce them. */
-const jsonType = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
-
-function keyPaths(value: unknown, path: string, out: Set<string>): void {
-  if (Array.isArray(value)) {
-    for (const item of value) keyPaths(item, `${path}[]`, out);
-    return;
-  }
-  if (value === null || typeof value !== 'object') return;
-  for (const [key, child] of Object.entries(value)) {
-    const next = path === '' ? key : `${path}.${key}`;
-    out.add(`${next} type=${jsonType(child)}`);
-    keyPaths(child, next, out);
-  }
-}
-
 /**
- * The read tools are called with the clock fixed, once with the usual connections and once with customer data and
- * accounting on. Write tools are experimental and are not called.
+ * One line per result field and JSON type, from the tool's declared output schema (ADR-0041). `optional`: a client must
+ * expect results without the field, so a field that becomes optional shows as a removed line.
  */
-export async function outputLines(): Promise<string[]> {
-  const calls: Array<[string, Record<string, unknown>]> = CALLS.map(([tool, args]) => [
-    tool,
-    // The one fixture argument that follows the real clock.
-    'updated_from' in args && tool === 'list_offers'
-      ? { updated_from: new Date(NOW - 86_400_000).toISOString() }
-      : args,
-  ]);
-  calls.push(['list_accounting_documents', {}]);
-  const open = { customerData: true, accounting: true };
-  const lines = new Set<string>();
-  for (const connections of [
-    undefined,
-    [
-      { ...operatorConnection(), ...open },
-      { ...sellerConnection(), ...open },
-    ],
-  ]) {
-    // Once more with one row of output allowed, for the fields a cut result carries (`truncated`, ADR-0037).
-    for (const [tool, args, limits] of calls.flatMap(([tool, args]) => [
-      [tool, args, undefined] as const,
-      [tool, args, { maxOutputRows: 1 }] as const,
-    ])) {
-      const t = await connect(new FakeMirakl(), connections, {
-        now: NOW,
-        ...(limits === undefined ? {} : { limits }),
-      });
-      const result = await t.call(tool, args);
-      // Accounting documents are refused unless the connection opts in.
-      if (result.isError && connections === undefined && tool === 'list_accounting_documents') continue;
-      if (result.isError) throw new Error(`${tool} failed, so its output cannot be read: ${result.text}`);
-      const paths = new Set<string>();
-      keyPaths(result.structured, '', paths);
-      for (const p of paths) lines.add(`tool ${tool} output ${p}`);
+export function outputLines(prefix: string, schema: Schema, path = ''): string[] {
+  const out: string[] = [];
+  const visit = (child: Schema, at: string, optional: boolean): void => {
+    const branches = (child['anyOf'] as Schema[] | undefined) ?? [child];
+    for (const branch of branches) {
+      for (const type of [branch['type'] ?? 'any'].flat())
+        out.push(`${prefix} output ${at} type=${String(type)}${optional ? ' optional' : ''}`);
+      out.push(...outputLines(prefix, branch, at));
     }
+  };
+  const required = new Set((schema['required'] ?? []) as string[]);
+  for (const [name, child] of Object.entries((schema['properties'] ?? {}) as Record<string, Schema>))
+    visit(child, path === '' ? name : `${path}.${name}`, !required.has(name));
+  // A map with names of its own (`truncated`): `*` stands for any name.
+  const rest = schema['additionalProperties'];
+  if (typeof rest === 'object' && rest !== null && Object.keys(rest).length > 0)
+    visit(rest as Schema, `${path}.*`, true);
+  const items = schema['items'] as Schema | undefined;
+  if (items !== undefined) {
+    if (items['properties'] === undefined) visit(items, `${path}[]`, false);
+    else out.push(...outputLines(prefix, items, `${path}[]`));
   }
-  return [...lines];
+  return out;
 }
 
 const flagLines = (command: string, spec: FlagSpec): string[] => [
@@ -230,7 +195,6 @@ export async function contractLines(): Promise<string[]> {
   const env = (mode: string, keys: readonly string[]) => keys.map((k) => `env ${mode} ${k}`);
   const lines = [
     ...toolLines(CORE_TOOLS),
-    ...(await outputLines()),
     ...TOOL_GROUPS.map((g) => `group ${g}${DEFAULT_GROUPS.includes(g) ? ' default' : ''}`),
     ...Object.values(ErrorCode).map((c) => `error ${c}`),
     ...Object.values(AdminCode).map((c) => `error admin-api ${c}`),

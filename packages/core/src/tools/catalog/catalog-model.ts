@@ -8,6 +8,11 @@ import { ATTRIBUTES, HIERARCHIES, VALUE_LISTS } from '../../mirakl/operations.ts
 import { shapeResult } from '../../output/result.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
 import { codeArg, connectionArg, containsArg, formatArg, resolveConnection, where } from '../common.ts';
+import {
+  listHierarchiesOutput,
+  listProductAttributesOutput,
+  listValueListsOutput,
+} from '../output-schemas.ts';
 
 const maxLevelArg = z
   .number()
@@ -34,6 +39,7 @@ export const listHierarchies: ToolDefinition = defineTool({
     contains: containsArg,
     format: formatArg,
   }),
+  outputSchema: listHierarchiesOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     const { data } = await callMirakl(ctx, conn, HIERARCHIES, {
@@ -82,6 +88,7 @@ export const listProductAttributes: ToolDefinition = defineTool({
     contains: containsArg,
     format: formatArg,
   }),
+  outputSchema: listProductAttributesOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     const { data } = await callMirakl(ctx, conn, ATTRIBUTES, {
@@ -151,6 +158,7 @@ export const listValueLists: ToolDefinition = defineTool({
     contains: containsArg,
     format: formatArg,
   }),
+  outputSchema: listValueListsOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     const { data } = await callMirakl(ctx, conn, VALUE_LISTS, { query: { code: args.code } });

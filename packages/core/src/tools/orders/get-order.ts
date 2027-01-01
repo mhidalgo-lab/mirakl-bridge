@@ -42,6 +42,7 @@ import {
   shopAllowlist,
   where,
 } from '../common.ts';
+import { getOrderOutput } from '../output-schemas.ts';
 import {
   checkTarget,
   fetchFieldDefinitions,
@@ -81,6 +82,7 @@ export const getOrder: ToolDefinition = defineTool({
   roles: ['operator', 'seller'],
   cost: 5,
   inputSchema: input,
+  outputSchema: getOrderOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     checkTarget(conn, args);

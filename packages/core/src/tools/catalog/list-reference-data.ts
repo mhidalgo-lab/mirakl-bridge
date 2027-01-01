@@ -18,6 +18,7 @@ import {
 import { shapeResult } from '../../output/result.ts';
 import { defineTool, type ToolDefinition } from '../../tool.ts';
 import { connectionArg, containsArg, formatArg, resolveConnection, where } from '../common.ts';
+import { listReferenceDataOutput } from '../output-schemas.ts';
 
 type Row = Record<string, string | boolean | undefined>;
 
@@ -116,6 +117,7 @@ export const listReferenceData: ToolDefinition = defineTool({
     contains: containsArg,
     format: formatArg,
   }),
+  outputSchema: listReferenceDataOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     const kind: Kind = KINDS[args.kind];
