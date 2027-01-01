@@ -25,6 +25,7 @@
 | **7** | Opt-in writes | Accept/refuse lines, tracking, shipment confirmation, message replies, incidents, one offer's price or stock: previewed, approved by a person, audited, limited | 0.7.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.7.0 (2026-12-22) as experimental; verification on a writable instance (P7-09) blocked |
 | **8** | Power features | Cache, back-office deep links, MCP Apps views, fuller `doctor`, config import/export, more clients, self-monitoring, keychain, quotas, MCP Tasks, public tool catalogue | 0.8.0 (npm and `ghcr.io/mhidalgo-lab/mirakl-bridge`) | shipped in 0.8.0 (2026-12-22); checks with real clients and a real back office (P8-02, P8-10) open |
 | **9** | Hardening + launch | Threat-model final review, external review, performance, docs site, support policy | **v1.0** | in progress: threat model, performance, documentation site, support policy, ASVS mapping and its follow-ups done; 1.0.0 waits for the external review (P9-02) and every open real-instance and real-client check ([launch checklist](dev/launch-checklist.md)) |
+| **10** | After 1.0 | Check an import file before it is imported, alerts without asking, and what demand calls for: snapshots, durable tasks, reviewed bulk changes, access from groups | after v1.0 | planned, not started ([tasks](#phase-10-after-10)) |
 
 ```mermaid
 flowchart LR
@@ -40,6 +41,7 @@ flowchart LR
   P6 --> P8[8 Power features]
   P7 --> P8
   P8 --> P9[9 Hardening + 1.0]
+  P9 --> P10[10 After 1.0]
 ```
 
 **Order of work.** Phase 6 goes first (decision 2, pending-decisions/phase-2.md), then Phases 2–5.
@@ -217,9 +219,26 @@ Mostly independent of each other; pick by demand.
 | P9-13 | [Security event logging](tasks/phase-9/P9-13-security-logging.md) | medium | P9-06 | done |
 | P9-14 | [Written security rules](tasks/phase-9/P9-14-written-security-rules.md) | medium | P9-05, P9-06 | done |
 
+### Phase 10: After 1.0
+
+Planned from a review of the whole project (2026-12-31). Nothing here is promised or dated, and none of it is a condition
+for 1.0.0. Order: first P10-01 and P10-02, which use the tools that exist; P10-03 may come before 1.0 because it helps to
+close the open checks; the rest waits for real demand. Each needs an ADR before code, except P10-03 and P10-08.
+
+| ID | Task | Priority | Depends on | Status |
+|---|---|---|---|---|
+| P10-01 | [Import preflight: check a file before it is imported](tasks/phase-10/P10-01-import-preflight.md) | high | P9-08 | todo |
+| P10-02 | [Scheduled alerts and digests](tasks/phase-10/P10-02-alerts-and-digests.md) | high | P9-08 | todo |
+| P10-03 | [A shareable compatibility report](tasks/phase-10/P10-03-compatibility-evidence.md) | medium | — | todo |
+| P10-04 | [Report snapshots and comparison](tasks/phase-10/P10-04-report-snapshots.md) | medium | P9-08 | todo |
+| P10-05 | [Tasks that survive a restart, and on Workers](tasks/phase-10/P10-05-durable-tasks.md) | low | P8-10 | todo |
+| P10-06 | [Reviewed bulk changes](tasks/phase-10/P10-06-bulk-remediation.md) | low | P7-09 | blocked |
+| P10-07 | [Access from identity-provider groups](tasks/phase-10/P10-07-group-provisioning.md) | low | P9-08 | todo |
+| P10-08 | [Connect to the address that was checked](tasks/phase-10/P10-08-pinned-outbound-connections.md) | low | P9-02 | todo |
+
 Non-goals for now: sending catalog or offer files (imports), refunds, cancellations, payment and accounting
 operations (reading invoices and credit notes comes in P6-08 as an opt-in group), anything that runs an arbitrary API path (ADR-0007),
-and replacing the back office.
+a platform that synchronises systems, and replacing the back office.
 
 ## Decision log
 
