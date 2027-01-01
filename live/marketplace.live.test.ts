@@ -1,79 +1,109 @@
 // SPDX-License-Identifier: Apache-2.0
-// Read-only checks against a real Mirakl test instance. Assertions are about shape, never about a marketplace's data,
-// and nothing the instance returns is printed. Skipped without MB_LIVE_URL and a MB_LIVE_* credential.
-import { Client } from '@modelcontextprotocol/client';
+// Read-only checks against a real Mirakl test instance: every read tool (live/plan.ts). Assertions are about shape,
+// never about a marketplace's data, and nothing the instance returns is printed or written. Skipped without MB_LIVE_URL
+// and a MB_LIVE_* credential, or MB_LIVE_SERVER and MB_LIVE_DEVICE_TOKEN for a deployed team server.
+import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { buildMcpServer, CORE_TOOLS } from '../packages/core/src/index.ts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import pkg from '../apps/cli/package.json' with { type: 'json' };
+import { buildMcpServer, READ_TOOLS } from '../packages/core/src/index.ts';
 import { testContext } from '../packages/core/test/harness/index.ts';
-import { liveSettings } from './env.ts';
+import { type LiveTarget, liveReport, liveTarget } from './env.ts';
+import {
+  type Answer,
+  type Args,
+  evidence,
+  type Facts,
+  LIVE_PLAN,
+  type Outcome,
+  runStep,
+  stepName,
+} from './plan.ts';
 import { readonlyFetch } from './readonly-fetch.ts';
 
-const settings = liveSettings();
+const target = liveTarget();
 
-describe.skipIf(settings === undefined)('live marketplace', () => {
+async function connect(to: LiveTarget): Promise<Client> {
+  const client = new Client({ name: 'live', version: '0.0.0' });
+  if (to.kind === 'server') {
+    await client.connect(
+      new StreamableHTTPClientTransport(to.url, {
+        requestInit: { headers: { authorization: `Bearer ${to.token.reveal()}` }, redirect: 'error' },
+      }),
+    );
+    return client;
+  }
+  const { connection } = to;
+  const fetch = readonlyFetch(
+    connection.apiBase,
+    connection.auth.kind === 'oauth2' ? connection.auth.tokenUrl : undefined,
+  );
+  const server = buildMcpServer({
+    tools: READ_TOOLS.filter(
+      (t) =>
+        t.roles.includes(connection.role) && (t.group !== 'accounting' || connection.accounting === true),
+    ),
+    contextFor: () => testContext({ fetch, connections: [connection] }),
+  });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(b);
+  await client.connect(a);
+  return client;
+}
+
+describe.skipIf(target === undefined)('live marketplace', () => {
   let client: Client;
-  const call = async (name: string, args: Record<string, unknown> = {}) => {
+  let offered: ReadonlySet<string> = new Set();
+  const facts: Facts = target?.orderId === undefined ? {} : { orderId: target.orderId };
+  const outcomes: Outcome[] = [];
+
+  const call = async (name: string, args: Args): Promise<Answer> => {
     const r = (await client.callTool({ name, arguments: args })) as {
       isError?: boolean;
-      content: Array<{ text?: string }>;
       structuredContent?: Record<string, unknown>;
+      _meta?: Record<string, { code?: string } | undefined>;
     };
     return {
       isError: r.isError === true,
-      text: r.content.map((c) => c.text ?? '').join('\n'),
+      code: r._meta?.['mirakl-bridge/error']?.code,
       structured: r.structuredContent,
     };
   };
 
   beforeAll(async () => {
-    if (!settings) return;
-    const auth = settings.connection.auth;
-    const fetch = readonlyFetch(
-      settings.connection.apiBase,
-      auth.kind === 'oauth2' ? auth.tokenUrl : undefined,
-    );
-    const server = buildMcpServer({
-      tools: CORE_TOOLS.filter((t) => t.roles.includes(settings.connection.role)),
-      contextFor: () => testContext({ fetch, connections: [settings.connection] }),
+    if (target === undefined) return;
+    client = await connect(target);
+    offered = new Set((await client.listTools()).tools.map((t) => t.name));
+  });
+
+  afterAll(async () => {
+    await client?.close();
+    const file = liveReport();
+    if (file === undefined || outcomes.length === 0) return;
+    const revision = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+    const info = {
+      revision,
+      // A deployed server tells its own version; the harness of a local run has none.
+      version: target?.kind === 'server' ? (facts.version ?? 'unknown') : pkg.version,
+      date: new Date().toISOString().slice(0, 10),
+      path: target?.kind === 'server' ? 'a deployed team server over HTTP' : 'this checkout, in memory',
+      role: facts.role ?? 'unknown',
+    };
+    appendFileSync(file, `${evidence(info, outcomes)}\n`);
+  });
+
+  for (const step of LIVE_PLAN)
+    it(stepName(step), async (ctx) => {
+      const outcome = await runStep(step, facts, offered, call, Date.now());
+      outcomes.push(outcome);
+      if (outcome.status === 'skipped') ctx.skip(outcome.detail);
+      expect(outcome.status, outcome.detail).toBe('passed');
     });
-    const [a, b] = InMemoryTransport.createLinkedPair();
-    await server.connect(b);
-    client = new Client({ name: 'live', version: '0.0.0' });
-    await client.connect(a);
-  });
 
-  it('whoami checks the connection', async () => {
-    const r = await call('whoami');
-    expect(r.isError).toBe(false);
-    expect(r.structured?.['check']).toMatchObject({ status: 'ok' });
-  });
-
-  it('search_orders returns rows of the documented shape', async () => {
-    const r = await call('search_orders', { limit: 5 });
-    expect(r.isError).toBe(false);
-    for (const o of (r.structured?.['items'] ?? []) as Array<Record<string, unknown>>) {
-      expect(typeof o['order_id']).toBe('string');
-      expect(typeof o['state']).toBe('string');
-    }
-  });
-
-  it('get_order and diagnose_order read one order', async () => {
-    const orderId = settings?.knownOrderId;
-    if (orderId === undefined) return;
-    expect((await call('get_order', { order_id: orderId })).isError).toBe(false);
-    const d = await call('diagnose_order', { order_id: orderId });
-    expect(d.isError).toBe(false);
-    expect(Array.isArray(d.structured?.['checks'])).toBe(true);
-  });
-
-  it('reference data and the catalog model read', async () => {
-    for (const [name, args] of [
-      ['list_reference_data', { kind: 'reasons' }],
-      ['list_hierarchies', { max_level: 1 }],
-    ] as const) {
-      const r = await call(name, args);
-      expect(r.isError, name).toBe(false);
-    }
+  it('read at least the connection and the orders', () => {
+    const passed = outcomes.filter((o) => o.status === 'passed').map((o) => o.step);
+    expect(passed).toEqual(expect.arrayContaining(['whoami', 'search_orders']));
   });
 });

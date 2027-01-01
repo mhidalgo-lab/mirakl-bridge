@@ -347,7 +347,7 @@ Tools of the group `writes` change data: they are experimental and off by defaul
 | `connection` | string |  | Connection name, e.g. "prod". Default: the default connection; whoami lists them. |
 | `shop_ids` | array |  | Only these shops: orders, offers, shops and imports. Operator only. |
 | `updated_from` | string | yes | Changes on or after (required, at most 7 days back), ISO 8601, e.g. 2026-01-31. |
-| `updated_to` | string |  | Changes before (default: now), ISO 8601, e.g. 2026-01-31. |
+| `updated_to` | string |  | Last changed before (default: now), ISO 8601, e.g. 2026-01-31. |
 | `limit` | integer |  | Rows per page (1-100), e.g. 50. |
 | `cursor` | string |  | nextCursor from the previous page; same limit. |
 | `format` | `auto` \| `table` \| `csv` \| `json` |  | Data block format, e.g. csv. |

@@ -9,9 +9,9 @@ real-instance and real-client check. Mark a line done only with a link to the ev
 | Done | Check | How | Task |
 |---|---|---|---|
 | no | External security review finished; findings fixed or accepted with an ADR | [brief](../security/external-review-brief.md) | P9-02 |
-| no | Read-only checks of the team server on a real instance | `pnpm test:live`, then `serve` by hand | P2-18 |
-| no | Read-only checks from a staging Worker on a real instance | [Cloudflare guide](../guide/cloudflare.md) | P3-12 |
-| no | Every Phase 6 tool on a real instance | `pnpm test:live` | P6-20 |
+| no | Read-only checks of the team server on a real instance | `pnpm test:live`, then the same suite [through `serve`](testing.md#live-suite) | P2-18 |
+| no | Read-only checks from a staging Worker on a real instance | [Cloudflare guide](../guide/cloudflare.md), then `pnpm test:live` with `MB_LIVE_SERVER` | P3-12 |
+| no | Every Phase 6 tool on a real instance | `pnpm test:live`, once per role; a skipped step is not done | P6-20 |
 | no | Every write on a **writable** instance; experimental label removed for those that pass | [ADR-0024](../adr/0024-opt-in-writes.md) | P7-09, P7-10 |
 | no | Back-office link templates on a real operator and a real seller back office | [ADR-0026](../adr/0026-back-office-deep-links.md) | P8-02 |
 | no | Sign-in with each real provider: Google, GitHub, an OpenID Connect provider, Cloudflare Access; then a sensitive panel action with each, which needs a recent sign-in (ADR-0039) | [admin panel guide](../guide/admin-panel.md) | P9-08 |

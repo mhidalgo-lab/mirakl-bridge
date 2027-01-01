@@ -28,6 +28,7 @@ import {
   limitArg,
   mayRead,
   narrowShops,
+  normaliseDateTime,
   operatorOnly,
   PAGE_SHIFT_NOTE,
   requiredDateTimeArg,
@@ -72,17 +73,39 @@ const input = z.object({
   connection: connectionArg,
   shop_ids: shopIdsArg.describe('Only these shops: orders, offers, shops and imports. Operator only.'),
   updated_from: requiredDateTimeArg(`Changes on or after (required, at most ${CHANGED_MAX_DAYS} days back)`),
-  updated_to: dateTimeArg('Changes before (default: now)'),
+  updated_to: dateTimeArg('Last changed before (default: now)'),
   limit: limitArg(100, 20),
   cursor: cursorArg,
   format: formatArg,
 });
 
-const inWindow = (iso: string | undefined, from: number, to: number | undefined): boolean => {
-  if (iso === undefined) return false;
-  const t = Date.parse(iso);
-  return !Number.isNaN(t) && t >= from && (to === undefined || t < to);
-};
+/** The instant of an upstream date, or NaN when it is missing or not a date. Without a zone it is UTC on every host. */
+const instantOf = (iso: string | undefined): number =>
+  iso === undefined ? Number.NaN : Date.parse(normaliseDateTime(iso));
+
+/**
+ * Splits rows by the window. A row whose date is missing or unreadable is neither in nor out: it is counted apart, and
+ * the count of its part is then a lower bound.
+ */
+function splitByWindow<T>(
+  rows: readonly T[],
+  dateOf: (row: T) => string | undefined,
+  from: number,
+  to: number | undefined,
+): { inside: T[]; undated: number } {
+  const inside: T[] = [];
+  let undated = 0;
+  for (const row of rows) {
+    const t = instantOf(dateOf(row));
+    if (Number.isNaN(t)) undated++;
+    else if (t >= from && (to === undefined || t < to)) inside.push(row);
+  }
+  return { inside, undated };
+}
+
+/** The coverage sentence about rows left out because their date cannot be read; empty when there are none. */
+const undatedDetail = (n: number, what: string): string =>
+  n === 0 ? '' : ` ${n} more ${what} have no readable date, so they may be in the window: not counted.`;
 
 export const reportWhatChanged: ToolDefinition = defineTool({
   name: 'report_what_changed',
@@ -285,11 +308,19 @@ export const reportWhatChanged: ToolDefinition = defineTool({
           ErrorCode.NotFound,
           'the export has no shop column, so it cannot be limited to shops',
         );
-      const matched = all.filter(
-        (r) =>
-          (ids === undefined || (typeof r['shop_id'] === 'number' && ids.includes(r['shop_id']))) &&
-          (to === undefined || inWindow(String(r['updated'] ?? ''), from, to) || r['updated'] === undefined),
+      const ofShops = all.filter(
+        (r) => ids === undefined || (typeof r['shop_id'] === 'number' && ids.includes(r['shop_id'])),
       );
+      // Mirakl applied updated_from; only an updated_to needs the date of each row.
+      const { inside: matched, undated } =
+        to === undefined
+          ? { inside: ofShops, undated: 0 }
+          : splitByWindow(
+              ofShops,
+              (r) => (typeof r['updated'] === 'string' ? r['updated'] : undefined),
+              from,
+              to,
+            );
       for (const r of matched.slice(0, READ_MAX))
         rows.push({
           kind: 'offer',
@@ -299,11 +330,11 @@ export const reportWhatChanged: ToolDefinition = defineTool({
           state: r['active'] === true ? 'ACTIVE' : r['active'] === false ? 'INACTIVE' : undefined,
           updated: typeof r['updated'] === 'string' ? r['updated'] : undefined,
         });
-      counts.push({ part: 'offers', changed: matched.length, exact: !read.truncated });
+      counts.push({ part: 'offers', changed: matched.length, exact: !read.truncated && undated === 0 });
       return {
-        partial: matched.length > READ_MAX || read.truncated,
+        partial: matched.length > READ_MAX || read.truncated || undated > 0,
         // With a shop allowlist only what matched is told: the export's own size is marketplace-wide.
-        detail: `Counted ${matched.length} changed offer(s)${scoped ? '' : ` in ${all.length} export row(s)`}${matched.length > READ_MAX ? `; the first ${READ_MAX} are listed` : ''}${read.truncated ? '; the export was cut short, so more changed offers exist' : ''}.`,
+        detail: `Counted ${matched.length} changed offer(s)${scoped ? '' : ` in ${all.length} export row(s)`}${matched.length > READ_MAX ? `; the first ${READ_MAX} are listed` : ''}${read.truncated ? '; the export was cut short, so more changed offers exist' : ''}.${undatedDetail(undated, 'offer(s)')}`,
       };
     });
 
@@ -312,7 +343,10 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       const body = obj(data);
       const page = arr(body['shops']);
       const granted = keepGrantedRows(conn, page.map(shopRow), (s) => s.shop_id).rows;
-      const read = granted.filter((s) => to === undefined || inWindow(s.last_updated, from, to));
+      const { inside: read, undated } =
+        to === undefined
+          ? { inside: granted, undated: 0 }
+          : splitByWindow(granted, (s) => s.last_updated, from, to);
       const total = num(body['total_count']) ?? read.length;
       for (const s of read)
         rows.push({
@@ -323,13 +357,13 @@ export const reportWhatChanged: ToolDefinition = defineTool({
           state: safeCode(s.state),
           updated: s.last_updated,
         });
-      const exact = to === undefined || total <= READ_MAX;
+      const exact = to === undefined || (total <= READ_MAX && undated === 0);
       counts.push({ part: 'shops', changed: to === undefined ? total : read.length, exact });
       const more = total > page.length;
       return {
         partial: !exact || more,
         // With a shop allowlist the total is not told: it may count shops outside the grant.
-        detail: `Read ${granted.length} shop(s)${more ? (scoped ? '; more exist' : ` of ${total}`) : ''}.`,
+        detail: `Read ${granted.length} shop(s)${more ? (scoped ? '; more exist' : ` of ${total}`) : ''}.${undatedDetail(undated, 'shop(s)')}`,
       };
     });
 
@@ -342,13 +376,15 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       importShop !== undefined,
       async () => {
         const { data } = await take('product imports');
-        const read = keepGrantedRows(
-          conn,
-          arr(obj(data)['product_import_trackings']).filter((t) =>
-            inWindow(str(obj(t)['date_created']), from, to),
-          ),
-          (t) => num(obj(t)['shop_id']),
+        const granted = keepGrantedRows(conn, arr(obj(data)['product_import_trackings']), (t) =>
+          num(obj(t)['shop_id']),
         ).rows.filter((t) => inShops(num(obj(t)['shop_id'])));
+        const { inside: read, undated } = splitByWindow(
+          granted,
+          (t) => str(obj(t)['date_created']),
+          from,
+          to,
+        );
         for (const t of read) {
           const r = obj(t);
           rows.push({
@@ -360,8 +396,11 @@ export const reportWhatChanged: ToolDefinition = defineTool({
             updated: str(r['date_created']),
           });
         }
-        counts.push({ part: 'product imports', changed: read.length, exact: true });
-        return { partial: false, detail: `Read ${read.length} product import(s).` };
+        counts.push({ part: 'product imports', changed: read.length, exact: undated === 0 });
+        return {
+          partial: undated > 0,
+          detail: `Read ${read.length} product import(s).${undatedDetail(undated, 'import(s)')}`,
+        };
       },
       SEVERAL_SHOPS_SKIP,
     );
@@ -373,11 +412,15 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       async () => {
         const { data } = await take('offer imports');
         const body = obj(data);
-        const read = keepGrantedRows(
-          conn,
-          arr(body['data']).filter((t) => inWindow(str(obj(t)['date_created']), from, to)),
-          (t) => num(obj(t)['shop_id']),
-        ).rows.filter((t) => inShops(num(obj(t)['shop_id'])));
+        const granted = keepGrantedRows(conn, arr(body['data']), (t) => num(obj(t)['shop_id'])).rows.filter(
+          (t) => inShops(num(obj(t)['shop_id'])),
+        );
+        const { inside: read, undated } = splitByWindow(
+          granted,
+          (t) => str(obj(t)['date_created']),
+          from,
+          to,
+        );
         for (const t of read) {
           const r = obj(t);
           rows.push({
@@ -390,8 +433,11 @@ export const reportWhatChanged: ToolDefinition = defineTool({
           });
         }
         const more = str(body['next_page_token']) !== undefined;
-        counts.push({ part: 'offer imports', changed: read.length, exact: !more });
-        return { partial: more, detail: `Read ${read.length} offer import(s)${more ? '; more exist' : ''}.` };
+        counts.push({ part: 'offer imports', changed: read.length, exact: !more && undated === 0 });
+        return {
+          partial: more || undated > 0,
+          detail: `Read ${read.length} offer import(s)${more ? '; more exist' : ''}.${undatedDetail(undated, 'import(s)')}`,
+        };
       },
       SEVERAL_SHOPS_SKIP,
     );
@@ -403,7 +449,12 @@ export const reportWhatChanged: ToolDefinition = defineTool({
       async () => {
         const { data } = await take('message threads');
         const body = obj(data);
-        const read = arr(body['data']).filter((t) => inWindow(str(obj(t)['date_updated']), from, to));
+        const { inside: read, undated } = splitByWindow(
+          arr(body['data']),
+          (t) => str(obj(t)['date_updated']),
+          from,
+          to,
+        );
         for (const t of read) {
           const r = obj(t);
           rows.push({
@@ -416,10 +467,10 @@ export const reportWhatChanged: ToolDefinition = defineTool({
           });
         }
         const more = str(body['next_page_token']) !== undefined;
-        counts.push({ part: 'message threads', changed: read.length, exact: !more });
+        counts.push({ part: 'message threads', changed: read.length, exact: !more && undated === 0 });
         return {
-          partial: more,
-          detail: `Read ${read.length} thread(s) from one page${more ? '; more exist' : ''}.`,
+          partial: more || undated > 0,
+          detail: `Read ${read.length} thread(s) from one page${more ? '; more exist' : ''}.${undatedDetail(undated, 'thread(s)')}`,
         };
       },
       'Not read for a grant limited to some shops: threads cannot be filtered by shop.',
@@ -427,7 +478,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
 
     // Newest first by the instant, not the string: timestamps come with different offsets and precisions.
     const instant = (r: ChangeRow): number => {
-      const t = r.updated === undefined ? Number.NaN : Date.parse(r.updated);
+      const t = instantOf(r.updated);
       return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
     };
     rows.sort((a, b) => {
@@ -449,7 +500,14 @@ export const reportWhatChanged: ToolDefinition = defineTool({
     const gapNote = coverageGapNote(coverage);
     if (gapNote !== undefined) notes.push(gapNote);
     if (counts.some((c) => !c.exact))
-      notes.push('Some counts are lower bounds because a part was capped; narrow the window.');
+      notes.push(
+        'Counts with exact false are lower bounds: a part was capped (narrow the window) or has rows without a readable date (see coverage).',
+      );
+    // Mirakl keeps one update date per record, so an earlier change is hidden by a later one.
+    if (to !== undefined && to < now)
+      notes.push(
+        'Records are placed by their last update (imports by creation): one that changed in the window and again after updated_to is not in these counts.',
+      );
     const sentence = counts.map((c) => `${c.part} ${c.changed}`).join(', ');
     return shapeResult(ctx, {
       summary: `Changes since ${args.updated_from} on ${where(conn)}: ${sentence === '' ? 'nothing could be read' : sentence}${nextCursor === undefined ? '' : '; more rows on the next page'}.`,
