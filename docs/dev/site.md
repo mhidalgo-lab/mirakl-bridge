@@ -130,7 +130,9 @@ What of the theme is changed; the rest is stock:
 
 ## Known gaps
 
-- `pnpm typecheck` does not check the `.astro` files; the build does not type-check either.
+- `pnpm typecheck` does not check the `.astro` files; the build does not type-check either. The tool for it,
+  `@astrojs/check` (0.9.12), accepts TypeScript 5 and 6 and the repository uses 7. Add it to the `typecheck` script of
+  `site/` when it accepts 7.
 - The build prints two warnings: a deprecated Vite option of Astro, and no sitemap (no `site` address is set, so
   pages have no canonical link).
 - On a phone a wide table other than one of arguments scrolls sideways.
