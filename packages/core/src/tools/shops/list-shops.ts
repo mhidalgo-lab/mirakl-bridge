@@ -19,6 +19,7 @@ import {
   shopIdsArg,
   where,
 } from '../common.ts';
+import { listShopsOutput } from '../output-schemas.ts';
 
 const input = z.object({
   connection: connectionArg,
@@ -40,6 +41,7 @@ export const listShops: ToolDefinition = defineTool({
   roles: ['operator'],
   cost: 1,
   inputSchema: input,
+  outputSchema: listShopsOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator']);
     const shopIds = narrowShops(conn, args.shop_ids);

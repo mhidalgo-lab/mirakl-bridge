@@ -23,6 +23,7 @@ import {
   resolveConnection,
   where,
 } from '../common.ts';
+import { listReturnsOutput } from '../output-schemas.ts';
 import { fetchReturns } from './fetch.ts';
 
 // Return state codes are not a closed list in the public documentation (research: documented examples only), so any
@@ -55,6 +56,7 @@ export const listReturns: ToolDefinition = defineTool({
   roles: ['operator', 'seller'],
   cost: 1,
   inputSchema: input,
+  outputSchema: listReturnsOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     refuseWhenShopScoped(conn, 'list_returns');

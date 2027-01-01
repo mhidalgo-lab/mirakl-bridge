@@ -21,6 +21,7 @@ import {
   resolveConnection,
   where,
 } from '../common.ts';
+import { listShipmentsOutput } from '../output-schemas.ts';
 
 const input = z.object({
   connection: connectionArg,
@@ -49,6 +50,7 @@ export const listShipments: ToolDefinition = defineTool({
   roles: ['operator', 'seller'],
   cost: 1,
   inputSchema: input,
+  outputSchema: listShipmentsOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     refuseWhenShopScoped(conn, 'list_shipments');

@@ -21,6 +21,7 @@ import {
   sellerConnection,
   testContext,
 } from './harness/index.ts';
+import { expectOutput } from './harness/output-schema.ts';
 
 export type ElicitAnswer = { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> };
 
@@ -143,6 +144,11 @@ export async function setup(
         content: Array<{ text?: string }>;
         structuredContent?: Record<string, unknown>;
       };
+      if (r.isError !== true)
+        expectOutput(
+          CORE_TOOLS.find((t) => t.name === tool),
+          r.structuredContent,
+        );
       return {
         isError: r.isError === true,
         text: r.content.map((x) => x.text ?? '').join('\n'),

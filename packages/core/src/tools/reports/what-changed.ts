@@ -40,6 +40,7 @@ import {
   where,
 } from '../common.ts';
 import { readOfferExport } from '../offers/list-offers.ts';
+import { reportWhatChangedOutput } from '../output-schemas.ts';
 import { type CoverageRow, coverageGapNote, degradedOutcome } from './read-part.ts';
 
 const DAY_MS = 86_400_000;
@@ -117,6 +118,7 @@ export const reportWhatChanged: ToolDefinition = defineTool({
   cost: 6,
   reads: ['search_orders', 'list_offers', 'list_shops', 'list_product_imports', 'list_threads'],
   inputSchema: input,
+  outputSchema: reportWhatChangedOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_ids']);

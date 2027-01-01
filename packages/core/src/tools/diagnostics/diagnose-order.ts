@@ -27,6 +27,7 @@ import {
   where,
 } from '../common.ts';
 import { checkTarget, fetchOrders, fetchShipments } from '../orders/fetch.ts';
+import { diagnoseOrderOutput } from '../output-schemas.ts';
 import { DUE_SOON_HOURS } from '../reports/orders-at-risk.ts';
 
 export type CheckStatus = 'pass' | 'attention' | 'fail' | 'unknown' | 'info';
@@ -246,6 +247,7 @@ export const diagnoseOrder: ToolDefinition = defineTool({
   roles: ['operator', 'seller'],
   cost: 2,
   inputSchema: input,
+  outputSchema: diagnoseOrderOutput,
   async handler(args, ctx: ToolContext) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     checkTarget(conn, args);

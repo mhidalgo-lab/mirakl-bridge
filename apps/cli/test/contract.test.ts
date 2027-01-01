@@ -51,6 +51,19 @@ describe('public contract', () => {
     ]);
   });
 
+  it('reports a result field that is removed, renamed or no longer always there', () => {
+    const output = (shape: z.ZodRawShape) =>
+      toolLines([{ ...search, outputSchema: z.looseObject(shape) as never }]);
+    const before = output({ connection: z.string(), id: z.union([z.number(), z.string()]) });
+    expect(compareContract(before, output({ connection: z.string().optional(), id: z.number() }))).toEqual({
+      removed: [
+        'tool search_orders output connection type=string',
+        'tool search_orders output id type=string',
+      ],
+      added: ['tool search_orders output connection type=string optional'],
+    });
+  });
+
   it('reports a narrowed enum and a newly required argument', () => {
     const diff = withSchema(z.object({ ...search.inputSchema.shape, states: z.array(z.enum(['SHIPPING'])) }));
     expect(diff.removed).toContain('tool search_orders field states[] value "WAITING_ACCEPTANCE"');

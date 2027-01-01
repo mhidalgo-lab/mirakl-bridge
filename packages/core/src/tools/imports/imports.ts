@@ -50,6 +50,7 @@ import {
   shopNameArg,
   where,
 } from '../common.ts';
+import { getImportStatusOutput, listProductImportsOutput } from '../output-schemas.ts';
 import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
 
 /** Lines of an error report shown; the rest is counted, not shown. */
@@ -135,6 +136,7 @@ export const listProductImports: ToolDefinition = defineTool({
     cursor: cursorArg,
     format: formatArg,
   }),
+  outputSchema: listProductImportsOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_id', 'shop_name']);
@@ -332,6 +334,7 @@ export const getImportStatus: ToolDefinition = defineTool({
       .default(true)
       .describe('Also read the error report when the status says there is one.'),
   }),
+  outputSchema: getImportStatusOutput,
   async handler(args, ctx) {
     const kind: ImportKind = IMPORT_KINDS[args.kind];
     const conn = resolveConnection(ctx, args, kind.roles);
