@@ -46,7 +46,7 @@ Result values: `ok`, `fails (note)`, `n/a`, `to verify` (not yet checked). Real 
 | VS Code | to verify | to verify | to verify | to verify | to verify | | to verify |
 | Cursor | to verify | to verify | to verify | to verify | to verify | | to verify |
 | MCP Inspector | to verify | to verify | to verify | to verify | to verify | | to verify |
-| MCP TypeScript SDK client (automated) | `@modelcontextprotocol/client` 2.4.0 | CIMD, and DCR with a confidential client | ok (`packages/http-app/test/e2e/oauth-sdk-client.test.ts`) | ok (same file) | ok (same file) | Runs in `pnpm test`, in process against the app, the fake identity provider and the fake marketplace; the Worker project runs it on D1 too. The SDK accepts only `https` client metadata addresses, so the loopback `http` test-mode addresses are covered by the server's own tests. | 2026-12-17 |
+| MCP TypeScript SDK client (automated) | `@modelcontextprotocol/client` 2.6.0 | CIMD, and DCR with a confidential client | ok (`packages/http-app/test/e2e/oauth-sdk-client.test.ts`) | ok (same file) | ok (same file) | Runs in `pnpm test`, in process against the app, the fake identity provider and the fake marketplace; the Worker project runs it on D1 too. The SDK accepts only `https` client metadata addresses, so the loopback `http` test-mode addresses are covered by the server's own tests. | 2026-12-17 |
 
 ### What the automated row covers
 
