@@ -101,8 +101,10 @@ SQLite) that keeps the Mirakl credentials **encrypted** and gives each person a 
 
 - a workspace is one instance and one credential with the tool groups it offers; a grant gives each person a subset of
   it and, for operator workspaces, can limit them to some **shops**;
-- customer personal data and accounting documents are off unless the workspace **and** the grant allow them; nothing from
-  Mirakl is stored;
+- customer personal data and accounting documents are off unless the workspace **and** the grant allow them; Mirakl
+  answers are not written to the database, except for a short time in two opt-in cases: the preview of a write that waits
+  for approval, and the (sealed) result of a call run as a task; a few are cached in memory for minutes
+  ([what is stored](docs/security/data-protection.md));
 - an **audit log** (who used which tool, with argument names only, never values), per-person and per-device limits,
   shared limits for the Mirakl credential, and an admin API and `admin` command for setup;
 - optional **pass-through** workspaces where each caller brings their own Mirakl key per request, and **personal**

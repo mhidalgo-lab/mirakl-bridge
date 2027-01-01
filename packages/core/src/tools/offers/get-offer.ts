@@ -15,6 +15,7 @@ import {
   resolveConnection,
   where,
 } from '../common.ts';
+import { getOfferOutput } from '../output-schemas.ts';
 
 const input = z.object({
   connection: connectionArg,
@@ -33,6 +34,7 @@ export const getOffer: ToolDefinition = defineTool({
   roles: ['operator', 'seller'],
   cost: 1,
   inputSchema: input,
+  outputSchema: getOfferOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     let data: unknown;

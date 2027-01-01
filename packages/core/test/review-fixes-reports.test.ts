@@ -420,3 +420,79 @@ describe('shop-name completion is reduced to a safe character set', () => {
     expect(await completeShop(ctx, 'harbor', undefined)).toEqual([]);
   });
 });
+
+describe('report_what_changed with dates it cannot read', () => {
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  const window = { updated_from: '2026-12-02T00:00:00Z', updated_to: '2026-12-04T00:00:00Z' };
+  const run = async (path: string, body: string, args: Record<string, unknown> = window) => {
+    const fake = new FakeMirakl();
+    const t = await connectAt(fake, undefined, {
+      now,
+      fetch: async (input, init) =>
+        new URL(String(input)).pathname.endsWith(path)
+          ? new Response(body, {
+              status: 200,
+              headers: { 'content-type': path === '/offers/export' ? 'text/csv' : 'application/json' },
+            })
+          : fake.fetch(input, init),
+    });
+    const r = await t.call('report_what_changed', args);
+    expect(r.isError, r.text).toBe(false);
+    const part = (key: string, name: string) => rowsOf(r, key).find((c) => c['part'] === name);
+    return { r, count: (n: string) => part('counts', n), coverage: (n: string) => part('coverage', n) };
+  };
+  const offers = (...dates: string[]) =>
+    ['offer-id;shop-id;last-updated', ...dates.map((d, i) => `${i + 1};2001;${d}`)].join('\n');
+  const IN = '2026-12-03T00:00:00Z';
+
+  it.each([
+    ['blank', offers(IN, '')],
+    ['unreadable', offers(IN, '03/12/2026 10h')],
+  ])('leaves an offer with a %s date out and says so', async (_, csv) => {
+    const { r, count, coverage } = await run('/offers/export', csv);
+    expect(count('offers')).toMatchObject({ changed: 1, exact: false });
+    expect(coverage('offers')).toMatchObject({ status: 'partial' });
+    expect(coverage('offers')?.['detail']).toContain('1 more offer(s) have no readable date');
+    expect(r.text).toContain('lower bounds');
+  });
+
+  it('counts no offer as in the window when the export has no date column', async () => {
+    const { count, coverage } = await run('/offers/export', 'offer-id;shop-id\n1;2001\n2;2001');
+    expect(count('offers')).toMatchObject({ changed: 0, exact: false });
+    expect(coverage('offers')?.['detail']).toContain('2 more offer(s)');
+  });
+
+  it('stays exact when every date is readable, and says what a past window means', async () => {
+    const { r, count, coverage } = await run('/offers/export', offers(IN, '2026-12-06T00:00:00Z'));
+    expect(count('offers')).toMatchObject({ changed: 1, exact: true });
+    expect(coverage('offers')).toMatchObject({ status: 'read' });
+    expect(r.text).toContain('placed by their last update');
+  });
+
+  it('needs no date without updated_to: Mirakl applied updated_from', async () => {
+    const { r, count } = await run('/offers/export', 'offer-id;shop-id\n1;2001\n2;2001', {
+      updated_from: window.updated_from,
+    });
+    expect(count('offers')).toMatchObject({ changed: 2, exact: true });
+    expect(r.text).not.toContain('placed by their last update');
+  });
+
+  it.each([
+    [
+      'shops',
+      '/shops',
+      { shops: [{ shop_id: 2001, last_updated_date: IN }, { shop_id: 2002 }], total_count: 2 },
+    ],
+    [
+      'product imports',
+      '/products/imports',
+      { product_import_trackings: [{ import_id: 1, date_created: IN }, { import_id: 2 }] },
+    ],
+    ['offer imports', '/offers/imports', { data: [{ import_id: 1, date_created: IN }, { import_id: 2 }] }],
+    ['message threads', '/inbox/threads', { data: [{ id: 'a', date_updated: IN }, { id: 'b' }] }],
+  ])('marks %s inexact when a row has no date', async (name, path, body) => {
+    const { count, coverage } = await run(path, JSON.stringify(body));
+    expect(count(name)).toMatchObject({ changed: 1, exact: false });
+    expect(coverage(name)).toMatchObject({ status: 'partial' });
+  });
+});

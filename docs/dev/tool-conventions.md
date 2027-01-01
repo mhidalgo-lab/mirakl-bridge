@@ -72,6 +72,10 @@ could not be made.
 `structured-cap.test.ts` runs every tool with one row allowed. A paged tool passes `resume`, so that `nextCursor`
 continues after the last row shown.
 
+Declare the shape of `structured` in `packages/core/src/tools/output-schemas.ts` (ADR-0041): open objects, a field
+optional unless every result has it, codes and states as text. `connect()` in the tests compares every result with it, so
+a field that is not declared fails. Then refresh the contract: `UPDATE_CONTRACT=1 pnpm vitest run contract.test`.
+
 ## Errors
 
 Throw `MbError` with a code from `errors.ts`, a message that does not quote user input or upstream text, and a hint

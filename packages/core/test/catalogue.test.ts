@@ -13,6 +13,7 @@ import {
   ToolRegistry,
   WRITE_TOOLS,
 } from '../src/index.ts';
+import { outputJsonSchema, outputProblems } from './harness/output-schema.ts';
 import { connect } from './helpers.ts';
 
 const MAX_DESCRIPTION_CHARS = 600;
@@ -27,6 +28,36 @@ describe('catalogue', () => {
     const r = new ToolRegistry();
     for (const t of CORE_TOOLS) r.register(t);
     expect(r.list()).toHaveLength(CORE_TOOLS.length);
+  });
+
+  it('every tool declares an open output schema, and tools/list does not carry it (ADR-0041)', async () => {
+    for (const t of CORE_TOOLS) {
+      expect(t.outputSchema, t.name).toBeDefined();
+      const closed = JSON.stringify(outputJsonSchema(t)).includes('"additionalProperties":false');
+      expect(closed, t.name).toBe(false);
+    }
+    const { tools } = await (await connect()).client.listTools();
+    expect(tools.filter((t) => t.outputSchema !== undefined)).toEqual([]);
+  });
+
+  it('the harness tells a field the schema does not name, a wrong type and a missing field', () => {
+    const def = READ_TOOLS.find((t) => t.name === 'report_what_changed') as (typeof READ_TOOLS)[number];
+    const good = {
+      connection: 'default',
+      window: { from: 'a', to: null },
+      counts: [{ part: 'orders', changed: 1, exact: true }],
+      ordersByState: [],
+      items: [{ kind: 'order', id: 7, state: undefined }],
+      totalCount: 1,
+    };
+    expect(outputProblems(def, good)).toEqual([]);
+    expect(
+      outputProblems(def, { ...good, totalCount: undefined, extra: 1, items: [{ kind: 'order', id: true }] }),
+    ).toEqual([
+      '$.totalCount: missing',
+      '$.items[].id: boolean, not number or string',
+      '$.extra: not in the output schema',
+    ]);
   });
 
   it('every tool declares a valid shop scope (the reasons table is checked by scripts/check-shop-scope.ts)', () => {

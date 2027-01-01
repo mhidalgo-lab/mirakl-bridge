@@ -25,6 +25,7 @@ import {
   singleShopQuery,
   where,
 } from '../common.ts';
+import { reportShopHealthOutput } from '../output-schemas.ts';
 import { resolveShopFilter, SHOP_RESOLVE_COST } from '../shops/resolve-shop.ts';
 import {
   COVERAGE_COLUMNS,
@@ -96,6 +97,7 @@ export const reportShopHealth: ToolDefinition = defineTool({
     updated_from: dateTimeArg('Failed imports counted from this date; default 7 days ago'),
     format: formatArg,
   }),
+  outputSchema: reportShopHealthOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator']);
     const now = ctx.clock.now();

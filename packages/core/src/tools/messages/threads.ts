@@ -24,6 +24,7 @@ import {
   resolveConnection,
   where,
 } from '../common.ts';
+import { getThreadOutput, listThreadsOutput } from '../output-schemas.ts';
 
 const ENTITY_TYPES = {
   orders: 'MMP_ORDER',
@@ -147,6 +148,7 @@ export const listThreads: ToolDefinition = defineTool({
     cursor: cursorArg,
     format: formatArg,
   }),
+  outputSchema: listThreadsOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     refuseWhenShopScoped(conn, 'list_threads');
@@ -265,6 +267,7 @@ export const getThread: ToolDefinition = defineTool({
       .regex(THREAD_ID_RE, 'thread id: letters, digits and - only, up to 64 characters')
       .describe('Thread id as returned by list_threads.'),
   }),
+  outputSchema: getThreadOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     let data: unknown;

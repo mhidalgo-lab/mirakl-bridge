@@ -13,6 +13,7 @@ import { defineTool, type ToolDefinition } from '../../tool.ts';
 import { VERSION } from '../../version.ts';
 import type { WriteApprovals } from '../../writes/types.ts';
 import { connectionArg } from '../common.ts';
+import { whoamiOutput } from '../output-schemas.ts';
 
 const input = z.object({
   connection: connectionArg,
@@ -104,6 +105,7 @@ export const whoami: ToolDefinition = defineTool({
   roles: ['operator', 'seller'],
   cost: 2,
   inputSchema: input,
+  outputSchema: whoamiOutput,
   async handler(args, ctx) {
     const conn = ctx.connections.get(args.connection);
     const config = describeConnection(conn);

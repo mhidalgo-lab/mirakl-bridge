@@ -28,6 +28,7 @@ import {
   shopIdsArg,
   where,
 } from '../common.ts';
+import { reportOrdersAtRiskOutput } from '../output-schemas.ts';
 import {
   type CoverageRow,
   type CoverageStatus,
@@ -237,6 +238,7 @@ export const reportOrdersAtRisk: ToolDefinition = defineTool({
   cost: PARTS.length + 1,
   reads: ['search_orders'],
   inputSchema: input,
+  outputSchema: reportOrdersAtRiskOutput,
   async handler(args, ctx) {
     const conn = resolveConnection(ctx, args, ['operator', 'seller']);
     operatorOnly(conn, args, ['shop_ids']);

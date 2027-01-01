@@ -11,6 +11,7 @@ import {
   type ToolDefinition,
 } from '../src/index.ts';
 import { FakeMirakl, testContext } from './harness/index.ts';
+import { expectOutput } from './harness/output-schema.ts';
 
 export interface Connected {
   readonly client: Client;
@@ -47,8 +48,9 @@ export async function connect(
   options: ConnectOptions = {},
 ): Promise<Connected> {
   const contexts: ToolContext[] = [];
+  const tools = options.tools ?? READ_TOOLS;
   const server = buildMcpServer({
-    tools: options.tools ?? READ_TOOLS,
+    tools,
     contextFor: () => {
       const base = testContext({
         fetch: options.fetch ?? fake.fetch,
@@ -83,6 +85,11 @@ export async function connect(
         structuredContent?: Record<string, unknown>;
         _meta?: Record<string, unknown>;
       };
+      if (r.isError !== true)
+        expectOutput(
+          tools.find((t) => t.name === name),
+          r.structuredContent,
+        );
       return {
         isError: r.isError === true,
         text: r.content.map((c) => c.text ?? '').join('\n'),

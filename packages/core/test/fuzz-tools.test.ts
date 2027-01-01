@@ -25,6 +25,7 @@ import {
   sellerConnection,
   testContext,
 } from './harness/index.ts';
+import { expectOutput } from './harness/output-schema.ts';
 import { VALID_CALLS } from './harness/valid-calls.ts';
 
 type Args = Record<string, unknown>;
@@ -113,8 +114,14 @@ async function server() {
   const call = async (name: string, args: Args) => {
     const r = (await client.callTool({ name, arguments: args })) as {
       isError?: boolean;
+      structuredContent?: unknown;
       _meta?: Record<string, unknown>;
     };
+    if (r.isError !== true)
+      expectOutput(
+        CORE_TOOLS.find((t) => t.name === name),
+        r.structuredContent,
+      );
     const code = (r._meta?.[ERROR_META_KEY] as { code?: string } | undefined)?.code;
     return { isError: r.isError === true, code };
   };

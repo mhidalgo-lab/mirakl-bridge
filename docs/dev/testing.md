@@ -96,9 +96,23 @@ boots the Worker runtime with `MB_OAUTH` and `MB_OIDC_*` set and drives the flow
 
 ## Live suite
 
-`live/` runs a few read-only checks against a real test instance. It is skipped unless `MB_LIVE_URL` and one
-credential are set (`MB_LIVE_API_KEY`, `MB_LIVE_TOKEN`, or `MB_LIVE_OAUTH_CLIENT_ID` + `MB_LIVE_OAUTH_CLIENT_SECRET`;
-optionally `MB_LIVE_ROLE`, `MB_LIVE_SHOP_ID`, `MB_LIVE_ORDER_ID`). Its fetch only allows GET requests to the
-configured instance's API. Assertions are about shape, never about a marketplace's data, and nothing returned is
-printed. In CI it runs only on demand in the `live` environment, never on pull requests from forks, and only
+`live/` calls every read tool against a real test instance, in the order of `live/plan.ts`: each step takes its ids from
+the answers before it. It is skipped unless it has a target:
+
+- an instance, through this checkout: `MB_LIVE_URL` and one credential (`MB_LIVE_API_KEY`, `MB_LIVE_TOKEN`, or
+  `MB_LIVE_OAUTH_CLIENT_ID` + `MB_LIVE_OAUTH_CLIENT_SECRET`; optionally `MB_LIVE_ROLE`, `MB_LIVE_SHOP_ID`,
+  `MB_LIVE_ORDER_ID`, and `MB_LIVE_ACCOUNTING=true` for the accounting tool). Its fetch only allows GET requests to the
+  configured instance's API;
+- a deployed team server, over HTTP: `MB_LIVE_SERVER` (the workspace address, `https://<host>/w/<workspace>/mcp`) and
+  `MB_LIVE_DEVICE_TOKEN`. The plan names read tools only.
+
+Run it once with an operator and once with a seller credential. A step is **skipped with its reason**, never passed, when
+the instance has nothing to read (no order, no thread), refuses the credential, or lacks an optional API: a skipped
+step is not evidence. Assertions are about shape, never about a marketplace's data, and nothing returned is printed.
+With `MB_LIVE_REPORT=<file>` the run adds a table of statuses to that file (version, commit, date, role, step, result; no
+instance, id or value), which can be linked from the [launch checklist](launch-checklist.md).
+
+`scripts/test/live-plan.test.ts` runs the plan on the fake marketplace and fails when a read tool has no step.
+
+In CI the suite runs only on demand in the `live` environment, never on pull requests from forks, and only
 against an instance that may be used publicly: never a client's (ADR-0015).
