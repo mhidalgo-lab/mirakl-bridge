@@ -64,6 +64,14 @@ describe('serve environment', () => {
     );
   });
 
+  it('sends output schemas only with MB_OUTPUT_SCHEMAS=true (ADR-0042)', () => {
+    expect(parseServeEnv(BASE, { mode: 'serve' }).app.outputSchemas).toBe(false);
+    expect(parseServeEnv({ ...BASE, MB_OUTPUT_SCHEMAS: 'true' }, { mode: 'serve' }).app.outputSchemas).toBe(
+      true,
+    );
+    expect(fails({ ...BASE, MB_OUTPUT_SCHEMAS: 'maybe' })).toMatch(/MB_OUTPUT_SCHEMAS/);
+  });
+
   it('keeps MCP Apps views off unless MB_VIEWS=true (ADR-0033)', () => {
     expect(parseServeEnv(BASE, { mode: 'serve' }).app.views).toBe(false);
     expect(parseServeEnv({ ...BASE, MB_VIEWS: 'true' }, { mode: 'serve' }).app.views).toBe(true);

@@ -509,6 +509,7 @@ export function mcpRoute(deps: AppDeps, services: SharedServices, catalogue: Too
           tools,
           hiddenByBudget: hidden,
           ...(config.views === true ? { views: true } : {}),
+          ...(config.outputSchemas === true ? { outputSchemas: true } : {}),
           ...(budgetReason === undefined ? {} : { budgetReason }),
           toolsAdvice: 'Ask a workspace admin to change the workspace groups or your grant.',
           ...(quota === undefined || quota.allowed ? {} : { callRefusal: { error: quota.error, requestId } }),

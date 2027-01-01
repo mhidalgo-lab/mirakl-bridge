@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2027-01-01
 - Amends: ADR-0035 (how result fields are recorded)
+- Amended by: ADR-0042 (a setting sends the schemas)
 
 ## Context
 

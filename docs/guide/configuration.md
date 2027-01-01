@@ -34,6 +34,7 @@ variables are rejected, so a typo fails loudly instead of being ignored.
 | `MB_LIMITS_TIMEOUT_MS` | `20000` | Per-request timeout. |
 | `MB_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` (stderr). |
 | `MB_VIEWS` | `false` | `true` offers interactive views to clients that support MCP Apps. See "Views (MCP Apps)" below. |
+| `MB_OUTPUT_SCHEMAS` | `false` | `true` sends the output schema of every tool. See "Output schemas" below. |
 | `MB_CONFIG` | | Path to a YAML file (below). |
 | `MB_CONNECTION` | | With `MB_CONFIG`: which connection is the default. |
 | `MB_OTEL` | `false` | `true` sends traces, metrics and logs about the server to your OTLP collector. Needs `MB_OTEL_ENDPOINT`. See [self-monitoring](observability.md). |
@@ -207,6 +208,17 @@ A view draws the data of the result and nothing more: it makes no network reques
 
 On a team server (`serve` or the Worker) only clients that speak protocol revision 2026-07-28 get views: an earlier
 revision over stateless HTTP does not repeat what the client supports. Views have not been checked in a real client.
+
+## Output schemas
+
+With `MB_OUTPUT_SCHEMAS=true`, `tools/list` carries an `outputSchema` for each tool: the fields of its structured result
+and their types. Turn it on for a program or client that reads them, for example to generate types or check results. It
+is off by default because it makes the list about 70 % larger, and many clients put the list in the model's context in
+every session. Results are the same either way ([ADR-0042](../adr/0042-output-schemas-setting.md)).
+
+A client that checks results refuses one that does not match. The schemas allow unknown fields, so a newer server does
+not break it. They have not been checked against a real marketplace: if such a client refuses a result, turn the setting
+off and report it.
 
 ## Roles
 

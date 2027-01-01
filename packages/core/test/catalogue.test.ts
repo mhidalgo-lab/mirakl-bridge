@@ -30,7 +30,7 @@ describe('catalogue', () => {
     expect(r.list()).toHaveLength(CORE_TOOLS.length);
   });
 
-  it('every tool declares an open output schema, and tools/list does not carry it (ADR-0041)', async () => {
+  it('every tool declares an open output schema, and tools/list does not carry it by default (ADR-0041)', async () => {
     for (const t of CORE_TOOLS) {
       expect(t.outputSchema, t.name).toBeDefined();
       const closed = JSON.stringify(outputJsonSchema(t)).includes('"additionalProperties":false');

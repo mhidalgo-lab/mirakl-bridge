@@ -81,6 +81,8 @@ export const SERVE_ENV_KEYS = [
   'MB_WRITE_CARRIER_DOMAINS',
   // MCP Apps views (ADR-0033).
   'MB_VIEWS',
+  // Output schemas in tools/list (ADR-0042).
+  'MB_OUTPUT_SCHEMAS',
   // Self-monitoring (ADR-0029).
   ...TELEMETRY_ENV_KEYS,
   // MCP Tasks (ADR-0030, experimental).
@@ -271,6 +273,7 @@ export function parseServeEnv(env: Env, options: ParseOptions): ServeConfig {
     writes: writesFrom(env),
     cache: flag('MB_CACHE', env['MB_CACHE']),
     views: flag('MB_VIEWS', env['MB_VIEWS']),
+    outputSchemas: flag('MB_OUTPUT_SCHEMAS', env['MB_OUTPUT_SCHEMAS']),
   };
   return {
     database: (env['MB_DATABASE'] as string).trim(),

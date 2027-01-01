@@ -45,3 +45,4 @@ See ADR-0001 for when an ADR is needed.
 | [0039](0039-sign-in-assurance-and-ending-every-session.md) | What counts as a recent sign-in, required claims, and ending every session (amends 0022) |
 | [0040](0040-audit-log-copy-and-integrity.md) | A second copy of the audit log as log lines; no tamper evidence |
 | [0041](0041-declared-output-schemas.md) | Output schemas are declared and tested, and not sent to clients (amends 0035) |
+| [0042](0042-output-schemas-setting.md) | A setting that sends the output schemas to clients, off by default (amends 0041) |
