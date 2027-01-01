@@ -32,4 +32,4 @@ jobs:
           MB_LIVE_API_KEY: ${{ secrets.MB_LIVE_API_KEY }}
           MB_LIVE_ROLE: ${{ vars.MB_LIVE_ROLE || 'seller' }}
           MB_LIVE_ORDER_ID: ${{ vars.MB_LIVE_ORDER_ID }}
-        run: pnpm test:live
+        run: MB_LIVE_REPORT="$GITHUB_STEP_SUMMARY" pnpm test:live
