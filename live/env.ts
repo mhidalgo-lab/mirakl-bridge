@@ -62,7 +62,41 @@ export function liveSettings(env: Env = process.env): LiveSettings | undefined {
       role,
       auth: credential.auth,
       ...(shopId === undefined ? {} : { shopId: Number(shopId) }),
+      ...(setting(env, 'MB_LIVE_ACCOUNTING') === 'true' ? { accounting: true } : {}),
     }),
     knownOrderId: setting(env, 'MB_LIVE_ORDER_ID'),
   };
+}
+
+/** What the live suite talks to: an instance through this checkout, or a deployed team server over HTTP. */
+export type LiveTarget =
+  | { readonly kind: 'instance'; readonly connection: Connection; readonly orderId: string | undefined }
+  | {
+      readonly kind: 'server';
+      readonly url: URL;
+      readonly token: Secret;
+      readonly orderId: string | undefined;
+    };
+
+/** MB_LIVE_SERVER (a workspace endpoint) with MB_LIVE_DEVICE_TOKEN, or else the instance settings above. */
+export function liveTarget(env: Env = process.env): LiveTarget | undefined {
+  const orderId = setting(env, 'MB_LIVE_ORDER_ID');
+  const server = setting(env, 'MB_LIVE_SERVER');
+  const token = setting(env, 'MB_LIVE_DEVICE_TOKEN');
+  if (server !== undefined || token !== undefined) {
+    if (server === undefined || token === undefined)
+      throw new Error('MB_LIVE_SERVER and MB_LIVE_DEVICE_TOKEN go together.');
+    const url = new URL(server);
+    const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))
+      throw new Error('MB_LIVE_SERVER must be an https address (http only on this machine).');
+    return { kind: 'server', url, token: new Secret(token), orderId };
+  }
+  const settings = liveSettings(env);
+  return settings && { kind: 'instance', connection: settings.connection, orderId };
+}
+
+/** A file the evidence of the run is added to (statuses only), when the runner names one. */
+export function liveReport(env: Env = process.env): string | undefined {
+  return setting(env, 'MB_LIVE_REPORT');
 }
