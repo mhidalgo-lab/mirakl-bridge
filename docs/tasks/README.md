@@ -3,7 +3,7 @@
 One file per deliverable, with YAML front matter (`id`, `title`, `status: todo|doing|done|blocked`, `depends`,
 `adr`). See ADR-0001.
 
-Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../ROADMAP.md#task-index).
+Phases 2–10 are summarised with priorities and dependencies in [ROADMAP.md](../ROADMAP.md#task-index).
 
 | Task | Status |
 |---|---|
@@ -122,3 +122,11 @@ Phases 2–9 are summarised with priorities and dependencies in [ROADMAP.md](../
 | [P9-12: Session termination](phase-9/P9-12-session-termination.md) | done |
 | [P9-13: Security event logging](phase-9/P9-13-security-logging.md) | done |
 | [P9-14: Written security rules](phase-9/P9-14-written-security-rules.md) | done |
+| [P10-01: Import preflight: check a file before it is imported](phase-10/P10-01-import-preflight.md) | todo |
+| [P10-02: Scheduled alerts and digests](phase-10/P10-02-alerts-and-digests.md) | todo |
+| [P10-03: A shareable compatibility report](phase-10/P10-03-compatibility-evidence.md) | todo |
+| [P10-04: Report snapshots and comparison](phase-10/P10-04-report-snapshots.md) | todo |
+| [P10-05: Tasks that survive a restart, and on Workers](phase-10/P10-05-durable-tasks.md) | todo |
+| [P10-06: Reviewed bulk changes](phase-10/P10-06-bulk-remediation.md) | blocked |
+| [P10-07: Access from identity-provider groups](phase-10/P10-07-group-provisioning.md) | todo |
+| [P10-08: Connect to the address that was checked](phase-10/P10-08-pinned-outbound-connections.md) | todo |
