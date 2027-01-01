@@ -149,6 +149,12 @@ up to 8 more D1 queries ([limits](cloudflare-limits.md#writes)) and the daily pu
 Off. Set `MB_VIEWS` to `"true"` in `vars` to offer [views](configuration.md#views-mcp-apps) to clients that support MCP
 Apps over protocol revision 2026-07-28 ([ADR-0033](../adr/0033-mcp-apps-views.md)).
 
+## Output schemas
+
+Off. Set `MB_OUTPUT_SCHEMAS` to `"true"` in `vars` to send the [output schema](configuration.md#output-schemas) of every
+tool in `tools/list`. The list is then larger and costs more CPU, most of it on the first list of a new isolate; that
+was not measured on the Free plan.
+
 ## Self-monitoring (optional)
 
 Set the vars `MB_OTEL=true` and `MB_OTEL_ENDPOINT`, and store any API key with `wrangler secret put MB_OTEL_HEADERS`,

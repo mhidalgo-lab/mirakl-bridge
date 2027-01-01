@@ -85,6 +85,7 @@ export const ENV_KEYS = [
   'MB_WRITES',
   'MB_WRITES_EXPERIMENTAL',
   'MB_VIEWS',
+  'MB_OUTPUT_SCHEMAS',
   'MB_WRITE_LIMIT',
   'MB_WRITE_PRICE_CHANGE_PCT',
   'MB_WRITE_CARRIER_DOMAINS',
@@ -141,6 +142,8 @@ export interface ServerConfig {
   readonly writes?: WritesConfig;
   /** `MB_VIEWS=true` (ADR-0033): offer MCP Apps views to a client that declares the extension. Absent: off. */
   readonly views?: true;
+  /** `MB_OUTPUT_SCHEMAS=true` (ADR-0042): send the tools' output schemas in `tools/list`. Absent: off. */
+  readonly outputSchemas?: true;
   /** MCP Tasks (ADR-0030, experimental): present and true only with MB_TASKS. */
   readonly tasks?: boolean;
 }
@@ -652,6 +655,8 @@ function writesFrom(env: Env, connections: readonly Connection[]): { writes?: Wr
 }
 
 const viewsFrom = (env: Env): { views?: true } => (flag('MB_VIEWS', env['MB_VIEWS']) ? { views: true } : {});
+const outputSchemasFrom = (env: Env): { outputSchemas?: true } =>
+  flag('MB_OUTPUT_SCHEMAS', env['MB_OUTPUT_SCHEMAS']) ? { outputSchemas: true } : {};
 
 /** Self-monitoring (ADR-0029): nothing unless MB_OTEL is on. */
 export function telemetryFrom(env: Env): { telemetry?: TelemetrySettings } {
@@ -722,6 +727,7 @@ export function loadConfig(
       cache: flag('MB_CACHE', env['MB_CACHE']),
       ...writesFrom(env, file.connections),
       ...viewsFrom(env),
+      ...outputSchemasFrom(env),
       ...telemetryFrom(env),
       ...tasksFrom(env),
     };
@@ -756,6 +762,7 @@ export function loadConfig(
     cache: flag('MB_CACHE', env['MB_CACHE']),
     ...writesFrom(env, [connection]),
     ...viewsFrom(env),
+    ...outputSchemasFrom(env),
     ...telemetryFrom(env),
     ...tasksFrom(env),
   };

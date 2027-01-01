@@ -6,6 +6,12 @@ const KEY = 'v1:Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5';
 const base = { MB_PUBLIC_URL: 'https://bridge.example.test', MB_MASTER_KEY: KEY };
 
 describe('parseWorkerEnv', () => {
+  it('sends output schemas only with MB_OUTPUT_SCHEMAS (ADR-0042)', () => {
+    expect(parseWorkerEnv(base).app.outputSchemas).toBe(false);
+    expect(parseWorkerEnv({ ...base, MB_OUTPUT_SCHEMAS: true }).app.outputSchemas).toBe(true);
+    expect(() => parseWorkerEnv({ ...base, MB_OUTPUT_SCHEMAS: 'maybe' })).toThrow(WorkerConfigError);
+  });
+
   it('keeps MCP Apps views off unless MB_VIEWS is true (ADR-0033)', () => {
     expect(parseWorkerEnv(base).app.views).toBe(false);
     expect(parseWorkerEnv({ ...base, MB_VIEWS: true }).app.views).toBe(true);

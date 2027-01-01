@@ -40,6 +40,8 @@ export interface ConnectOptions {
   readonly fetch?: FetchLike;
   /** Shared services put over the harness ones (a gate, a query cache). */
   readonly services?: Partial<ToolContext['services']>;
+  /** `MB_OUTPUT_SCHEMAS`: the SDK client then checks each result against the schema it was sent. */
+  readonly outputSchemas?: boolean;
 }
 
 export async function connect(
@@ -51,6 +53,7 @@ export async function connect(
   const tools = options.tools ?? READ_TOOLS;
   const server = buildMcpServer({
     tools,
+    ...(options.outputSchemas === undefined ? {} : { outputSchemas: options.outputSchemas }),
     contextFor: () => {
       const base = testContext({
         fetch: options.fetch ?? fake.fetch,

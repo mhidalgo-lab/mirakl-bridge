@@ -85,6 +85,8 @@ export const WORKER_ENV_KEYS = [
   'MB_WRITE_CARRIER_DOMAINS',
   // MCP Apps views (ADR-0033).
   'MB_VIEWS',
+  // Output schemas in tools/list (ADR-0042).
+  'MB_OUTPUT_SCHEMAS',
   // Self-monitoring (ADR-0029). MB_OTEL_HEADERS is a Worker secret (`wrangler secret put`), never a `var`.
   ...TELEMETRY_ENV_KEYS.filter((name) => name !== 'MB_OTEL_INTERVAL_MS'),
 ] as const;
@@ -384,6 +386,7 @@ export function parseWorkerEnv(env: WorkerEnv): WorkerConfig {
     writes: writesFrom(env, plan),
     cache: flag('MB_CACHE', text(env, 'MB_CACHE')),
     views: flag('MB_VIEWS', text(env, 'MB_VIEWS')),
+    outputSchemas: flag('MB_OUTPUT_SCHEMAS', text(env, 'MB_OUTPUT_SCHEMAS')),
   };
   return {
     app,

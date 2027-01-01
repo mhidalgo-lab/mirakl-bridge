@@ -235,6 +235,7 @@ export function startStdio(
       // stdio is a session: the SDK shim can ask a 2025-era client for an approval (ADR-0024).
       sessionful: true,
       ...(config.views === true ? { views: true } : {}),
+      ...(config.outputSchemas === true ? { outputSchemas: true } : {}),
       // The event carries argument names only, never values (ToolCallEvent.argNames).
       onToolCall: (e) => logger.info('tool call', { ...e }),
     }),

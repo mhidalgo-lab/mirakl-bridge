@@ -621,6 +621,7 @@ env admin MB_OTEL_INTERVAL_MS
 env admin MB_OTEL_SERVICE_NAME
 env admin MB_OTEL_SIGNALS
 env admin MB_OTEL_TIMEOUT_MS
+env admin MB_OUTPUT_SCHEMAS
 env admin MB_PASS_THROUGH
 env admin MB_PUBLIC_CATALOGUE
 env admin MB_PUBLIC_URL
@@ -680,6 +681,7 @@ env serve MB_OTEL_INTERVAL_MS
 env serve MB_OTEL_SERVICE_NAME
 env serve MB_OTEL_SIGNALS
 env serve MB_OTEL_TIMEOUT_MS
+env serve MB_OUTPUT_SCHEMAS
 env serve MB_PASS_THROUGH
 env serve MB_PUBLIC_CATALOGUE
 env serve MB_PUBLIC_URL
@@ -723,6 +725,7 @@ env stdio MB_OTEL_INTERVAL_MS
 env stdio MB_OTEL_SERVICE_NAME
 env stdio MB_OTEL_SIGNALS
 env stdio MB_OTEL_TIMEOUT_MS
+env stdio MB_OUTPUT_SCHEMAS
 env stdio MB_ROLE
 env stdio MB_SHOP_ID
 env stdio MB_TASKS
@@ -773,6 +776,7 @@ env worker MB_OTEL_HEADERS
 env worker MB_OTEL_SERVICE_NAME
 env worker MB_OTEL_SIGNALS
 env worker MB_OTEL_TIMEOUT_MS
+env worker MB_OUTPUT_SCHEMAS
 env worker MB_PASS_THROUGH
 env worker MB_PLAN
 env worker MB_PUBLIC_CATALOGUE

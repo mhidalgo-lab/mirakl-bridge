@@ -74,6 +74,8 @@ export interface AppConfig {
   readonly cache?: boolean;
   /** `MB_VIEWS` (ADR-0033): offer MCP Apps views to clients that declare the extension. Absent: off. */
   readonly views?: boolean;
+  /** `MB_OUTPUT_SCHEMAS` (ADR-0042): send the tools' output schemas in `tools/list`. Absent: off. */
+  readonly outputSchemas?: boolean;
 }
 
 export const DEFAULT_WRITE_LIMIT_GRANT = 20;

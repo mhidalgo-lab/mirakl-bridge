@@ -30,10 +30,8 @@ Raised by the ASVS follow-ups, decided 2026-12-24:
 | 14 | What does `serve` do with a request that arrived over plain http? | It refuses by default a request that a trusted proxy marks as plain http when the public URL is https. | P9-10, ADR-0038 |
 | 15 | Which tool builds the documentation site? | Astro Starlight replaces VitePress; its page policy allows WebAssembly for the search. This replaces decision 5. | P9-04 |
 
-## Open
+Raised by a review of the whole project, decided 2027-01-01:
 
-Raised 2027-01-01 by a review of the whole project:
-
-| # | Question | Recommendation | Where |
+| # | Question | Decision | Where |
 |---|---|---|---|
-| 16 | May `tools/list` carry the output schemas? It would grow from under 40,000 to about 68,000 bytes, which many clients put in the model's context in every session. | No, until a client that uses them asks for it. The fields are in `docs/reference/contract.txt`. | ADR-0041 |
+| 16 | May `tools/list` carry the output schemas? It would grow from under 40,000 to about 68,000 bytes, which many clients put in the model's context in every session. | Yes, behind a setting that is off by default. | ADR-0042 |

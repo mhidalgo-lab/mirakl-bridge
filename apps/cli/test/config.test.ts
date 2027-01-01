@@ -139,6 +139,14 @@ describe('loadConfig (env)', () => {
     expect(selectTools(on).map((t) => t.name)).toContain('confirm_order_shipment');
   });
 
+  it('sends output schemas only with MB_OUTPUT_SCHEMAS=true (ADR-0042)', () => {
+    expect(ready(loadConfig(SELLER)).outputSchemas).toBeUndefined();
+    expect(ready(loadConfig({ ...SELLER, MB_OUTPUT_SCHEMAS: 'true' })).outputSchemas).toBe(true);
+    expect(() => loadConfig({ ...SELLER, MB_OUTPUT_SCHEMAS: 'maybe' })).toThrow(
+      /MB_OUTPUT_SCHEMAS must be true or false/,
+    );
+  });
+
   it('keeps MCP Apps views off unless MB_VIEWS=true (ADR-0033)', () => {
     expect(ready(loadConfig(SELLER)).views).toBeUndefined();
     expect(ready(loadConfig({ ...SELLER, MB_VIEWS: 'false' })).views).toBeUndefined();

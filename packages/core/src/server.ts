@@ -108,6 +108,11 @@ export interface BuildServerOptions {
    */
   readonly views?: boolean;
   /**
+   * `MB_OUTPUT_SCHEMAS` (ADR-0042): send each tool's output schema in `tools/list`. Default false: they make the
+   * list much larger, and many clients put it in the model's context.
+   */
+  readonly outputSchemas?: boolean;
+  /**
    * MCP Tasks (ADR-0030): when given, the server declares the extension, and a call to a task-capable tool by a client
    * that declares it too is answered with a task. Absent (the default): as if tasks did not exist. For a task,
    * `onToolCall` is called when the work ends, not when the request is answered.
@@ -183,10 +188,24 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
+/** JSON Schema allows other properties unless it says no: an empty `additionalProperties` only adds bytes. */
+function withoutOpenMarks(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutOpenMarks);
+  if (value === null || typeof value !== 'object') return value;
+  const isOpenMark = ([key, v]: [string, unknown]): boolean =>
+    key === 'additionalProperties' && v !== null && typeof v === 'object' && Object.keys(v).length === 0;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter((entry) => !isOpenMark(entry))
+      .map(([key, v]) => [key, withoutOpenMarks(v)]),
+  );
+}
+
 /**
  * The schema as the SDK sees it: JSON Schema conversions cached per process (a `tools/list` would otherwise convert
  * every schema again), and validation deferred to the tool handler, so a refusal is our own MB_INPUT_INVALID with a
- * hint instead of the SDK's message (and the value is never echoed).
+ * hint instead of the SDK's message (and the value is never echoed). A result is not checked against its output schema
+ * here: a gap in a schema must not turn a good answer into an error (ADR-0041).
  */
 export function advertisedSchema(schema: StandardSchemaWithJSON): StandardSchemaWithJSON {
   const hit = cachedSchemas.get(schema);
@@ -200,7 +219,7 @@ export function advertisedSchema(schema: StandardSchemaWithJSON): StandardSchema
       let json = memo.get(key);
       if (json === undefined) {
         const { $schema: _dialect, ...rest } = std.jsonSchema[io](options);
-        json = deepFreeze(rest);
+        json = deepFreeze(io === 'output' ? (withoutOpenMarks(rest) as typeof rest) : rest);
         memo.set(key, json);
       }
       return json;
@@ -319,6 +338,7 @@ export function buildMcpServer({
   scope,
   sessionful = false,
   views = false,
+  outputSchemas = false,
   tasks,
 }: BuildServerOptions): McpServer {
   const parts = partsFor(scope);
@@ -355,6 +375,9 @@ export function buildMcpServer({
         title: def.title,
         description: def.description,
         inputSchema: advertisedSchema(def.inputSchema as unknown as StandardSchemaWithJSON),
+        ...(outputSchemas && def.outputSchema !== undefined
+          ? { outputSchema: advertisedSchema(def.outputSchema as unknown as StandardSchemaWithJSON) }
+          : {}),
         annotations: annotationsFor(def),
       },
       async (input: unknown, sdk?: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
