@@ -15,11 +15,11 @@ settings are filled in, and they are filled in by the user, outside the conversa
    - **Mirakl instance URL**, for example `https://your-marketplace.mirakl.net`;
    - **Credential role**: `seller` for a shop API key, `operator` for an operator key;
    - **API key**: typed into the masked field, which Claude Code keeps in its credential store. A key already stored
-     with `npx -y mirakl-bridge keychain store <name> --url <instance>` can be referred to as `keychain:<name>`.
+     with `mirakl-bridge keychain store <name> --url <instance>` can be referred to as `keychain:<name>`.
 3. Then `/reload-plugins` or a new session, and call `whoami` to check.
 4. The plugin takes an API key only. For an operator token or OAuth client, several connections, or a team server, send
-   them to the guides: `npx -y mirakl-bridge config snippet claude-code` (add `--remote` for a team server) prints an
-   entry to add by hand, and
+   them to the guides: after `npm install -g mirakl-bridge`, `mirakl-bridge config snippet claude-code` (add `--remote`
+   for a team server) prints an entry to add by hand, and
    <https://github.com/mhidalgo-lab/mirakl-bridge/blob/main/docs/guide/clients.md> explains each case.
 5. To find mistakes in existing client configuration files without showing their contents:
-   `npx -y mirakl-bridge doctor --clients`.
+   `mirakl-bridge doctor --clients`.

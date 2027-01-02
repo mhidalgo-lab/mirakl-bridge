@@ -4,7 +4,7 @@
 
 | Mode | Host | Credentials | Phase |
 |---|---|---|---|
-| A. stdio, environment | `npx mirakl-bridge` started by the MCP client | `MB_*` variables of the client config | 1 |
+| A. stdio, environment | `mirakl-bridge` (installed) started by the MCP client | `MB_*` variables of the client config | 1 |
 | B. stdio, YAML | same, with `MB_CONFIG=path.yaml` | YAML with named connections; secrets as `${ENV}` references | 1 |
 | C. serve | `mirakl-bridge serve` (Node, or the container image `ghcr.io/mhidalgo-lab/mirakl-bridge`) for a team, behind a TLS reverse proxy | sealed in SQLite (envelope encryption, master key from the environment); people use device tokens | 2, built |
 | D. Worker | Cloudflare Worker, the same `http-app` on D1 | encrypted in D1; people use device tokens | 3, built |

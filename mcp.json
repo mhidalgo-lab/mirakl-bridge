@@ -4,7 +4,8 @@
     "mirakl": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "mirakl-bridge@0.10.0"]
+      "args": ["-y", "mirakl-bridge@0.10.0"],
+      "cwd": "${PLUGIN_ROOT}"
     }
   }
 }

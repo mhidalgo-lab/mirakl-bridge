@@ -23,7 +23,11 @@ const ENV = {
   MB_API_KEY: '<your-shop-api-key>',
 };
 
-const NPX = { command: 'npx', args: ['-y', 'mirakl-bridge'] };
+/**
+ * The installed program, not npx: a client starts it in the open project, and npx runs what that folder brings along
+ * (`node_modules/.bin`, also for its own shell), with the credentials of the entry.
+ */
+const PROGRAM = { command: 'mirakl-bridge', args: [] as string[] };
 
 const json = (value: unknown): string => JSON.stringify(value, null, 2);
 
@@ -33,22 +37,22 @@ export function snippet(client: Client): string {
       return [
         'claude mcp add mirakl \\',
         ...Object.entries(ENV).map(([k, v]) => `  -e ${k}='${v}' \\`),
-        '  -- npx -y mirakl-bridge',
+        '  -- mirakl-bridge',
       ].join('\n');
     case 'claude-desktop':
     case 'cursor':
     case 'windsurf':
     case 'gemini-cli':
-      return json({ mcpServers: { mirakl: { ...NPX, env: ENV } } });
+      return json({ mcpServers: { mirakl: { ...PROGRAM, env: ENV } } });
     case 'copilot-cli':
-      return json({ mcpServers: { mirakl: { type: 'local', ...NPX, env: ENV, tools: ['*'] } } });
+      return json({ mcpServers: { mirakl: { type: 'local', ...PROGRAM, env: ENV, tools: ['*'] } } });
     case 'zed':
-      return json({ context_servers: { mirakl: { ...NPX, env: ENV } } });
+      return json({ context_servers: { mirakl: { ...PROGRAM, env: ENV } } });
     case 'codex':
       return [
         '[mcp_servers.mirakl]',
-        'command = "npx"',
-        'args = ["-y", "mirakl-bridge"]',
+        `command = "${PROGRAM.command}"`,
+        `args = ${JSON.stringify(PROGRAM.args)}`,
         '',
         '[mcp_servers.mirakl.env]',
         ...Object.entries(ENV).map(([k, v]) => `${k} = ${JSON.stringify(v)}`),
@@ -61,7 +65,7 @@ export function snippet(client: Client): string {
         servers: {
           mirakl: {
             type: 'stdio',
-            ...NPX,
+            ...PROGRAM,
             // biome-ignore lint/suspicious/noTemplateCurlyInString: VS Code input variable, not a template.
             env: { ...ENV, MB_API_KEY: '${input:mb-api-key}' },
           },

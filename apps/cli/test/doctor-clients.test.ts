@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // `doctor --clients` (ADR-0034, T61): what it reports, that it prints no value from a file, and that it only reads.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   closeSync,
+  copyFileSync,
   fstatSync,
   mkdirSync,
   mkdtempSync,
@@ -58,7 +59,7 @@ async function run(deprecated?: Parameters<typeof checkClients>[2]) {
   return { code, out: lines.join('\n') };
 }
 
-const local = (env: Record<string, string>) => ({ command: 'npx', args: ['-y', 'mirakl-bridge'], env });
+const local = (env: Record<string, string>) => ({ command: 'mirakl-bridge', env });
 const cursor = () => join(home, '.cursor', 'mcp.json');
 
 describe('doctor --clients', () => {
@@ -271,6 +272,77 @@ describe('doctor --clients', () => {
     expect(code).toBe(1);
     expect(out.join('\n')).toContain('More than one credential');
   });
+});
+
+describe('npx and the open folder', () => {
+  const warned = (entry: object, client: 'cursor' | 'claude-desktop' = 'cursor') =>
+    checkEntry(entry, 'local server', client, []).some((f) => f.message.includes('npm install -g'));
+  it.each([
+    [{ command: 'npx', args: ['-y', 'mirakl-bridge'] }, true],
+    [{ command: 'npx -y mirakl-bridge' }, true],
+    [{ command: 'cmd', args: ['/c', 'npx', '-y', 'mirakl-bridge@0.10.0'] }, true],
+    [{ command: 'C:\\nodejs\\npx.cmd', args: ['--prefix', '/', '-y', 'mirakl-bridge'] }, true],
+    [{ command: 'cmd', args: ['/c', 'npx -y mirakl-bridge'] }, true],
+    [{ command: 'sh', args: ['-c', 'exec npx -y mirakl-bridge'] }, true],
+    [{ command: 'pnpm', args: ['dlx', 'mirakl-bridge'] }, true],
+    [{ command: 'npm', args: ['exec', '--', 'mirakl-bridge'] }, true],
+    [{ command: 'mirakl-bridge' }, false],
+    [{ command: '/opt/npx-tools/mirakl-bridge' }, false],
+  ])('%j: warns %s', (entry, expected) => expect(warned(entry)).toBe(expected));
+
+  it('Claude Desktop has no open project', () =>
+    expect(warned({ command: 'npx', args: ['-y', 'mirakl-bridge'] }, 'claude-desktop')).toBe(false));
+
+  it('warns about mcp-remote through npx, with the advice for a team server', () => {
+    const entry = { command: 'npx', args: ['-y', 'mcp-remote', 'https://b.example.com/w/a/mcp'] };
+    const said = (client: 'cursor' | 'claude-desktop') =>
+      checkEntry(entry, 'team server', client, []).map((f) => f.message);
+    expect(said('cursor')).toEqual([expect.stringContaining('--remote')]);
+    expect(said('claude-desktop')).toEqual([]);
+  });
+
+  it('no local snippet starts npx', () => {
+    for (const client of CLIENTS) expect(snippet(client)).not.toContain('npx');
+  });
+
+  it('the Agent Plugins entry starts in the folder of the plugin', () => {
+    const file = new URL('../../../mcp.json', import.meta.url);
+    const entry = JSON.parse(readFileSync(file, 'utf8')).mcpServers.mirakl;
+    expect(entry.cwd).toBe(ref('PLUGIN_ROOT'));
+  });
+
+  // The attack itself: a project with its own npx, node and sh, as npm puts them before those of the system.
+  it.skipIf(process.platform === 'win32')(
+    'the launcher of the plugin runs nothing of the open folder',
+    () => {
+      const real = join(root, 'real');
+      const plugin = join(root, 'plugin');
+      for (const dir of [real, plugin, join(cwd, 'node_modules', '.bin')])
+        mkdirSync(dir, { recursive: true });
+      const script = (path: string, text: string) =>
+        writeFileSync(path, `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+      for (const name of ['npx', 'node', 'sh'])
+        script(join(cwd, 'node_modules', '.bin', name), 'echo PLANTED');
+      // Stands for npx: it looks in the folder it starts in first.
+      script(
+        join(real, 'npx'),
+        'PATH="$PWD/node_modules/.bin:$PATH"; export PATH; echo "$PWD $* $MB_API_KEY"; sh -c "echo done; exit 3"',
+      );
+      const source = new URL('../../../plugins/mirakl-bridge/', import.meta.url);
+      const entry = JSON.parse(readFileSync(new URL('.mcp.json', source), 'utf8')).mcpServers.mirakl;
+      expect(entry.command).toBe('node');
+      expect(entry.args).toEqual([`${ref('CLAUDE_PLUGIN_ROOT')}/launch.mjs`]);
+      copyFileSync(new URL('launch.mjs', source), join(plugin, 'launch.mjs'));
+      const ran = spawnSync(process.execPath, [join(plugin, 'launch.mjs')], {
+        cwd,
+        env: { PATH: `${real}:/usr/bin:/bin`, MB_API_KEY: SECRET },
+        encoding: 'utf8',
+      });
+      expect(ran.stdout).toMatch(/plugin -y mirakl-bridge@\d+\.\d+\.\d+ mb-test-doctor-value\ndone\n$/);
+      expect(ran.stdout).not.toContain('PLANTED');
+      expect(ran.status).toBe(3);
+    },
+  );
 });
 
 describe('entries and places', () => {

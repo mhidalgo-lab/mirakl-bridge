@@ -2,14 +2,15 @@
 
 1. Get your instance address and a credential (see the table in the README). For a first try, a shop API key from
    the seller back office (user settings → API key) is enough.
-2. Check it:
+2. Install the program (Node.js 24 or later) and check it:
 
    ```sh
-   MB_URL=https://<your-marketplace>.mirakl.net MB_API_KEY=<key> npx -y mirakl-bridge doctor
+   npm install -g mirakl-bridge
+   MB_URL=https://<your-marketplace>.mirakl.net MB_API_KEY=<key> mirakl-bridge doctor
    ```
 
    You should see `connection check: ok`.
-3. Add it to your client: `npx -y mirakl-bridge config snippet <client>` prints a block with placeholders; fill them in
+3. Add it to your client: `mirakl-bridge config snippet <client>` prints a block with placeholders; fill them in
    the client's configuration, not on the command line. Clients and their files: [connect your MCP client](clients.md).
 4. Ask your assistant: *"Run whoami"*, then *"Which of my orders are waiting for acceptance?"*
 

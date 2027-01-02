@@ -44,7 +44,9 @@ function expectedFiles(): Map<string, string> {
   json(`${PLUGIN_PATH}/.claude-plugin/plugin.json`, (d) => {
     d['version'] = version;
   });
-  files.set(`${PLUGIN_PATH}/.mcp.json`, pluginMcpJson(version));
+  files.set(`${PLUGIN_PATH}/.mcp.json`, pluginMcpJson());
+  const launcher = `${PLUGIN_PATH}/launch.mjs`;
+  files.set(launcher, read(launcher).replace(/mirakl-bridge@[^']*/, `mirakl-bridge@${version}`));
   files.set('mcp.json', agentPluginMcpJson(version));
   return files;
 }

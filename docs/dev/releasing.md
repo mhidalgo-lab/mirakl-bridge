@@ -62,7 +62,8 @@ Add the changelog entry to `main` too: the branch's `CHANGELOG.md` does not flow
 ## What this repository provides
 
 - `pnpm version-packages`: `changeset version`, then `node scripts/release.ts sync-version`, which writes the version into
-  `packages/core/src/version.ts`, `server.json`, both `plugin.json` files and both `.mcp.json` files. `pnpm lint` checks
+  `packages/core/src/version.ts`, `server.json`, both `plugin.json` files, `mcp.json`, and the plugin's `.mcp.json` and
+  `launch.mjs`. `pnpm lint` checks
   them, and that the description in `server.json` stays within the 100 characters the MCP Registry accepts.
 - `pnpm release:check`: what must pass before the package is packed.
 - `pnpm smoke:docker --image <tag>`: the test of the built image.
