@@ -8,7 +8,7 @@ documentation it was taken from and when. "Real client" is whether the maintaine
 
 | Client | Local (stdio) form | Remote form | Source | Read on | Real client |
 |---|---|---|---|---|---|
-| Claude Code | `claude mcp add ... -- npx -y mirakl-bridge` | `claude mcp add --transport http` with `--header` | <https://code.claude.com/docs/en/mcp> | 2026-12-22 | to verify |
+| Claude Code | `claude mcp add ... -- mirakl-bridge` | `claude mcp add --transport http` with `--header` | <https://code.claude.com/docs/en/mcp> | 2026-12-22 | to verify |
 | Claude Desktop | `mcpServers`, `command`, `args`, `env` | the third-party `mcp-remote` bridge | <https://modelcontextprotocol.io/docs/develop/connect-local-servers> (local), <https://www.npmjs.com/package/mcp-remote> (remote; not re-read) | 2026-12-22 | to verify |
 | VS Code (Copilot) | `servers`, `type: "stdio"`, `inputs` | `servers`, `type: "http"`, `url`, `headers` | <https://code.visualstudio.com/docs/agents/reference/mcp-configuration>. That page calls this format the one of a harness to be removed in February 2027 and recommends the `mcpServers` form (`.mcp.json`, or Copilot CLI's file): use `copilot-cli` there | 2026-12-22 | to verify |
 | GitHub Copilot CLI | `mcpServers`, `type: "local"`, `tools` | `type: "http"`, `url`, `headers`, `tools` | <https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers> | 2026-12-22 | to verify |

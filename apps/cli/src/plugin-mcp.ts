@@ -3,17 +3,20 @@
 // (`scripts/release.ts sync-version`) runs it under plain Node to rewrite the files when the version changes.
 //
 // The plugin prompts for the instance URL and a sensitive API key (`userConfig` in its manifest) and the
-// client substitutes them: nothing secret is ever written in the file. The package version is pinned to the plugin's own.
+// client substitutes them: nothing secret is ever written in the file.
+//
+// Neither starts the server in the open project, where npx would run what that folder brings along: the plugin has a
+// launcher (`launch.mjs`, whose pinned version the release script keeps in step), the Agent Plugins entry names its `cwd`.
 
 export const PLUGIN_PATH = 'plugins/mirakl-bridge';
 
-export function pluginMcpJson(version: string): string {
+export function pluginMcpJson(): string {
   // Written out by hand in the shape the formatter keeps, so a formatted file equals the generated one.
   return `{
   "mcpServers": {
     "mirakl": {
-      "command": "npx",
-      "args": ["-y", "mirakl-bridge@${version}"],
+      "command": "node",
+      "args": ["\${CLAUDE_PLUGIN_ROOT}/launch.mjs"],
       "env": {
         "MB_URL": "\${user_config.url}",
         "MB_ROLE": "\${user_config.role}",
@@ -39,7 +42,8 @@ export function agentPluginMcpJson(version: string): string {
     "mirakl": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "mirakl-bridge@${version}"]
+      "args": ["-y", "mirakl-bridge@${version}"],
+      "cwd": "\${PLUGIN_ROOT}"
     }
   }
 }

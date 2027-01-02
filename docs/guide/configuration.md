@@ -55,9 +55,9 @@ Instead of writing a key into your MCP client's configuration file, keep it in t
 Credential Manager or the Linux Secret Service, and write only its name there (ADR-0027).
 
 ```sh
-npx -y mirakl-bridge keychain store harbor-shop --url https://harbor-lane.mirakl.net   # asks for the key, hidden
-npx -y mirakl-bridge keychain check harbor-shop                                        # never prints the key
-npx -y mirakl-bridge keychain delete harbor-shop
+mirakl-bridge keychain store harbor-shop --url https://harbor-lane.mirakl.net   # asks for the key, hidden
+mirakl-bridge keychain check harbor-shop                                        # never prints the key
+mirakl-bridge keychain delete harbor-shop
 ```
 
 Then, in the client's `env` block:
@@ -234,13 +234,13 @@ off and report it.
 
 ## Checking a configuration
 
-`npx -y mirakl-bridge doctor` loads the configuration, prints each connection (never the secret) and checks it with
+`mirakl-bridge doctor` loads the configuration, prints each connection (never the secret) and checks it with
 one health call and one authenticated read.
 
 Two more checks, each on its own:
 
 ```sh
-npx -y mirakl-bridge doctor --clients
+mirakl-bridge doctor --clients
 ```
 
 reads the configuration files of MCP clients in their usual places (and `.mcp.json`, `.vscode/`, `.cursor/`, `.codex/`,
@@ -249,7 +249,7 @@ team server: broken files, unknown or deprecated settings, conflicting settings,
 unsafe addresses. It only reads, uses no network and prints no value from a file. It exits 1 when it finds a problem.
 
 ```sh
-DEVICE_TOKEN=... npx -y mirakl-bridge doctor --server https://<server>/w/<workspace>/mcp --secret-env DEVICE_TOKEN
+DEVICE_TOKEN=... mirakl-bridge doctor --server https://<server>/w/<workspace>/mcp --secret-env DEVICE_TOKEN
 ```
 
 reports the server's health, TLS, OAuth metadata, whether the device token works and how many tools it offers. Without

@@ -72,7 +72,8 @@ describe('client snippets', () => {
 
 describe('committed plugin files', () => {
   it('match the generators for the current version', () => {
-    expect(text('plugins/mirakl-bridge/.mcp.json')).toBe(pluginMcpJson(version));
+    expect(text('plugins/mirakl-bridge/.mcp.json')).toBe(pluginMcpJson());
+    expect(text('plugins/mirakl-bridge/launch.mjs')).toContain(`'npx -y mirakl-bridge@${version}'`);
     expect(text('mcp.json')).toBe(agentPluginMcpJson(version));
     expect(JSON.parse(text('plugins/mirakl-bridge/.claude-plugin/plugin.json')).version).toBe(version);
   });

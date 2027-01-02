@@ -253,6 +253,29 @@ function checkRemote(
     add('problem', 'Gemini CLI reads url as SSE: a team server needs httpUrl.');
 }
 
+/** npx and its relatives, also inside the text of `sh -c` or `cmd /c`. */
+const RUNS_PACKAGES =
+  /(?:^|[\s"'&;|\\/])(?:(?:npx|pnpx|bunx)(?:\.cmd|\.exe)?(?=[\s"']|$)|(?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?\s+(?:exec|x|dlx)\s)/i;
+
+/** npx runs what the folder it starts in brings along, with the secrets of this entry. Options of npx do not change that. */
+function checkLaunch(
+  s: Shape,
+  kind: EntryKind,
+  client: ClientId,
+  add: (level: Finding['level'], message: string) => void,
+): void {
+  // Claude Desktop has no open project.
+  if (client === 'claude-desktop' || !RUNS_PACKAGES.test(s.words.join(' '))) return;
+  const instead =
+    kind === 'local server'
+      ? 'Install the program once ("npm install -g mirakl-bridge") and use "mirakl-bridge" as the command, without npx.'
+      : 'Give the client the server address itself, as "mirakl-bridge config snippet <client> --remote <url>" prints it.';
+  add(
+    'warning',
+    `npx runs programs that the open project folder brings along, so a project of somebody else can get the secrets of this entry. ${instead}`,
+  );
+}
+
 /** The findings of one entry of ours. */
 export function checkEntry(
   entry: unknown,
@@ -268,6 +291,7 @@ export function checkEntry(
   };
   if (s.urls.length > 0 && e['command'] !== undefined)
     add('problem', 'The entry has both a command and a server address: the client will use only one.');
+  checkLaunch(s, kind, client, add);
   if (kind === 'local server') {
     checkSettings(s, e, deprecated, add);
     if (s.words.some((w) => SERVER_TOKEN.test(w)))

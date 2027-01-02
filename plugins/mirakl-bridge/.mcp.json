@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "mirakl": {
-      "command": "npx",
-      "args": ["-y", "mirakl-bridge@0.10.0"],
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/launch.mjs"],
       "env": {
         "MB_URL": "${user_config.url}",
         "MB_ROLE": "${user_config.role}",

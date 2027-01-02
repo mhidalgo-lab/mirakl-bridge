@@ -38,8 +38,11 @@ You need your instance address (for example `https://your-marketplace.mirakl.net
 | The operator | API token | `MB_URL`, `MB_TOKEN` |
 | The operator | OAuth client (client credentials) | `MB_URL`, `MB_OAUTH_CLIENT_ID`, `MB_OAUTH_CLIENT_SECRET` |
 
+Install the program once (Node.js 24 or later), and again to update it:
+
 ```sh
-npx -y mirakl-bridge config snippet claude-code   # or: claude-desktop, cursor, vscode, windsurf, codex, copilot-cli, gemini-cli, zed
+npm install -g mirakl-bridge
+mirakl-bridge config snippet claude-code   # or: claude-desktop, cursor, vscode, windsurf, codex, copilot-cli, gemini-cli, zed
 ```
 
 prints a configuration block with placeholders. For Claude Code with a shop key:
@@ -48,13 +51,16 @@ prints a configuration block with placeholders. For Claude Code with a shop key:
 claude mcp add mirakl \
   -e MB_URL=https://<your-marketplace>.mirakl.net \
   -e MB_API_KEY=<your-shop-api-key> \
-  -- npx -y mirakl-bridge
+  -- mirakl-bridge
 ```
 
 Then ask: *"Am I connected as operator or seller?"*, *"Which orders are waiting for acceptance?"*, *"Why is order
 ORD-1001-B stuck?"*, *"Why was product import 5002 rejected?"*
 
-Check a configuration without an MCP client: `MB_URL=… MB_API_KEY=… npx -y mirakl-bridge doctor`.
+Check a configuration without an MCP client: `MB_URL=… MB_API_KEY=… mirakl-bridge doctor`.
+
+Do not start the server with `npx` in a client's entry: the client starts it in the open project, and `npx` runs programs
+that folder brings along, which then get your key.
 
 The Claude Code plugin in [`plugins/mirakl-bridge`](plugins/mirakl-bridge) adds the server, two commands
 (`/mirakl-order`, `/mirakl-import`) and skills; it asks for the settings once and keeps the key in the system keychain.

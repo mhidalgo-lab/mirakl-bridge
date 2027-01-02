@@ -1,9 +1,9 @@
 # Troubleshooting
 
-A client that shows no server or no tools: `npx -y mirakl-bridge doctor --clients` checks its configuration file, and
+A client that shows no server or no tools: `mirakl-bridge doctor --clients` checks its configuration file, and
 `doctor --server <url>` a team server ([configuration](configuration.md#checking-a-configuration)).
 
-Start with `whoami` (or `npx -y mirakl-bridge doctor`): it shows the instance, the role, how the credential
+Start with `whoami` (or `mirakl-bridge doctor`): it shows the instance, the role, how the credential
 authenticates, and whether a health call and an authenticated read work.
 
 | Symptom | Likely cause | What to do |
